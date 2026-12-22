@@ -44,12 +44,14 @@ export function findSquares(pixels: Pixels, phone: number, from = 0, to = pixels
   const found: Square[] = [];
   const others: Thing[] = [];
   const thin = Math.max(2, Math.round((phone / cell) * THIN));
+  // What touches a bar goes on behind it, so nobody knows how large it is.
+  const [first, last] = [from > 0 ? from + 2 * cell : 0, to < pixels.height ? to - 2 * cell : pixels.height];
   // Within a drawing on a wallpaper, one sees the wallpaper. Within a picture, one can see the same colour as around it.
   for (const things of offGround(pixels, cell, cols, rows, (phone / cell) * VAST)) {
     for (const box of components(withoutLines(things, cols, rows, thin), cols, rows)) {
       const [w, h] = [wide(box) * cell, tall(box) * cell];
       const [x, y, size] = [box.x0 * cell, box.y0 * cell, Math.max(w, h)];
-      if (size < phone * SMALLEST || size > phone * LARGEST || y < from || y + h > to) continue;
+      if (size < phone * SMALLEST || size > phone * LARGEST || y < first || y + h > last) continue;
       // A circle fills about four fifths of the square around it.
       if (w / h < 0.84 || w / h > 1.19 || box.filled < 0.68) {
         if (Math.min(w, h) > size * NARROW) others.push({ x, y, w, h });

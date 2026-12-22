@@ -87,4 +87,26 @@ describe('finding everybody in screenshots that were cut out by hand', () => {
     }
     for (const { rect } of [...faces, ...names]) expect(rect.y >= 0 && rect.y + rect.h <= height).toBe(true);
   });
+
+  test('knows a bar by its lower edge, even if it shows something else every time', async () => {
+    const page = comments();
+    const starts = [0, 390, 800];
+    const shots = starts.map((start, k) => {
+      const image = screen(page, start - 56, 640);
+      fill(image, 0, 0, 520, 56, [40, 120, 200]);
+      line(image, random(800 + k), 60, 20, 120 + k * 60, 16, [255, 255, 255]);
+      return image;
+    });
+    const { people, title } = await findEverybody(shots.map((shot, image) => ({ image, top: 0, bottom: 0, start: starts[image], pixels: () => shot })), 400, { left: 0, right: 0 });
+    expect(title.places.map(({ image }) => image)).toEqual([0, 1, 2]);
+    for (const { rect } of title.places) expect(rect.y + rect.h).toBeLessThanOrEqual(56);
+    const faces = people.flatMap((one) => one.faces);
+    for (const [image, start] of starts.entries()) {
+      for (let k = 0; k < COUNT; k++) {
+        const y = at(k) - start + 56;
+        if (y >= 56 && y + 40 <= 640) expect(faces.some(({ image: own, rect }) => own === image && rect.y <= y + 2 && rect.y + rect.h >= y + 38), `picture ${k} in ${image}`).toBe(true);
+      }
+    }
+    for (const { rect } of faces) expect(rect.y + rect.h / 2).toBeGreaterThan(56);
+  });
 });

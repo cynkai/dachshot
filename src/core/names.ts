@@ -127,9 +127,10 @@ function fitted(area: Area, rect: Rect, ground: number): Rect {
   each(area, { ...rect, y: top, h: rows }, (i) => {
     if (Math.abs(area.light[i] - ground) > most * 0.45) ink[area.rect.y + Math.floor(i / area.rect.w) - top]++;
   });
-  // The next line can be close. So this begins within the line, and does not go far.
-  const inside = ink.subarray(MARGIN, rows - MARGIN);
-  const start = MARGIN + inside.indexOf(Math.max(...inside));
+  // The next line can be close, and compression can blur the space between. So this begins in the middle of the line, and does not go far.
+  const middle = MARGIN + Math.round(rect.h * 0.2);
+  const inside = ink.subarray(middle, rows - middle);
+  const start = middle + inside.indexOf(Math.max(...inside));
   const reach = Math.min(MARGIN, Math.round(rect.h * 0.5));
   const gap = Math.round(rect.h * 0.12);
   const edge = (step: 1 | -1): number => {
@@ -259,8 +260,12 @@ export function findNames(everybody: Speaker[][], tails: Line[][], strangers: Sp
   return names.map((list) => list.filter((name) => !isKnown(name)));
 }
 
-/** What is written below a name in a paler colour is no message, but a second name such as the one with an @ in front of it, or a date. */
-const PALER = 0.8;
+/**
+ * What is written below a name in a paler colour is no message, but a second name such as the one with
+ * an @ in front of it, or a date. Names can be bold, so that messages look a little paler as well. If
+ * there are other lines to compare with, it has to be paler than those. Otherwise it takes more.
+ */
+const PALER = { name: 0.8, message: 0.85, alone: 0.65 };
 
 /** Second names, dates and whatever else is said about somebody below their name. Where messages begin below the pictures, that is everything beside them. */
 function bylinesOf(speakers: Speaker[]): Map<Speaker, Line[]> {
@@ -271,7 +276,9 @@ function bylinesOf(speakers: Speaker[]): Map<Speaker, Line[]> {
     return name && near.length > 0 ? [[speaker, name, near]] : [];
   });
   const isUsual = (some: Speaker[], all: Speaker[], share: number): boolean => bySpot(some).length > 1 && some.length >= all.length * share;
-  const pale = below.filter(([, name, lines]) => lines.every((line) => contrast(line) < contrast(name) * PALER));
+  const said = speakers.flatMap(({ above }) => above.filter((line) => line.isOnPage && !line.missing).map(contrast));
+  const isPale = (line: Line, name: Line): boolean => contrast(line) < contrast(name) * (said.length > 1 ? PALER.name : PALER.alone) && (said.length < 2 || contrast(line) < middle(said) * PALER.message);
+  const pale = below.filter(([, name, lines]) => lines.every((line) => isPale(line, name)));
   const [all, paler] = [below, pale].map((list) => list.map(([speaker]) => speaker));
   const found = isUsual(speakers.filter(({ isOver }) => isOver), speakers, 0.5) ? below : isUsual(paler, all, 0.7) ? pale : [];
   return new Map(found.map(([speaker, , lines]) => [speaker, lines]));

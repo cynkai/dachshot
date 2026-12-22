@@ -37,9 +37,19 @@ export async function findEverybody(views: View[], phone: number, beside: { left
     if (beside.right > 0) right = Math.min(right, own.width - edge(own.width - beside.right, 1));
   }
   const chatOf = async (view: View): Promise<Pixels> => between(await view.pixels(), left, right);
-  // Several screenshots show where a bar is. On a single one, only a line tells, and that can also be the one between two comments.
+  // Where a line runs from one side to the other, a bar can end. Between two comments, there is one as well, but never at the same height again.
   const isSingle = views.length === 1;
-  const rowsOf = ({ top, bottom }: View, own: Pixels): Rows => [top || (isSingle ? endOfBar(own, phone) : 0), own.height - bottom];
+  const lines = { top: [] as number[], bottom: [] as number[] };
+  for (const view of isSingle ? [] : some) {
+    const own = await chatOf(view);
+    if (view.top === 0) lines.top.push(endOfBar(own, phone));
+    if (view.bottom < 3) lines.bottom.push(own.height - startOfBar(own, phone));
+  }
+  const isBar = (list: number[], at: number): boolean => at > 0 && (isSingle || list.filter((other) => Math.abs(other - at) <= 2).length > 1);
+  const rowsOf = (view: View, own: Pixels): Rows => {
+    const line = view.top === 0 ? endOfBar(own, phone) : 0;
+    return [isBar(lines.top, line) ? line : view.top, own.height - view.bottom];
+  };
   const room = Math.round(phone * ROOM);
   for (const view of some) {
     const own = await chatOf(view);
@@ -50,9 +60,9 @@ export async function findEverybody(views: View[], phone: number, beside: { left
   for (const [k, view] of views.entries()) {
     const own = await chatOf(view);
     let [top, end] = rowsOf(view, own);
-    if (isSingle && end === own.height) {
+    if (view.bottom < 3) {
       const start = startOfBar(own, phone);
-      if (!people.isAnybodyBelow(own, start)) end = start;
+      if (isBar(lines.bottom, own.height - start) && !people.isAnybodyBelow(own, start)) end = start;
     }
     const { pixels, rows, above } = withRoom(own, [top, end], room);
     moved.set(view.image, { above, height: own.height });

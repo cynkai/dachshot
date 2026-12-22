@@ -79,6 +79,8 @@ interface Column extends Shape {
 const OVER_TEXT = 1.7;
 const OVER_EMOJI = 1.3;
 const AWAY = 0.4;
+/** If only one picture is of its kind, there has to be at least this much space between it and the text. Otherwise it can be a part of the text. */
+const NEXT = 0.3;
 
 /** Difference of any colour value to the background at which something counts as painted. */
 const PAINTED = 14;
@@ -102,8 +104,8 @@ export class People {
   private readonly tails: { kind: number; lines: Line[] }[] = [];
   /** What stands at both edges of the screen, where chats have their pictures, and what stands beside a line of text anywhere. */
   private readonly shapes: { left: Sight[]; right: Sight[] } = { left: [], right: [] };
-  private readonly pairs: Pair[] = [];
-  private readonly vague: Vague[] = [];
+  private pairs: Pair[] = [];
+  private vague: Vague[] = [];
   private looked = 0;
   private found: Column[] | null = null;
   /** Whether a single shape is all there is to go by, because something behind the other pictures touches them. */
@@ -239,7 +241,8 @@ export class People {
         const { lines, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), content, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
         const isAbove = ({ rect: { x: left, y: top, h } }: Line): boolean => text !== null && top + h / 2 < y + text.dy * size - text.h * 0.8 && Math.abs(left - x - size - text.dx) > text.h * 0.5;
         const [beside, notes] = [lines.filter((line) => !isAbove(line)), lines.filter((line) => isAbove(line) && line.isOnPage)];
-        const [under] = isLeft ? linesOf(x - 2 * cell, y + size, y + size * 2, 1) : [];
+        // What is in the next picture is no text.
+        const [under] = isLeft ? linesOf(x - 2 * cell, y + size, Math.min(y + size * 2, (all[k + 1] ?? to) - 2 * cell), 1) : [];
         const isOver = under !== undefined && Math.abs(under.rect.x - x) <= under.rect.h * 0.4;
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
@@ -285,9 +288,20 @@ export class People {
     return found;
   }
 
+  /** Beside a picture there is a name and what somebody says, and no other picture. After compression, some letters can look like one. */
+  private leaveOutText(): void {
+    const { cell } = this;
+    const pictures = [...this.shapes.left, ...this.pairs];
+    const isText = (one: { image: number; x: number; y: number }, size: number): boolean =>
+      pictures.some((other) => other.image === one.image && other.x + other.size <= one.x + 2 * cell && one.x - other.x - other.size < other.size * 0.6 && Math.abs(other.y + other.size / 2 - one.y - size / 2) < other.size * 0.7);
+    this.pairs = this.pairs.filter((one) => !isText(one, one.size));
+    this.vague = this.vague.filter((one) => !isText(one, one.h));
+  }
+
   /** Where the pictures stand: at the edges of the screen, as in most chats, and wherever else some of the same size have text beside them. */
   private columns(): Column[] {
     if (this.found) return this.found;
+    this.leaveOutText();
     const { phone, cell } = this;
     const like = (one: Shape, near: number) => (other: Shape): boolean => Math.abs(other.x - one.x) <= near && Math.abs(other.size - one.size) <= near;
     const best = (list: Shape[], least: number): Shape | null => {
@@ -370,11 +384,14 @@ export class People {
       if (isAlone) single.push(...group);
       if (isAlone || over < OVER_EMOJI || (over < OVER_TEXT && middle(group.map(({ dx, h }) => dx / h)) < AWAY)) continue;
       const size = group.map((one) => one.size).sort((p, q) => p - q)[(group.length - 1) >> 1];
-      add(group, size, kind, { dx: middle(group.map((one) => one.size + one.dx)) - size, dy: middle(group.map((one) => one.dy * one.size)) / size, h: middle(group.map(({ h }) => h)) });
+      const dx = middle(group.map((one) => one.size + one.dx)) - size;
+      // Compression can make the first letters of two lines look like one thing, but then the rest of the line touches it.
+      if (dx < 0) continue;
+      add(group, size, kind, { dx, dy: middle(group.map((one) => one.dy * one.size)) / size, h: middle(group.map(({ h }) => h)) });
     }
     // Only one of them may fill its square. Then it takes something else that would fit in there, with a line that begins at the same place.
     for (const one of single) {
-      if (one.order > 0 || one.size < one.h * OVER_TEXT || found.some((other) => isSame(other, one))) continue;
+      if (one.order > 0 || one.size < one.h * OVER_TEXT || one.dx < one.h * NEXT || found.some((other) => isSame(other, one))) continue;
       const [left, middle] = [one.x + one.size + one.dx, one.y + one.dy * one.size];
       const isLike = ({ x, y, w, h, line }: Vague): boolean =>
         Math.abs(line.x - left) <= 2 * cell && Math.max(line.h, one.h) < Math.min(line.h, one.h) * 1.4 && Math.min(w, h) > one.size * 0.45 && x >= one.x - 2 * cell && x + w <= one.x + one.size + 2 * cell && y - line.y >= one.y - middle - 2 * cell && y + h - line.y <= one.y + one.size - middle + 2 * cell;
@@ -382,7 +399,12 @@ export class People {
     }
     // Whoever writes the first comment can have a larger picture than those who answer. The text beside it is at the same place.
     for (const one of [...single, ...left]) {
-      const model = found.find(({ size, text }) => text !== null && Math.abs(text.dx - one.dx) <= 2 * cell && (Math.abs(text.dy - one.dy) <= 0.08 || Math.abs(text.dy * size - one.dy * one.size) <= 2 * cell) && Math.max(text.h, one.h) < Math.min(text.h, one.h) * 1.25);
+      const model = found.find(({ x, size, text }) => {
+        if (text === null || one.dx < one.h * NEXT || Math.abs(text.dx - one.dx) > 2 * cell || Math.max(text.h, one.h) >= Math.min(text.h, one.h) * 1.25) return false;
+        // Answers are further to the right, and never have a larger picture.
+        const isPlausible = one.size > size ? one.x <= x + 2 * cell : one.x >= x - 2 * cell;
+        return isPlausible && (Math.abs(text.dy - one.dy) <= 0.08 || Math.abs(text.dy * size - one.dy * one.size) <= 2 * cell);
+      });
       if (model) add([one], one.size, model.kind, { dx: one.dx, dy: one.dy, h: one.h });
     }
     return found;
