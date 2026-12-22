@@ -222,8 +222,9 @@ export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars, cont
   strips.forEach((a, i) => {
     for (let j = 0; j < i; j++) {
       const b = strips[j];
-      if (a.rows !== b.rows || a.cols !== b.cols || fixed[i] === fixed[j]) continue;
-      const known = wallpaper ? fixed[i] : null;
+      if (a.cols !== b.cols || fixed[i] === fixed[j]) continue;
+      // Pictures of different heights have the same bars at their ends as well, but no wallpaper in the same place.
+      const known = wallpaper && a.rows === b.rows ? fixed[i] : null;
       const range = a.cols === strips[0].cols ? content : comparedColumns(a.cols);
       const top = commonRows(a, b, range, known, true, shared.top);
       const bottom = commonRows(a, b, range, known, false, shared.bottom);
@@ -258,29 +259,31 @@ export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars, cont
  * every bar has one where it ends.
  */
 function commonRows(a: Strip, b: Strip, [x0, x1]: Range, wallpaper: Uint8Array | null, atTop: boolean, least: number): number {
-  const { cols, rows } = a;
-  const limit = Math.floor(rows * TALLEST);
+  const { cols } = a;
+  const limit = Math.floor(Math.min(a.rows, b.rows) * TALLEST);
+  /** What has to be added to a place on the first one to get the same distance from the end on the second one. */
+  const apart = atTop ? 0 : (b.rows - a.rows) * cols;
   let score = 0;
   let best = 0;
   let height = 0;
   let crossed = false;
   for (let h = 0; h < limit && score > best - 400; h++) {
-    const start = (atTop ? h : rows - 2 - h) * cols;
+    const start = (atTop ? h : a.rows - 2 - h) * cols;
     let same = 0;
     let differs = 0;
-    let across = 0;
-    for (let i = start + x0; i < start + x1; i++) {
+    let line = 0;
+    for (let i = start + x0, j = i + apart; i < start + x1; i++, j++) {
       // Only steps from one row to the next. The sides of bubbles and photos are in the same place wherever one looks.
       const ga = a.data[i + cols] - a.data[i];
-      const gb = b.data[i + cols] - b.data[i];
-      if (Math.abs(ga) > 4 && Math.abs(ga - gb) <= 10 && ga > 0 === gb > 0) across++;
+      const gb = b.data[j + cols] - b.data[j];
+      if (Math.abs(ga) > 4 && Math.abs(ga - gb) <= 10 && ga > 0 === gb > 0) line++;
       if (ga <= 24 && ga >= -24 && gb <= 24 && gb >= -24) continue;
       if (wallpaper?.[i]) continue;
       if (Math.abs(ga - gb) <= 10) same++;
       else differs++;
     }
     // The line at which the known bar ends does not count for more.
-    if (h > least + 2 && across > (x1 - x0) * 0.6) crossed = true;
+    if (h > least + 2 && line > (x1 - x0) * 0.6) crossed = true;
     score += Math.min(same, 40) - Math.min(differs, 40) * 1.5;
     if (score > best && (h < least || crossed)) {
       best = score;

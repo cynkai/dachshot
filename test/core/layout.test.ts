@@ -102,6 +102,20 @@ describe('arranging screenshots', () => {
     }
   });
 
+  test('goes on from a picture that is long already', () => {
+    const typing = { top: 60, bottom: 280, keyboard: true };
+    const next = screen(content, 1240, 640, typing);
+    const long = screen(content, 0, 1800, { ...typing, clock: 1 });
+    long.data.set(next.data.subarray(360 * 320 * 4), 1520 * 320 * 4);
+    const aligner = align([long, next]);
+    // Both have the same bars at their ends, however far apart those are.
+    for (const { top, bottom } of aligner.bars) expect([Math.round(top / 10), Math.round(bottom / 10)]).toEqual([6, 28]);
+    const { order, joins } = aligner.arrange();
+    expect(order).toEqual([0, 1]);
+    expect(joins).toMatchObject([{ offset: 1240, confidence: 'exact' }]);
+    expect(joins[0].seam).toBeLessThanOrEqual(1520);
+  });
+
   test('knows a keyboard that is open on some of them only', () => {
     const typing = (y: number, open: boolean): Pixels => screen(content, y, 640, { ...chrome, bottom: open ? 280 : 50, keyboard: open });
     const scrolls = [0, 250, 390, 640, 780];
