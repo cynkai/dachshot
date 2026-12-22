@@ -376,7 +376,47 @@ export function findSame(image: Searchable, patch: Patch): Rect[] {
   hits.sort((p, q) => p.difference - q.difference);
   const kept: typeof hits = [];
   for (const hit of hits) if (!kept.some((k) => Math.abs(k.x - hit.x) < w * 0.5 && Math.abs(k.y - hit.y) < h * 0.5)) kept.push(hit);
-  return kept.sort((p, q) => p.y - q.y || p.x - q.x).map(({ x, y }) => ({ x: x + inner.x, y: y + inner.y, w: inner.w, h: inner.h }));
+  return kept
+    .filter(({ x, y }) => !hasOtherLetter(image, patch, x, y))
+    .sort((p, q) => p.y - q.y || p.x - q.x)
+    .map(({ x, y }) => ({ x: x + inner.x, y: y + inner.y, w: inner.w, h: inner.h }));
+}
+
+/**
+ * Whether one letter differs far more than all others. Letters of a few pixels can differ in a single
+ * short stroke, which is not much. But compression spoils all letters alike, and does not pick one.
+ */
+function hasOtherLetter(image: Searchable, { rgb, w, inner }: Patch, x: number, y: number): boolean {
+  const letter = Math.max(4, Math.round(inner.h * 0.75));
+  if (inner.w < letter * 1.5) return false;
+  const mean = average(rgb, w, { x0: inner.x, x1: inner.x + inner.w, y0: inner.y, y1: inner.y + inner.h });
+  const stride = image.width * 3;
+  /** For every column: how much is written there, and how much of it differs. A scaled picture can put the same text between two rows. */
+  const ink = new Float64Array(inner.w);
+  const apart = [0, -stride, stride].map(() => new Float64Array(inner.w));
+  for (let row = Math.max(inner.y, 1 - y); row < inner.y + inner.h && y + row < image.height - 1; row++) {
+    for (let col = 0; col < inner.w; col++) {
+      const [p, q] = [(y + row) * stride + (x + inner.x + col) * 3, (row * w + inner.x + col) * 3];
+      for (let c = 0; c < 3; c++) {
+        const v = rgb[q + c];
+        const here = image.rgb[p + c];
+        ink[col] += (v - mean[c]) ** 2;
+        apart[0][col] += (here - v) ** 2;
+        apart[1][col] += ((here + image.rgb[p + c - stride]) / 2 - v) ** 2;
+        apart[2][col] += ((here + image.rgb[p + c + stride]) / 2 - v) ** 2;
+      }
+    }
+  }
+  const sum = (list: Float64Array, from = 0, to = list.length): number => list.subarray(from, to).reduce((a, b) => a + b, 0);
+  const [difference] = apart.sort((a, b) => sum(a) - sum(b));
+  const [all, written] = [sum(difference), sum(ink)];
+  let [most, rest] = [0, 0];
+  for (let from = 0; from + letter <= inner.w; from++) {
+    const [own, own2] = [sum(difference, from, from + letter), sum(ink, from, from + letter)];
+    const share = own / Math.max(own2, ((written * letter) / inner.w) * 0.6);
+    if (share > most) [most, rest] = [share, (all - own) / Math.max(1, written - own2)];
+  }
+  return most > 0.03 && most > 6 * Math.max(rest, 0.006);
 }
 
 /**

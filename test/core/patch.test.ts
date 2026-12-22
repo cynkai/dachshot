@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { average, type Cover, paintCovers, SOLID, tileColor, tileSize } from '../../src/core/cover.ts';
 import { NO_BARS } from '../../src/core/align.ts';
-import { findSame, makePatch, phoneWidth, pick, searchable } from '../../src/core/patch.ts';
+import { compare, DIFFERENCE, findSame, makePatch, phoneWidth, pick, searchable } from '../../src/core/patch.ts';
 import { buildPlan } from '../../src/core/plan.ts';
 import { NO_COLUMNS } from '../../src/core/sides.ts';
 import type { Pixels } from '../../src/core/types.ts';
@@ -88,6 +88,23 @@ describe('finding the same thing again', () => {
   test('tells profile pictures apart', () => {
     const patch = makePatch(image, pick(image, 45, 185)!)!;
     expect(rows(findSame(searchable(image), patch))).toEqual([1, 4]);
+  });
+
+  test('tells small names apart by a single short stroke, also after compression', () => {
+    const list = blank(400, 260);
+    for (let k = 0; k < 6; k++) {
+      line(list, random(7), 60, 20 + k * 40, 64, 12, [60, 60, 70]);
+      // Every other person has one more stroke in the first letter.
+      if (k % 2 === 1) fill(list, 64, 24 + k * 40, 2, 3, [60, 60, 70]);
+    }
+    for (const [image, what] of [[list, 'as it is'], [withNoise(list, 3, 12), 'compressed']] as const) {
+      const rect = pick(image, 80, 26)!;
+      const patch = makePatch(image, rect)!;
+      const ready = searchable(image);
+      // As a part of a letter, that is so little that it could be noise.
+      expect(compare(ready, patch, rect.x - patch.inner.x, rect.y + 40), what).toBeLessThan(DIFFERENCE);
+      expect(findSame(ready, patch).map((r) => r.y - rect.y), what).toEqual([0, 80, 160]);
+    }
   });
 
   describe('in a list of initials on plain colours', () => {
