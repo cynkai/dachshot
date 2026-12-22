@@ -246,7 +246,7 @@ export class Engine {
     const title: Found = { places: [], tone: [0, 0, 0] };
     for (const k of some) {
       const own = await pixels(ids[k]);
-      people.look(own, ...between(k, own));
+      people.look(own, ...between(k, own), starts[ids[k]]);
     }
     for (const [k, id] of ids.entries()) {
       const own = await pixels(id);

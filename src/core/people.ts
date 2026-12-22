@@ -1,6 +1,7 @@
 import { findNames, type Line, type Readable, readLines, type Speaker, toneOf, type Written } from './names.ts';
 import { type Box, busyCells, compare, components, DIFFERENCE, findSame, luminance, makePatch, type Patch, searchable, tall, wide } from './patch.ts';
 import type { Place, Rect } from './plan.ts';
+import { findSquares, withoutLines } from './squares.ts';
 import type { Pixels } from './types.ts';
 
 /** Everything that belongs to one person: where the picture is, where the name is, and the average colours of both. */
@@ -11,8 +12,11 @@ export interface Found {
   nameTone: [number, number, number];
 }
 
-/** Something at the edge of the screen that has the shape of a profile picture, together with a little of what is around it. */
+/** Something that has the shape of a profile picture, together with a little of what is around it. */
 interface Face extends Speaker {
+  /** The kind of the column in which it stands, and whether that is the one of the owner of the phone. */
+  kind: number;
+  isOwn: boolean;
   around: Pixels;
   /** The row of the whole chat at which it begins, and the rows between the bars of its screenshot. */
   at: number | null;
@@ -23,20 +27,55 @@ interface Face extends Speaker {
 }
 
 /** Names are not wider than this part of the width of a phone. */
-const WIDEST_NAME = 0.5;
+const WIDEST_NAME = 0.8;
 
 /** Where profile pictures stand, in pixels. */
-interface Column {
+interface Shape {
   x: number;
   size: number;
 }
+
+/** Something on a screenshot that has the shape of a profile picture. */
+interface Sight extends Shape {
+  image: number;
+  y: number;
+}
+
+/** The same with a line of text beside it, and the row of the whole chat at which it begins, if that is known. */
+interface Pair extends Sight, Text {
+  at: number | null;
+}
+
+/** Where a line of text is beside a picture: how far it is away, how far down its middle is, as a part of the picture, and how high its letters are. */
+interface Text {
+  dx: number;
+  dy: number;
+  h: number;
+}
+
+interface Column extends Shape {
+  /** Pictures of the same size belong together. Those of somebody who answers stand further to the right. */
+  kind: number;
+  isOwn: boolean;
+  /** Whether it is somewhere else than at the edge of the screen. */
+  isInside: boolean;
+  /** What is beside the pictures, if there are several with text at the same place. */
+  text: Text | null;
+}
+
+/** A picture is larger than a line of text beside it by this factor. An emoji is hardly larger, and closer to the next word, measured by the height of the line. */
+const OVER_TEXT = 1.7;
+const OVER_EMOJI = 1.3;
+const AWAY = 0.4;
 
 /** Difference of any colour value to the background at which something counts as painted. */
 const PAINTED = 14;
 
 /**
- * Finds the people in a chat: profile pictures stand in a column of their own, always at the same
- * size, and the name that goes with them is the same every time while messages are not.
+ * Finds the people in a chat or below an article: profile pictures stand in a column of their own,
+ * always at the same size, and the name that goes with them is the same every time while messages are
+ * not. In a chat, the column is at the edge of the screen. Elsewhere it can be anywhere, and there is
+ * another one for every answer to an answer.
  *
  * `look` learns from a few screenshots where the columns are, then `add` goes through all of them.
  */
@@ -45,24 +84,28 @@ export class People {
   private readonly phone: number;
   private readonly faces: Face[] = [];
   /** Pictures of which a bar covers more than half, what is left of each, and the row of the whole chat at which it begins. */
-  private readonly cut: { speaker: Speaker; rect: Rect; at: number | null }[] = [];
+  private readonly cut: { speaker: Speaker; rect: Rect; at: number | null; kind: number }[] = [];
   /** The first lines below the last picture of every screenshot. The picture that goes with them may be below the bar, or further down. */
-  private readonly tails: Line[][] = [];
-  private readonly shapes: { left: Column[]; right: Column[] } = { left: [], right: [] };
+  private readonly tails: { kind: number; lines: Line[] }[] = [];
+  /** What stands at both edges of the screen, where chats have their pictures, and what stands beside a line of text anywhere. */
+  private readonly shapes: { left: Sight[]; right: Sight[] } = { left: [], right: [] };
+  private readonly pairs: Pair[] = [];
+  private looked = 0;
   private found: Column[] | null = null;
   /** Whether a single shape is all there is to go by, because something behind the other pictures touches them. */
   private isGuess = false;
-  private width = 0;
 
   constructor(phone: number) {
     this.phone = phone;
   }
 
-  /** Collects everything at both edges that is about as wide as it is tall, between two rows. A bar can show a picture of the whole group. */
-  look(pixels: Pixels, from = 0, to = pixels.height): void {
+  /**
+   * Collects everything that is about as wide as it is tall, between two rows. A bar can show a picture
+   * of the whole group. `start` is the row of the whole chat at which the screenshot begins, if that is known.
+   */
+  look(pixels: Pixels, from = 0, to = pixels.height, start: number | null = null): void {
     const { width } = pixels;
-    const { phone } = this;
-    const cell = Math.max(1, Math.round(phone / 540));
+    const { phone, cell } = this;
     // Where there is more room, there is also more of it beside the chat.
     const reach = Math.floor(phone * (phone < width ? 0.36 : 0.24));
     for (const side of ['left', 'right'] as const) {
@@ -73,10 +116,50 @@ export class People {
         const apart = side === 'left' ? x : width - x - w;
         if (w < phone * 0.045 || w > phone * 0.15 || w / h < 0.88 || w / h > 1.14 || apart < phone * 0.008 || apart > reach - phone * 0.16 || box.y0 * cell <= from || box.y1 * cell >= to - cell) continue;
         // Outlines, such as the drawings on a wallpaper, show what is behind them.
-        if (mask.share(x + w * 0.15, box.y0 * cell + h * 0.15, w * 0.7, h * 0.7) > 0.7) this.shapes[side].push({ x, size: Math.max(w, h) });
+        if (mask.share(x + w * 0.15, box.y0 * cell + h * 0.15, w * 0.7, h * 0.7) > 0.7) this.shapes[side].push({ x, y: box.y0 * cell, size: Math.max(w, h), image: this.looked });
       }
     }
+    const letters = this.letters(pixels, from, to);
+    for (const { x, y, size } of findSquares(pixels, phone, from, to)) {
+      const text = letters && this.textBeside(letters, width, x, y, size);
+      if (text) this.pairs.push({ x, y, size, ...text, image: this.looked, at: start === null ? null : start + y });
+    }
+    this.looked++;
     this.found = null;
+  }
+
+  /** The first line of text right beside a picture. Something that stands in the middle of a line has text on both sides. */
+  private textBeside(letters: Letters, width: number, x: number, y: number, size: number): Text | null {
+    const { cell } = this;
+    const [line] = this.linesOf(letters, width, x + size, y - size * 0.25, y + size * 0.85);
+    if (!line || line.rect.w < line.rect.h * 1.5) return null;
+    const [left, top, bottom] = [x / cell, y / cell, (y + size) / cell];
+    const reach = size / cell;
+    if (letters.boxes.some((b) => b.x1 <= left + 1 && b.x1 > left - reach * 0.35 && tall(b) > reach * 0.25 && b.y0 < bottom - reach * 0.2 && b.y1 > top + reach * 0.2)) return null;
+    // A line is a little higher than its letters.
+    return { dx: line.rect.x - x - size, dy: (line.rect.y + line.rect.h / 2 - y) / size, h: line.rect.h / LINE };
+  }
+
+  /** Everything between two rows that is as small as a letter. Next to a bar there can be a line. Letters that touch it would look like a part of it. */
+  private letters(pixels: Pixels, from: number, to: number): Letters | null {
+    const { width, height } = pixels;
+    const { phone, cell } = this;
+    const edge = Math.round(phone * 0.004);
+    const [top, end] = [Math.ceil((from > 0 ? from + edge : 0) / cell), Math.floor((to < height ? to - edge : height) / cell)];
+    if (end - top < 2) return null;
+    const cols = Math.ceil(width / cell);
+    const boxes = components(busyCells(luminance(pixels, top * cell, end * cell), width, cell, cols, end - top, 30), cols, end - top)
+      .filter((b) => tall(b) <= (phone / cell) * 0.06)
+      .map((b) => ({ ...b, y0: b.y0 + top, y1: b.y1 + top }));
+    return { boxes, top, end };
+  }
+
+  private linesOf({ boxes, top, end }: Letters, width: number, x: number, from: number, to: number, limit = Infinity): Written[] {
+    return linesFrom(boxes, { x, from, to, limit, top, end }, this.cell, width, this.phone);
+  }
+
+  private get cell(): number {
+    return Math.max(1, Math.round(this.phone / 540));
   }
 
   /**
@@ -84,13 +167,19 @@ export class People {
    * between two comments. Only comments have pictures.
    */
   isAnybodyBelow(pixels: Pixels, row: number): boolean {
-    const { width, height } = pixels;
-    const cell = Math.max(1, Math.round(this.phone / 540));
-    return this.columns().some(({ x, size }) => {
-      const left = Math.max(0, Math.floor(x - size * 0.2));
-      const mask = new Mask(pixels, left, Math.min(width - left, Math.ceil(size * 1.4)), cell, this.phone);
+    const { height } = pixels;
+    return this.columns().some((column) => {
+      const { x, size } = column;
+      const mask = this.maskOf(pixels, column);
       return mask.squares(x, size, row, height).length > 0 || mask.pieces(x, size, row, height).some((y) => y > row);
     });
+  }
+
+  /** What stands in a column and right beside it. */
+  private maskOf(pixels: Pixels, { x, size, text, isInside }: Column): Mask {
+    const left = Math.max(0, Math.floor(x - size * 0.2));
+    const wide = Math.ceil(size * (text ? Math.max(1.4, 1.25 + text.dx / size) : 1.4));
+    return new Mask(pixels, left, Math.min(pixels.width - left, wide), this.cell, this.phone, isInside ? { x, size } : null);
   }
 
   /**
@@ -98,32 +187,26 @@ export class People {
    * the row of the whole chat at which the screenshot begins, if that is known.
    */
   add(image: number, pixels: Pixels, from = 0, to = pixels.height, start: number | null = null): void {
-    this.width = pixels.width;
     const columns = this.columns();
     if (columns.length === 0) return;
-    const { width, height } = pixels;
-    const { phone } = this;
-    const cell = Math.max(1, Math.round(phone / 540));
+    const { width } = pixels;
+    const { phone, cell } = this;
     const wide = Math.round(phone * WIDEST_NAME);
-    const cols = Math.ceil(width / cell);
-    // Next to a bar there can be a line. Letters that touch it would look like a part of it.
-    const edge = Math.round(phone * 0.004);
-    const [top, end] = [Math.ceil((from > 0 ? from + edge : 0) / cell), Math.floor((to < height ? to - edge : height) / cell)];
-    if (end - top < 2) return;
-    const letters = components(busyCells(luminance(pixels, top * cell, end * cell), width, cell, cols, end - top, 30), cols, end - top)
-      .filter((b) => tall(b) <= (phone / cell) * 0.06)
-      .map((b) => ({ ...b, y0: b.y0 + top, y1: b.y1 + top }));
-    const linesOf = (x: number, first: number, last: number, limit = Infinity): Written[] => linesFrom(letters, { x, from: first, to: last, limit, top, end }, cell, width, phone);
-    const content: Readable = { wide, from: top * cell, to: end * cell, bars: [from, to], start };
-    for (const { x, size } of columns) {
-      const isLeft = x < width / 2;
-      const left = Math.max(0, Math.floor(x - size * 0.2));
-      const mask = new Mask(pixels, left, Math.min(width - left, Math.ceil(size * 1.4)), cell, phone);
-      const squares = mask.squares(x, size, from, to);
+    const letters = this.letters(pixels, from, to);
+    if (!letters) return;
+    const linesOf = (x: number, first: number, last: number, limit = Infinity): Written[] => this.linesOf(letters, width, x, first, last, limit);
+    for (const column of columns) {
+      const { x, size, kind, isOwn, isInside } = column;
+      const page = isInside ? { x: x + size + 2 * cell, w: Math.max(2, Math.round(column.text!.dx * 0.4)) } : { x: 2, w: 6 };
+      const content: Readable = { wide, from: letters.top * cell, to: letters.end * cell, bars: [from, to], start, page };
+      const isLeft = !isOwn;
+      const mask = this.maskOf(pixels, column);
+      const strong = mask.squares(x, size, from, to);
+      const squares = [...strong, ...this.faint(mask, column, linesOf, from, to, strong)].sort((a, b) => a - b);
       const pieces = mask.pieces(x, size, content.from, content.to).filter((y) => squares.every((other) => Math.abs(other - y) > size * 0.6));
       const all = [...squares, ...pieces].sort((a, b) => a - b);
       const last = all.length > 0 ? all[all.length - 1] + size : from;
-      if (isLeft && last < to) this.tails.push(readLines(image, pixels, linesOf(Math.max(0, x - cell) + size + 2 * cell, last, to, 2), content).lines);
+      if (isLeft && last < to) this.tails.push({ kind, lines: readLines(image, pixels, linesOf(Math.max(0, x - cell) + size + 2 * cell, last, to, 2), content).lines });
       for (const [k, y] of all.entries()) {
         const rect = { x: Math.max(0, x - cell), y: y - cell, w: size + 2 * cell, h: size + 2 * cell };
         const edge = rect.x + rect.w;
@@ -131,7 +214,7 @@ export class People {
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
           const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
-          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above, isFirst: k === 0 }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y });
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above, isFirst: k === 0 }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
           continue;
         }
         rect.y = Math.max(0, rect.y);
@@ -142,65 +225,154 @@ export class People {
         const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, seen: { ...whole, y: first, h: bottom - first } });
+        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }
 
-  /** The place and the size that most of the shapes share. */
+  /**
+   * Pictures that do not fill their square, such as somebody in front of a white background. Where the
+   * others stand is known, and where their names are. So there is one beside every line that begins at
+   * the same place, if something is there and there is nothing between the two.
+   */
+  private faint(mask: Mask, { x, size, text }: Column, linesOf: (x: number, from: number, to: number) => Written[], from: number, to: number, known: number[]): number[] {
+    if (!text) return [];
+    const { cell } = this;
+    const found: number[] = [];
+    for (const { rect } of linesOf(x + size + text.dx - 2 * cell, from, to)) {
+      const y = Math.round(rect.y + rect.h / 2 - text.dy * size);
+      if (Math.abs(rect.x - x - size - text.dx) > 2 * cell + 1 || y < from || y + size > to || [...known, ...found].some((other) => Math.abs(other - y) < size * 0.8)) continue;
+      const isBlank = mask.share(x + size + cell, y, text.dx - 2 * cell, size) < 0.03;
+      const thirds = [0, 1, 2].map((k) => mask.share(x, y + (k * size) / 3, size, size / 3));
+      if (isBlank && Math.min(...thirds) > 0.06) found.push(y);
+    }
+    return found;
+  }
+
+  /** Where the pictures stand: at the edges of the screen, as in most chats, and wherever else some of the same size have text beside them. */
   private columns(): Column[] {
-    const { phone } = this;
     if (this.found) return this.found;
-    const like = (one: Column, near: number) => (other: Column): boolean => Math.abs(other.x - one.x) <= near && Math.abs(other.size - one.size) <= near;
-    const best = (list: Column[], least: number): Column | null => {
-      const alike = (one: Column, near: number): number => list.filter(like(one, near)).length;
+    const { phone, cell } = this;
+    const like = (one: Shape, near: number) => (other: Shape): boolean => Math.abs(other.x - one.x) <= near && Math.abs(other.size - one.size) <= near;
+    const best = (list: Shape[], least: number): Shape | null => {
+      const alike = (one: Shape, near: number): number => list.filter(like(one, near)).length;
       const usable = list.filter((one) => alike(one, phone * 0.01) >= least);
       // Something behind a picture can make it look larger, but hardly ever by the same amount.
-      const cell = Math.max(1, Math.round(phone / 540));
       return usable.sort((p, q) => alike(q, cell) - alike(p, cell) || p.size - q.size)[0] ?? null;
     };
     const known = best(this.shapes.left, 2);
     const [left, right] = [known ?? best(this.shapes.left, 1), best(this.shapes.right, 3)];
-    this.isGuess = known === null;
+    const found = this.kinds();
+    // What was found both ways is where most chats have it.
+    const same = left && found.find((one) => isSame(left, one));
+    if (left && same) Object.assign(same, left, { isInside: false });
+    this.isGuess = !same && known === null;
+    if (left && !same) {
+      const near = this.pairs.filter(like(left, 6 * cell));
+      const text = near.length > 0 ? { dx: middle(near.map(({ dx }) => dx)), dy: middle(near.map(({ dy }) => dy)), h: middle(near.map(({ h }) => h)) } : null;
+      found.push({ ...left, kind: -1, isOwn: false, isInside: false, text });
+    }
+    // A part of a picture can stand out from the rest of it.
+    const sights = [...this.shapes.left, ...this.pairs];
+    const isWithin = (one: Sight, other: Sight): boolean => one.image === other.image && one.size < other.size * 0.85 && (['x', 'y'] as const).every((axis) => one[axis] >= other[axis] - 3 * cell && one[axis] + one.size <= other[axis] + other.size + 3 * cell);
+    const isPart = (column: Column): boolean => {
+      const own = this.pairs.filter(like(column, 3 * cell));
+      return own.length > 0 && own.every((one) => sights.some((other) => isWithin(one, other)));
+    };
+    found.splice(0, found.length, ...found.filter((one) => !isPart(one)));
     // A picture at the right edge is as large as those on the left.
-    this.found = [...(left ? [left] : []), ...(left && right && Math.abs(left.size - right.size) <= phone * 0.008 ? [right] : [])];
-    return this.found;
+    if (left && right && Math.abs(left.size - right.size) <= phone * 0.008) found.push({ ...right, kind: same?.kind ?? -1, isOwn: true, isInside: false, text: null });
+    this.found = found;
+    return found;
+  }
+
+  /** Puts pictures of the same size together that have text at the same place beside them. One alone could be anything. */
+  private kinds(): Column[] {
+    const { cell } = this;
+    let left = [...this.pairs];
+    const found: Column[] = [];
+    const add = (group: Pair[], size: number, kind: number, text: Text): void => {
+      // Beside a picture in the same column, there can be one line or several, and then the first one is further up.
+      for (const { x } of group) if (!found.some((other) => isSame(other, { x, size }))) found.push({ x, size, kind, isOwn: false, isInside: true, text });
+    };
+    for (let kind = 0; left.length > 1; kind++) {
+      const alike = (one: Pair): Pair[] => left.filter((other) => Math.abs(other.size - one.size) <= Math.max(2 * cell, one.size * 0.04) && Math.abs(other.dx - one.dx) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.dy - one.dy) <= 0.12);
+      const group = left.map(alike).reduce((most, one) => (one.length > most.length ? one : most));
+      left = left.filter((one) => !group.includes(one));
+      // Overlapping screenshots show the same picture more than once.
+      const spots = group.filter((one, k) => group.findIndex((other) => one === other || (one.at !== null && other.at !== null && Math.abs(one.at - other.at) < one.size * 0.3 && Math.abs(one.x - other.x) < one.size * 0.3)) === k);
+      const over = middle(group.map(({ size, h }) => size / h));
+      if (spots.length < 2 || over < OVER_EMOJI || (over < OVER_TEXT && middle(group.map(({ dx, h }) => dx / h)) < AWAY)) continue;
+      const [size, text] = [middle(group.map((one) => one.size)), { dx: middle(group.map(({ dx }) => dx)), dy: middle(group.map(({ dy }) => dy)), h: middle(group.map(({ h }) => h)) }];
+      add(group, size, kind, text);
+    }
+    // Whoever writes the first comment can have a larger picture than those who answer. The text beside it is at the same place.
+    for (const one of left) {
+      const model = found.find(({ text }) => text !== null && Math.abs(text.dx - one.dx) <= 2 * cell && Math.abs(text.dy - one.dy) <= 0.08 && Math.max(text.h, one.h) < Math.min(text.h, one.h) * 1.25);
+      if (model) add([one], one.size, model.kind, { dx: one.dx, dy: one.dy, h: one.h });
+    }
+    return found;
   }
 
   groups(): Found[] {
+    // Where names stand beside the pictures is the same for all of one size.
+    return [...new Set([...this.faces, ...this.cut].map(({ kind }) => kind))].sort((a, b) => a - b).flatMap((kind) => this.groupsOf(kind));
+  }
+
+  private groupsOf(kind: number): Found[] {
+    const all = this.faces.filter((face) => face.kind === kind);
+    const cut = this.cut.filter((one) => one.kind === kind);
     // A guess is right when the same place holds a picture again and again.
-    if (this.isGuess && this.faces.length < 3) return [];
+    if (kind < 0 && this.isGuess && all.length < 3) return [];
     const people: { faces: Face[]; patch: Patch | null }[] = [];
     const isWhole = (face: Face): boolean => face.seen.h === center(face.inner).h;
     // First those that can be seen as a whole, so that the others have something to be compared with.
-    for (const face of [...this.faces.filter(isWhole), ...this.faces.filter((f) => !isWhole(f))]) {
+    for (const face of [...all.filter(isWhole), ...all.filter((f) => !isWhole(f))]) {
       const known = people.find((p) => sameAs(p.patch, p.faces[0], face)) ?? (isWhole(face) ? undefined : people.find((p) => showsPart(p.faces[0], face)));
       if (known) known.faces.push(face);
       else people.push({ faces: [face], patch: makePatch(face.around, center(face.inner)) });
     }
     // At the right edge there is only the owner of the phone, always with the same picture. Short messages can have that shape too.
-    const isRight = ({ rect }: Face): boolean => rect.x > this.width / 2;
-    const own = people.filter((p) => isRight(p.faces[0])).sort((p, q) => q.faces.length - p.faces.length);
+    const own = people.filter((p) => p.faces[0].isOwn).sort((p, q) => q.faces.length - p.faces.length);
     const atRight = own.reduce((n, p) => n + p.faces.length, 0);
     const chance = own.length > 0 && (own[0].faces.length < 3 || own[0].faces.length < atRight * 0.7);
     if (chance) people.splice(0, people.length, ...people.filter((p) => !own.includes(p)));
+    if (people.length === 0) return [];
     const place = ({ image, rect }: Place): Place => ({ image, rect });
     /** Nothing is painted over a bar, unless another screenshot shows the same picture without one. */
     const visible = (face: Face): Place => {
-      if (this.faces.some((other) => other !== face && other.spot === face.spot)) return place(face);
+      if (all.some((other) => other !== face && other.spot === face.spot)) return place(face);
       // On a single screenshot, the edge of a bar is only known to a row or so.
       const [y, end] = [Math.max(face.rect.y, face.bars[0] - 1), Math.min(face.rect.y + face.rect.h, face.bars[1] + 1)];
       return { image: face.image, rect: { ...face.rect, y, h: end - y } };
     };
-    const names = findNames(people.map(({ faces }) => faces), this.tails, this.cut.map(({ speaker }) => speaker));
+    const names = findNames(people.map(({ faces }) => faces), this.tails.filter((tail) => tail.kind === kind).map(({ lines }) => lines), cut.map(({ speaker }) => speaker));
     // Nobody can tell whose pictures these are, but they have to be hidden as well. If another screenshot shows more of one, that is enough.
-    const isSeen = ({ at, rect }: (typeof this.cut)[number]): boolean => at !== null && this.faces.some((face) => face.at !== null && Math.abs(face.at - at) < face.rect.h * 0.3 && Math.abs(face.rect.x - rect.x) < rect.w);
-    const others = this.cut.filter((one) => !isSeen(one)).map(({ speaker: { image }, rect }) => ({ image, rect }));
+    const isSeen = ({ at, rect }: (typeof cut)[number]): boolean => at !== null && all.some((face) => face.at !== null && Math.abs(face.at - at) < face.rect.h * 0.3 && Math.abs(face.rect.x - rect.x) < rect.w);
+    const others = cut.filter((one) => !isSeen(one)).map(({ speaker: { image }, rect }) => ({ image, rect }));
     return people.map(({ faces }, k) => ({ faces: [...faces.map(visible), ...(k === 0 ? others : [])], names: names[k].map(place), tone: toneOf(faces[0].around, faces[0].inner), nameTone: names[k][0]?.tone ?? [0, 0, 0] }));
   }
 }
 
-/** What differs from the background near one edge of a screenshot, in cells of a few pixels. */
+const middle = (list: number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
+
+/** Whether two columns are one and the same. Something behind a picture can make it look larger. */
+function isSame(a: Shape, b: Shape): boolean {
+  const [shared, all] = [Math.min(a.x + a.size, b.x + b.size) - Math.max(a.x, b.x), Math.max(a.x + a.size, b.x + b.size) - Math.min(a.x, b.x)];
+  return shared > all * 0.6;
+}
+
+/** All letters between two bars, in cells, with the first and the last row of cells. */
+interface Letters {
+  boxes: Box[];
+  top: number;
+  end: number;
+}
+
+/** A line has some space above and below its letters. This is how much higher it is. */
+const LINE = 1.3;
+
+/** What differs from the background near one edge of a screenshot, or in a column somewhere else, in cells of a few pixels. */
 class Mask {
   readonly x: number;
   readonly cell: number;
@@ -210,7 +382,7 @@ class Mask {
   /** Sums of all cells above and to the left, so that any rectangle can be counted at once. */
   private readonly sums: Uint32Array;
 
-  constructor({ width, height, data }: Pixels, x: number, wide: number, cell: number, phone: number) {
+  constructor({ width, height, data }: Pixels, x: number, wide: number, cell: number, phone: number, column: Shape | null = null) {
     this.x = x;
     this.cell = cell;
     this.cols = Math.floor(wide / cell);
@@ -219,10 +391,18 @@ class Mask {
     // The strip along the edge of the screen is empty in every chat, so it has the colour of the background.
     const margin = Math.max(2, Math.round(phone * 0.012));
     const from = x < width / 2 ? Math.round(phone * 0.004) : width - margin - Math.round(phone * 0.004);
+    // Elsewhere, there is a little space on both sides of the pictures. A line can run through one of the two.
+    const beside = Math.max(2, Math.round((column?.size ?? 0) * 0.07));
+    const strips = column ? [column.x - beside - cell, column.x + column.size + cell].filter((left) => left >= 0 && left + beside <= width) : [];
     const ground = [0, 0, 0];
     for (let row = 0; row < this.rows; row++) {
       const y = row * cell;
       for (let c = 0; c < 3; c++) {
+        if (strips.length > 0) {
+          const values = strips.flatMap((left) => Array.from({ length: beside }, (_, k) => data[(y * width + left + k) * 4 + c])).sort((a, b) => a - b);
+          ground[c] = values[values.length >> 1];
+          continue;
+        }
         let sum = 0;
         for (let k = 0; k < margin; k++) sum += data[(y * width + from + k) * 4 + c];
         ground[c] = sum / margin;
@@ -232,40 +412,19 @@ class Mask {
         for (let c = 0; c < 3; c++) if (Math.abs(data[p + c] - ground[c]) > PAINTED) this.cells[row * this.cols + col] = 1;
       }
     }
-    this.sums = this.sumsOf(this.cells);
-  }
-
-  private sumsOf(cells: Uint8Array): Uint32Array {
-    const sums = new Uint32Array((this.cols + 1) * (this.rows + 1));
+    this.sums = new Uint32Array((this.cols + 1) * (this.rows + 1));
     for (let row = 0; row < this.rows; row++) {
       let line = 0;
       for (let col = 0; col < this.cols; col++) {
-        line += cells[row * this.cols + col];
-        sums[(row + 1) * (this.cols + 1) + col + 1] = sums[row * (this.cols + 1) + col + 1] + line;
+        line += this.cells[row * this.cols + col];
+        this.sums[(row + 1) * (this.cols + 1) + col + 1] = this.sums[row * (this.cols + 1) + col + 1] + line;
       }
     }
-    return sums;
   }
 
   /** The same without anything that is as thin as a line. The drawings on a wallpaper can touch every picture. */
   solid(): Uint8Array {
-    const reach = 2;
-    /** Marks every painted cell around which at least so many others are marked. */
-    const around = (sums: Uint32Array, least: number): Uint8Array => {
-      const out = new Uint8Array(this.cells.length);
-      const width = this.cols + 1;
-      for (let row = 0; row < this.rows; row++) {
-        const [y0, y1] = [Math.max(0, row - reach) * width, Math.min(this.rows, row + reach + 1) * width];
-        for (let col = 0; col < this.cols; col++) {
-          if (!this.cells[row * this.cols + col]) continue;
-          const [x0, x1] = [Math.max(0, col - reach), Math.min(this.cols, col + reach + 1)];
-          if (sums[y1 + x1] - sums[y0 + x1] - sums[y1 + x0] + sums[y0 + x0] >= least) out[row * this.cols + col] = 1;
-        }
-      }
-      return out;
-    };
-    const core = around(this.sums, (2 * reach + 1) ** 2);
-    return around(this.sumsOf(core), 1);
+    return withoutLines(this.cells, this.cols, this.rows);
   }
 
   /** Part of a rectangle that is painted, 0..1. Whatever is outside counts as empty. */

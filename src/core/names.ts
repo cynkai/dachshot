@@ -69,10 +69,12 @@ export interface Readable {
   to: number;
   bars: [from: number, to: number];
   start: number | null;
+  /** Columns in which nothing is written, so that they have the colour of the page: at the edge of the screen, or beside the pictures. */
+  page: { x: number; w: number };
 }
 
 /** Keeps the lines at some places of a screenshot, but none of its colours. That takes a fifth of the memory. */
-export function readLines(image: number, pixels: Pixels, places: Written[], { wide, from, to, bars, start }: Readable, more?: Rect): { lines: Line[]; area: Area | null } {
+export function readLines(image: number, pixels: Pixels, places: Written[], { wide, from, to, bars, start, page }: Readable, more?: Rect): { lines: Line[]; area: Area | null } {
   const written = places.map(({ rect, missing }) => ({ missing, rect: { ...rect, w: Math.min(rect.w, wide, pixels.width - rect.x) } }));
   const all = [...written.map(({ rect }) => rect), ...(more ? [more] : [])];
   if (all.length === 0) return { lines: [], area: null };
@@ -87,10 +89,10 @@ export function readLines(image: number, pixels: Pixels, places: Written[], { wi
     const [above, below] = [row > 0 ? -width * 4 : 0, row < height - 1 ? width * 4 : 0];
     for (let p = (row * width + x) * 4, end = p + area.rect.w * 4; p < end; p += 4, i++) area.light[i] = (bright(p + above) + 2 * bright(p) + bright(p + below) + 512) >> 10;
   }
-  return { area, lines: written.map((place) => lineAt(area, place, pixels)) };
+  return { area, lines: written.map((place) => lineAt(area, place, pixels, page)) };
 }
 
-function lineAt(area: Area, { rect: place, missing }: Written, pixels: Pixels): Line {
+function lineAt(area: Area, { rect: place, missing }: Written, pixels: Pixels, page: Readable['page']): Line {
   const ground = groundOf(area, place);
   const rect = fitted(area, place, ground);
   const style = styleOf(area, rect, ground, pixels);
@@ -102,8 +104,7 @@ function lineAt(area: Area, { rect: place, missing }: Written, pixels: Pixels): 
     const x = Math.max(0, rect.x - pad);
     Object.assign(rect, { x, w: Math.min(pixels.width, rect.x + rect.w + pad) - x, y: top, h: Math.max(1, end - top) });
   }
-  // The strip along the edge of the screen is empty in every chat.
-  const [r, g, b] = toneOf(pixels, { x: 2, y: rect.y, w: 6, h: rect.h });
+  const [r, g, b] = toneOf(pixels, { ...page, y: rect.y, h: rect.h });
   const isOnPage = Math.abs((77 * r + 150 * g + 29 * b) / 256 - ground) < 8;
   return { rect, missing, area, ground, isOnPage, style, tone: toneOf(pixels, rect) };
 }
@@ -326,14 +327,23 @@ function widened(line: Line, width: number): Line {
 }
 
 const middle = (list: number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
+const right = ({ rect }: Speaker): number => rect.x + rect.w;
+
+/** Whether the lines beside a picture have the same middle as the picture. */
+function isLevel({ rect, beside }: Speaker): boolean {
+  const last = beside[beside.length - 1]?.rect;
+  return last !== undefined && Math.abs((beside[0].rect.y + last.y + last.h) / 2 - rect.y - rect.h / 2) < rect.h * 0.1;
+}
 
 /** Where names stand in a chat, and how they are written. */
 class Usual {
   readonly tone: [number, number, number];
   private readonly side: Side;
-  /** Where a name begins, measured from the picture, and how far down its middle is, as a part of the height of the picture. */
+  /** Where a name begins, measured from the right side of the picture, and how far down its middle is, as a part of the height of the picture. */
   private readonly x: number;
   private readonly y: number;
+  /** Whether what is written beside a picture is as far down as the picture, however many lines there are. */
+  private readonly isCentered: boolean;
   private readonly h: number;
   private readonly contrast: number;
   /** Traits by which names and messages can be told apart, with what is usual for each of them. */
@@ -346,9 +356,10 @@ class Usual {
   private constructor(side: Side, names: [Speaker, Line][], speakers: Speaker[]) {
     this.side = side;
     this.tone = names[0][1].tone;
-    this.x = middle(names.map(([speaker, { rect }]) => rect.x - speaker.rect.x));
+    this.x = middle(names.map(([speaker, { rect }]) => rect.x - right(speaker)));
     this.h = middle(names.map(([, { rect }]) => rect.h));
     this.y = middle(names.map(([speaker, name]) => this.down(speaker, name)));
+    this.isCentered = side === 'beside' && names.filter(([speaker]) => isLevel(speaker)).length >= names.length * 0.8;
     this.contrast = middle(names.map(([, { style, ground }]) => Math.abs(style.ink * 60 - ground)));
     // Whatever is where a name could be may be one that nobody knows yet.
     const messages = speakers
@@ -376,8 +387,8 @@ class Usual {
 
   /**
    * The first lines may all be names, even if none of them was seen twice. That shows if they are
-   * written in another way than everything else. Where there is nothing else, it is enough that
-   * several people have one in the same place, and not in a bubble.
+   * written in another way than everything else. Otherwise it is enough that several people have one
+   * in the same place beside their picture, and not in a bubble: messages without one are in bubbles.
    */
   static guess(people: Speaker[][], side: Side): Usual | null {
     const speakers = people.flat();
@@ -390,7 +401,7 @@ class Usual {
     const names = first.filter(([speaker, line]) => rough.isInPlace(speaker, line));
     if (names.length < first.length * 0.6) return null;
     const usual = new Usual(side, names, speakers);
-    const isEnough = side === 'beside' && usual.isAlone && names.every(([, line]) => line.isOnPage) && people.filter((own) => names.some(([speaker]) => own.includes(speaker))).length > 1;
+    const isEnough = side === 'beside' && names.every(([, line]) => line.isOnPage) && people.filter((own) => names.some(([speaker]) => own.includes(speaker))).length > 1;
     return !usual.isInside && (usual.traits.length > 0 || isEnough) ? usual : null;
   }
 
@@ -423,9 +434,10 @@ class Usual {
   }
 
   private isInPlace(speaker: Speaker, line: Line): boolean {
-    if (!this.isAsTall(line) || Math.abs(line.rect.x - speaker.rect.x - this.x) > this.h * 0.5) return false;
+    if (!this.isAsTall(line) || Math.abs(line.rect.x - right(speaker) - this.x) > this.h * 0.5) return false;
     // Above the messages, a drawing on the wallpaper can come first. That only matters if names have nothing of their own.
     if (this.side === 'above') return this.traits.length > 0 || (line === speaker.above[0] && !line.missing);
+    if (this.isCentered && line === speaker.beside[0] && isLevel(speaker)) return true;
     return Math.abs(this.down(speaker, line) - this.y) < (line.missing ? 0.25 : 0.14);
   }
 
@@ -448,7 +460,8 @@ class Usual {
   private placeOf({ rect: picture, area, above }: Speaker, width: number | null, least: number): Rect | null {
     if (this.side === 'above') return above.find((line) => this.traits.length > 0 && line.rect.h < this.h * 2.2 && this.isAlike(line))?.rect ?? null;
     if (!area) return null;
-    const place = { x: picture.x + this.x, y: Math.round(picture.y + this.y * picture.h - this.h / 2), w: area.rect.x + area.rect.w - picture.x - this.x, h: this.h };
+    const x = picture.x + picture.w + this.x;
+    const place = { x, y: Math.round(picture.y + this.y * picture.h - this.h / 2), w: area.rect.x + area.rect.w - x, h: this.h };
     const start = { ...place, w: Math.min(place.w, this.h * 4) };
     const ground = groundOf(area, start);
     const [top, bottom] = area.bars;

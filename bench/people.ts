@@ -242,11 +242,11 @@ function evaluate({ dir, isSingle }: Job): { chat: Omit<Chat, 'spots'>; counts: 
   if (isSingle) Object.assign(told, { top: endOfBar(images[0], phone), bottom: 0 });
   const started = performance.now();
   const people = new People(phone);
-  for (const image of images) people.look(image, told.top, image.height - told.bottom);
-  const start = startOfBar(images[0], phone);
-  if (isSingle && !people.isAnybodyBelow(images[0], start)) told.bottom = images[0].height - start;
   // The last message is on all three pages, if not on all three screens. So it tells how far each was scrolled.
   const last = real.map((spots) => spots[spots.length - 1].y);
+  images.forEach((image, k) => people.look(image, told.top, image.height - told.bottom, last[0] - last[k]));
+  const start = startOfBar(images[0], phone);
+  if (isSingle && !people.isAnybodyBelow(images[0], start)) told.bottom = images[0].height - start;
   images.forEach((image, k) => people.add(k, image, told.top, image.height - told.bottom, last[0] - last[k]));
   const groups = people.groups();
   const t: Counts = { ...NOTHING, chats: 1, ms: (performance.now() - started) / 3 };
