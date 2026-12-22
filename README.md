@@ -54,7 +54,7 @@ On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels a
 - Promise that every name is found. After strong compression one can be overlooked, so look through the result before you share it.
 - Let you choose what to hide with the keyboard alone. This still needs a finger or a mouse.
 
-It needs Safari 16.4, Chrome 100, Firefox 113 or anything newer.
+It needs Safari 16.4, Chrome 111, Firefox 121 or anything newer. It speaks English, Korean, Japanese and Simplified Chinese.
 
 ## Privacy
 

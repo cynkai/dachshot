@@ -12,7 +12,6 @@ const choice: { format: SaveRequest['format']; parts: number; paper: SaveRequest
 export function openSaveDialog(app: App): void {
   let running: AbortController | null = null;
   let saved: Saved | null = null;
-  let url = '';
 
   const options = h('div', { class: 'options' });
   const state = h('div', { class: 'save-state', role: 'status' });
@@ -20,7 +19,6 @@ export function openSaveDialog(app: App): void {
   const dialog = openDialog(t.save, t.close, [options, state, actions], () => {
     running?.abort();
     app.off(restart);
-    URL.revokeObjectURL(url);
   });
   dialog.classList.add('save-dialog');
 
@@ -105,10 +103,11 @@ export function openSaveDialog(app: App): void {
 
   function saveFile(): void {
     if (!saved) return;
-    URL.revokeObjectURL(url);
-    url = URL.createObjectURL(saved.archive ?? saved.files[0].blob);
+    const url = URL.createObjectURL(saved.archive ?? saved.files[0].blob);
     const name = saved.archive ? saved.files[0].name.replace(/-\d+\.\w+$/, '.zip') : saved.files[0].name;
     h('a', { href: url, download: name }).click();
+    // Safari may still be reading a large file after the dialog has been closed.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function copyImage(): Promise<void> {

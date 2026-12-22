@@ -62,7 +62,7 @@ export default defineConfig({
   base: './',
   plugins: [policy(), offline()],
   build: {
-    target: ['chrome100', 'firefox113', 'safari16.4'],
+    target: ['chrome111', 'firefox121', 'safari16.4'],
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     rollupOptions: {

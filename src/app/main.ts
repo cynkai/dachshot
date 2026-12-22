@@ -9,7 +9,7 @@ import { toast } from './toast.ts';
 const SOURCE = 'https://github.com/cynkai/dachshot';
 
 function isSupported(): boolean {
-  return 'CompressionStream' in window && 'OffscreenCanvas' in window && 'HTMLDialogElement' in window && 'throwIfAborted' in AbortSignal.prototype;
+  return 'CompressionStream' in window && 'OffscreenCanvas' in window && 'throwIfAborted' in AbortSignal.prototype && CSS.supports('selector(:has(a))');
 }
 
 function header(onchange: () => void): HTMLElement {

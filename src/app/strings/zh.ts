@@ -101,7 +101,7 @@ export const zh: Strings = {
   stillScenes: (n) => `录屏中有 ${n} 段没有滚动的画面，已略过。`,
   failed: '操作失败。请减少图片数量后重试。',
   blocked: '为了防止跟踪，此浏览器会向网页提供虚假的图片内容，因此无法在这里拼接。请允许本页面读取画布，或换用其他浏览器。',
-  tooOld: '浏览器版本过旧，无法使用 Dachshot。需要 Safari 16.4、Chrome 100、Firefox 113 或更高版本。',
+  tooOld: '浏览器版本过旧，无法使用 Dachshot。需要 Safari 16.4、Chrome 111、Firefox 121 或更高版本。',
 
   language: '语言',
   source: '源代码',

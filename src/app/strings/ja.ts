@@ -101,7 +101,7 @@ export const ja: Strings = {
   stillScenes: (n) => `録画のうち、スクロールしていない場面${n}か所は除きました。`,
   failed: 'うまくいきませんでした。枚数を減らしてもう一度お試しください。',
   blocked: 'このブラウザは追跡防止のため、ウェブページに偽の画像内容を渡します。そのためここではつなげません。このページにキャンバスの読み取りを許可するか、別のブラウザをお使いください。',
-  tooOld: 'ブラウザが古いため Dachshot を使えません。Safari 16.4、Chrome 100、Firefox 113 以降が必要です。',
+  tooOld: 'ブラウザが古いため Dachshot を使えません。Safari 16.4、Chrome 111、Firefox 121 以降が必要です。',
 
   language: '言語',
   source: 'ソースコード',

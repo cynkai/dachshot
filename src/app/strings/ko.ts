@@ -101,7 +101,7 @@ export const ko: Strings = {
   stillScenes: (n) => `녹화 영상에서 스크롤하지 않은 장면 ${n}개는 뺐습니다.`,
   failed: '작업에 실패했습니다. 사진 수를 줄여서 다시 해 보세요.',
   blocked: '이 브라우저는 추적을 막으려고 웹페이지에 가짜 사진 내용을 줍니다. 그래서 여기서는 이을 수 없습니다. 이 페이지에 캔버스 읽기를 허용하거나 다른 브라우저를 써 주세요.',
-  tooOld: '브라우저가 오래되어 Dachshot을 쓸 수 없습니다. Safari 16.4, Chrome 100, Firefox 113 이상이 필요합니다.',
+  tooOld: '브라우저가 오래되어 Dachshot을 쓸 수 없습니다. Safari 16.4, Chrome 111, Firefox 121 이상이 필요합니다.',
 
   language: '언어',
   source: '소스 코드',
