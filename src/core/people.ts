@@ -372,6 +372,14 @@ export class People {
       const size = group.map((one) => one.size).sort((p, q) => p - q)[(group.length - 1) >> 1];
       add(group, size, kind, { dx: middle(group.map((one) => one.size + one.dx)) - size, dy: middle(group.map((one) => one.dy * one.size)) / size, h: middle(group.map(({ h }) => h)) });
     }
+    // Only one of them may fill its square. Then it takes something else that would fit in there, with a line that begins at the same place.
+    for (const one of single) {
+      if (one.order > 0 || one.size < one.h * OVER_TEXT || found.some((other) => isSame(other, one))) continue;
+      const [left, middle] = [one.x + one.size + one.dx, one.y + one.dy * one.size];
+      const isLike = ({ x, y, w, h, line }: Vague): boolean =>
+        Math.abs(line.x - left) <= 2 * cell && Math.max(line.h, one.h) < Math.min(line.h, one.h) * 1.4 && Math.min(w, h) > one.size * 0.45 && x >= one.x - 2 * cell && x + w <= one.x + one.size + 2 * cell && y - line.y >= one.y - middle - 2 * cell && y + h - line.y <= one.y + one.size - middle + 2 * cell;
+      if (spotsIn([one, ...this.vague.filter(isLike)]).length > 1) add([one], one.size, Math.max(-1, ...found.map(({ kind }) => kind)) + 1, { dx: one.dx, dy: one.dy, h: one.h });
+    }
     // Whoever writes the first comment can have a larger picture than those who answer. The text beside it is at the same place.
     for (const one of [...single, ...left]) {
       const model = found.find(({ size, text }) => text !== null && Math.abs(text.dx - one.dx) <= 2 * cell && (Math.abs(text.dy - one.dy) <= 0.08 || Math.abs(text.dy * size - one.dy * one.size) <= 2 * cell) && Math.max(text.h, one.h) < Math.min(text.h, one.h) * 1.25);
@@ -406,7 +414,9 @@ export class People {
     const all = this.faces.filter((face) => face.kind === kind);
     const cut = this.cut.filter((one) => one.kind === kind);
     // A guess is right when the same place holds a picture again and again.
-    if (kind < 0 && this.isGuess && all.length < 3) return [];
+    const text = this.columns().find((column) => column.kind === kind && !column.isOwn)?.text;
+    const isNamed = text && all[0] && all[0].rect.h > text.h * OVER_TEXT && all.every(({ beside }) => beside.length > 0 && Math.abs(beside[0].rect.x - all[0].beside[0].rect.x) <= 2 * this.cell);
+    if (kind < 0 && this.isGuess && all.length < (isNamed && new Set(all.map(({ spot }) => spot)).size > 1 ? 2 : 3)) return [];
     const people: { faces: Face[]; patch: Patch | null }[] = [];
     const isWhole = (face: Face): boolean => face.seen.h === center(face.inner).h;
     // First those that can be seen as a whole, so that the others have something to be compared with.

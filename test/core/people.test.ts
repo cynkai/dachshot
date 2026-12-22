@@ -408,6 +408,29 @@ describe('finding people below an article', () => {
     expect(isCovered(found.flatMap((p) => p.names), 94, 192, 90, 11)).toBe(true);
   });
 
+  test('finds those in front of a white page if only one other picture fills its square', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const image = comments(45, 480, 480, list, { isWhite: true });
+    fill(image, 40, 190, 40, 40, [190, 80, 120]);
+    line(image, random(902), 53, 202, 24, 16, [255, 255, 255]);
+    // A quote with a smaller picture. There are more of them than of the others.
+    for (const { y } of list) {
+      fill(image, 26, y + 50, 420, 34, [246, 246, 246]);
+      fill(image, 52, y + 56, 20, 20, [60, 130, 110]);
+      line(image, random(y), 98, y + 60, 90, 12, DARK);
+    }
+    const faces = look(image).flatMap((p) => p.faces);
+    for (const { who, x, y } of list) expect(isCovered(faces, x + 4, y + 1, 28, 38), `the picture of ${who}`).toBe(true);
+  });
+
+  test('finds two people if there is nobody else', () => {
+    const list: Person[] = [[1, 20, 40], [2, 20, 240]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const image = comments(46, 480, 400, list);
+    // One of the two has something behind it. So nothing but the size and the place is the same.
+    fill(image, 14, 234, 6, 52, [222, 226, 230]);
+    expect(look(image).flatMap((p) => p.faces)).toHaveLength(2);
+  });
+
   test('finds every picture once, whatever is below it', () => {
     const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
     const image = comments(38, 480, 640, list);
