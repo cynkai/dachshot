@@ -5,7 +5,7 @@ import { type Everybody, findEverybody } from '../core/everybody.ts';
 import { isBetter, isGood, type Print, type Table, takePrint, type Tried, waysToLay } from '../core/frame.ts';
 import { Aligner, type Join, type Layout, type Offset } from '../core/layout.ts';
 import { markColor, paintMark } from '../core/mark.ts';
-import { findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
+import { commonPhoneWidth, findRests, findSame, isPhone, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
 import { type ByImage, type Patch, type Place, type Plan, type Rect, type Span, turn } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
@@ -22,6 +22,8 @@ import type { Arranged, Found, Saved, SavedFile, SaveRequest } from './protocol.
 const BAND = 256;
 /** Decoded pictures that are kept: the one that is shown, and those from which the columns at both sides are taken. */
 const KEEP_OPEN = 3;
+/** So many of them are looked at to find out how large things are on them. */
+const MEASURED = 5;
 /** The most that are kept, and the rows of a band, when every band shows all of them. */
 const MOST_OPEN = 8;
 const TALL_BAND = 512;
@@ -213,8 +215,9 @@ export class Engine {
   }
 
   async pick(_: Task, id: number, x: number, y: number): Promise<Rect | null> {
+    // This opens other screenshots, and only a few are kept open. So it comes first.
+    const phone = await this.phoneWidth();
     const picture = await this.upright(id);
-    const phone = await this.phoneWidth(id);
     const [across, down] = this.turned ? [y, x] : [x, y];
     const from = Math.max(0, Math.floor(down - phone * 0.7));
     const to = Math.min(picture.height, Math.ceil(down + phone * 0.7));
@@ -231,7 +234,7 @@ export class Engine {
       return { width: picture.width, height: picture.height, data: picture.read(0, picture.height) };
     };
     const views = ids.map((id, k) => ({ image: id, ...(this.turned ? { top: beside.left, bottom: beside.right } : { top: bars[k].top, bottom: bars[k].bottom }), start: starts[id], pixels: () => pixels(id) }));
-    const { people, title } = await findEverybody(views, await this.phoneWidth(ids[0]), this.turned ? ends : beside, async (done) => {
+    const { people, title } = await findEverybody(views, await this.phoneWidth(), this.turned ? ends : beside, async (done) => {
       task.progress(done / ids.length);
       await pause();
       check(task);
@@ -418,11 +421,15 @@ export class Engine {
   }
 
   /** How wide a phone would be on which things have the same size as here. One screenshot is enough to tell. */
-  private async phoneWidth(id: number): Promise<number> {
+  private async phoneWidth(): Promise<number> {
     if (this.phone === null) {
-      const picture = await this.upright(id);
-      const { width, height } = picture;
-      this.phone = phoneWidth({ width, height, data: picture.read(0, height) });
+      const widths: number[] = [];
+      for (const id of this.ids.filter((_, k) => k % Math.ceil(this.ids.length / MEASURED) === 0)) {
+        const picture = await this.upright(id);
+        const { width, height } = picture;
+        widths.push(isPhone(picture) ? width : phoneWidth({ width, height, data: picture.read(0, height) }));
+      }
+      this.phone = commonPhoneWidth(widths);
     }
     return this.phone;
   }

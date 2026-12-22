@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { findEverybody } from '../src/core/everybody.ts';
 import { Aligner } from '../src/core/layout.ts';
-import { phoneWidth } from '../src/core/patch.ts';
+import { commonPhoneWidth, phoneWidth } from '../src/core/patch.ts';
 import { type Rect, sameSpot, startsOf } from '../src/core/plan.ts';
 import { inPixels } from '../src/core/sides.ts';
 import { toStrip } from '../src/core/strip.ts';
@@ -176,7 +176,7 @@ async function hide(images: Pixels[]): Promise<Rect[][]> {
   const [left, right] = (['left', 'right'] as const).map((side) => Math.max(0, ...joins.map(({ still }) => still[side]?.width ?? 0)));
   const starts = startsOf({ order, joins });
   const views = images.map((image, k) => ({ image: k, ...aligner.bars[k], start: order.includes(k) ? starts[order.indexOf(k)] : undefined, pixels: () => image }));
-  const { people, title } = await findEverybody(views, phoneWidth(images[0]), { left, right });
+  const { people, title } = await findEverybody(views, commonPhoneWidth(images.map(phoneWidth)), { left, right });
   const hidden: Rect[][] = images.map((_, k) => title.places.filter(({ image }) => image === k).map(({ rect }) => rect));
   const rows = images.map((image) => image.height);
   for (const { image, rect } of people.flatMap(({ faces, names }) => [...faces, ...names])) {

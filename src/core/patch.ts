@@ -16,6 +16,9 @@ const EDGES = [18, 34, 8];
 /** Height of an ordinary letter that is not a small one, as a part of the width of a phone. */
 const LETTER = 12.5 / 390;
 
+/** Whether a screenshot is so tall that only a phone can have made it. */
+export const isPhone = ({ width, height }: { width: number; height: number }): boolean => height > width / 0.6;
+
 /**
  * How wide a phone would be on which things have the same size as here. On a phone, that is the width
  * of the screenshot. A computer or a tablet can have any width, but text is about as large on all of
@@ -23,7 +26,7 @@ const LETTER = 12.5 / 390;
  */
 export function phoneWidth(image: Pixels): number {
   const { width, height } = image;
-  if (height > width / 0.6) return width;
+  if (isPhone(image)) return width;
   const boxes = components(busyCells(luminance(image, 0, height), width, 1, width, height, 30), width, height)
     .filter((b) => tall(b) >= 5 && tall(b) <= width * 0.05 && wide(b) <= tall(b) * 2 && wide(b) >= tall(b) * 0.15)
     .sort((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
@@ -41,6 +44,11 @@ export function phoneWidth(image: Pixels): number {
   if (heights.length < (width > height ? 8 : 16)) return width;
   heights.sort((a, b) => a - b);
   return Math.min(width, heights[Math.floor(heights.length * 0.7)] / LETTER);
+}
+
+/** What several screenshots say about that together. Large letters in a photo can make a single one seem to be larger than it is, but hardly anything makes it seem smaller. */
+export function commonPhoneWidth(widths: number[]): number {
+  return [...widths].sort((a, b) => a - b)[Math.floor((widths.length - 1) / 3)];
 }
 
 /**

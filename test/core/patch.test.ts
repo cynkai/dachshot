@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { average, type Cover, paintCovers, SOLID, tileColor, tileSize } from '../../src/core/cover.ts';
 import { NO_BARS } from '../../src/core/align.ts';
-import { compare, DIFFERENCE, findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../../src/core/patch.ts';
+import { commonPhoneWidth, compare, DIFFERENCE, findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../../src/core/patch.ts';
 import { buildPlan } from '../../src/core/plan.ts';
 import { NO_COLUMNS } from '../../src/core/sides.ts';
 import type { Pixels } from '../../src/core/types.ts';
@@ -98,6 +98,14 @@ describe('tapping', () => {
     for (const [x, y] of [[45, 85], [110, 166], [200, 104]]) expect(pick(wide, x, y, phone)).toEqual(pick(image, x, y));
     // Measured by the width of the screen, everything seems to be tiny.
     expect(pick(wide, 45, 85)!.w).not.toBe(pick(image, 45, 85)!.w);
+  });
+
+  test('is not misled by large letters on one of several screenshots', () => {
+    expect(commonPhoneWidth([749, 390, 392])).toBe(390);
+    expect(commonPhoneWidth([374, 718, 655])).toBe(374);
+    expect(commonPhoneWidth([390])).toBe(390);
+    // A single one that seems to be too small does not count either, as soon as there are a few.
+    expect(commonPhoneWidth([200, 390, 391, 393])).toBe(390);
   });
 
   test('takes nothing from an empty spot', () => {
