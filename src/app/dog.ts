@@ -20,8 +20,14 @@ const REAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 62">
 
 const PAW = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64"><path class="tan" d="M8 24C8 10 14 2 24 2s16 8 16 22v20c0 11-7 18-16 18S8 55 8 44z"/><path class="line" d="M18 46v13m12-13v13"/></svg>`;
 
-/** The dog. Its body is whatever is passed in, and it is as long as that needs to be. */
-export function dog(body: HTMLElement): HTMLElement {
+const TAIL = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 96"><path class="tail" d="M8 88C36 80 54 52 44 10"/></svg>`;
+
+/** The dog. Its body is whatever is passed in, and it is as long as that needs to be. With something wide, it stands on all fours. */
+export function dog(body: HTMLElement, onAllFours = false): HTMLElement {
+  if (onAllFours) {
+    const feet = ['front', 'front other', 'back', 'back other'].map((name) => svg(PAW, `foot ${name}`));
+    return h('div', { class: 'dog on-all-fours' }, h('div', { class: 'dog-body' }, svg(TAIL, 'dog-tail'), ...feet, svg(HEAD, 'dog-head'), body));
+  }
   return h(
     'div',
     { class: 'dog' },
@@ -33,9 +39,14 @@ export function dog(body: HTMLElement): HTMLElement {
 
 /** Lets the dog grow from its present length to the full one. */
 export function stretch(element: HTMLElement, before: number): void {
-  const missing = element.offsetHeight - before;
-  if (missing <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const timing = { duration: 900, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)' };
+  if (element.classList.contains('on-all-fours')) {
+    element.querySelector('.dog-body')!.animate([{ clipPath: 'inset(-90px 80% -90px -90px)' }, { clipPath: 'inset(-90px)' }], timing);
+    return;
+  }
+  const missing = element.offsetHeight - before;
+  if (missing <= 0) return;
   element.querySelector('.dog-body')!.animate([{ clipPath: `inset(-80px -80px ${missing}px)` }, { clipPath: 'inset(-80px -80px 0)' }], timing);
   element.querySelector('.dog-rear')!.animate([{ transform: `translateY(${-missing}px)` }, { transform: 'none' }], timing);
 }

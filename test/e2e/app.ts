@@ -68,11 +68,21 @@ export async function download(page: Page): Promise<{ name: string; bytes: Buffe
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
 }
 
+/** Width and height of the finished picture. */
+export const size = async (page: Page): Promise<number[]> => (await page.textContent('.measure'))!.split('×').map((part) => Number(part.replace(/\D/g, '')));
+
 /** Clicks on the finished picture, at a place given in its own pixels. */
 export async function clickPicture(page: Page, x: number, y: number): Promise<void> {
   const strip = page.locator('.strip');
-  const [width, height] = (await strip.evaluate((e) => (e as HTMLElement).style.aspectRatio)).split('/').map(Number);
-  await strip.evaluate((e, share) => scrollTo(0, e.getBoundingClientRect().top + scrollY + e.clientHeight * share - innerHeight / 2), y / height);
+  const [width, height] = await size(page);
+  await strip.evaluate(
+    (e, [across, down]) => {
+      const box = e.getBoundingClientRect();
+      e.closest('.dog')!.scrollLeft += box.left + box.width * across - innerWidth / 2;
+      scrollTo(0, box.top + scrollY + box.height * down - innerHeight / 2);
+    },
+    [x / width, y / height],
+  );
   const box = (await strip.boundingBox())!;
   await page.mouse.click(box.x + (x / width) * box.width, box.y + (y / height) * box.height);
 }

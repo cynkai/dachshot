@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, line, numbered, page as makePage, random, screen } from '../pictures.ts';
-import { add, clickPicture, download, openSave, png, press, type Upload, useBrowser } from './app.ts';
+import { add, clickPicture, download, openSave, png, press, size, type Upload, useBrowser } from './app.ts';
 
 const { open, problems } = useBrowser();
 const [WIDTH, HEIGHT] = [390, 844];
@@ -111,14 +111,20 @@ describe('joining', () => {
     await page.waitForSelector('.join-dialog');
     expect(await page.textContent('.join-dialog h2')).toBe('Between 2 and 3');
     expect(await page.textContent('.join-state')).toContain('No overlap was found');
-    await page.getByRole('button', { name: 'Looks right' }).click();
+    expect(await page.locator('.strip .mark').count()).toBe(1);
+    // There is nothing to mark once somebody has said that nothing is missing.
+    await page.getByRole('button', { name: 'Nothing is missing' }).click();
     await page.waitForSelector('.join-dialog', { state: 'detached' });
     expect(await page.textContent('.facts')).toBe('You have checked every join that was not certain.');
-    // The mark stays in the picture until somebody takes it out.
+    expect(await page.locator('.strip .mark').count()).toBe(0);
+    await page.getByRole('button', { name: 'Undo' }).first().click();
+    await page.waitForSelector('.fact-gap');
     expect(await page.locator('.strip .mark').count()).toBe(1);
+    // It can also be left out of the picture. The warning stays.
     await openSave(page);
     await page.locator('.save-dialog label', { hasText: 'Mark where parts are missing' }).click();
     expect(await page.locator('.strip .mark').count()).toBe(0);
+    expect(await page.locator('.fact-gap').count()).toBe(1);
   });
 
   it('lets a join be moved by hand', async () => {
@@ -293,7 +299,7 @@ describe('hiding', () => {
         await page.click('.drop .link');
         await page.waitForSelector('body[data-stage=ready]');
         await page.locator('.actions button').nth(3).click();
-        const width = Number.parseInt(await page.locator('.strip').evaluate((e) => (e as HTMLElement).style.aspectRatio));
+        const [width] = await size(page);
         await clickPicture(page, width * 0.084, width * 0.361);
         await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
         return Number(/\d+/.exec((await page.textContent('.toast p'))!));

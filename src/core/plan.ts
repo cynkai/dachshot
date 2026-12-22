@@ -37,8 +37,15 @@ export interface Patch {
   empty: boolean;
 }
 
-/** What goes where in the finished picture. */
+/**
+ * What goes where in the finished picture.
+ *
+ * Everything here is written for screenshots that are below each other. For those that are beside
+ * each other, all of them are `turned`: what is called a row is one of their columns, counted from
+ * the left, and what is called a column is one of their rows, counted from the top.
+ */
 export interface Plan {
+  turned: boolean;
   width: number;
   height: number;
   /** Columns that are cut off at the left of every screenshot, and how wide those are as a whole. */
@@ -146,9 +153,9 @@ export function withCut(cuts: Cut[], added: Cut, stack: Arrangement): Cut[] {
   return [...others, cut];
 }
 
-export function buildPlan(full: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions, trim: Trim = UNCUT): Plan {
+export function buildPlan(full: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions, trim: Trim = UNCUT, turned = false): Plan {
   const width = full - trim.left - trim.right;
-  const plan: Plan = { width, height: 0, left: trim.left, full, slices: [], patches: [], breaks: [], seams: joins.map(() => null) };
+  const plan: Plan = { turned, width, height: 0, left: trim.left, full, slices: [], patches: [], breaks: [], seams: joins.map(() => null) };
   if (order.length === 0) return plan;
   const last = order.length - 1;
   const starts = startsOf({ order, joins });
@@ -240,6 +247,11 @@ export interface Rect {
   y: number;
   w: number;
   h: number;
+}
+
+/** The same rectangle on a screenshot that is turned, or turned back. */
+export function turn({ x, y, w, h }: Rect): Rect {
+  return { x: y, y: x, w: h, h: w };
 }
 
 /** A spot on one of the screenshots. */

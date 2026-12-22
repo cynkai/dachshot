@@ -38,6 +38,8 @@ interface Columns {
 
 /** Brightness steps from one row to the next that are smaller than this count as nothing. */
 const DETAIL = 16;
+/** The same for signs that a part of the page is in a column. A thin grey line is one. */
+const FAINT = 8;
 /** Only every other row is looked at. */
 const STEP = 2;
 /** The narrowest column that is worth the trouble, as a part of the width. A scroll bar is narrower. */
@@ -95,11 +97,11 @@ function countLoose({ upper: a, lower: b, offset }: Neighbours, top: number, end
     for (let x = 1, i = y * cols + 1; x < cols - 2; x++, i++) {
       const upper = a.data[i + cols] - a.data[i];
       const lower = b.data[i + cols] - b.data[i];
-      if (Math.abs(upper) <= DETAIL && Math.abs(lower) <= DETAIL) continue;
+      if (Math.abs(upper) <= FAINT && Math.abs(lower) <= FAINT) continue;
       if ((Math.abs(lower) > DETAIL && isBlank(a, i)) || (Math.abs(upper) > DETAIL && isBlank(b, i))) loose.alone[x]++;
-      if (Math.abs(lower) <= DETAIL || y >= end - offset! || Math.abs(upper - lower) <= Math.max(10, Math.abs(lower) * 0.5)) continue;
+      if (Math.abs(lower) <= FAINT || y >= end - offset! || Math.abs(upper - lower) <= Math.max(6, Math.abs(lower) * 0.5)) continue;
       const further = a.data[i + (offset! + 1) * cols] - a.data[i + offset! * cols];
-      if (Math.abs(further - lower) <= Math.max(10, Math.abs(lower) * 0.3)) loose.scrolled[x]++;
+      if (Math.abs(further - lower) <= Math.max(3, Math.abs(lower) * 0.3)) loose.scrolled[x]++;
     }
   }
   return loose;
@@ -116,7 +118,7 @@ function reachOf(evidence: Evidence[], rows: number, atLeft: boolean): number {
   const moved = evidence.filter((e) => e.moved);
   const share = moved.reduce((sum, e) => sum + e.share, 0) / count;
   let score = 0;
-  let best = rows * 0.15;
+  let best = rows * 0.05;
   let reach = 0;
   for (let k = 0; k < cols && score > best - rows; k++) {
     const x = atLeft ? k : cols - 1 - k;
@@ -229,13 +231,16 @@ interface Evidence {
 
 /** A column beside the content is not worth it if part of the page could be lost. */
 const SURE_SHARE = 0.1;
+/** The clock and the battery of a phone are at the very top, within this part of the height. They change by themselves. */
+const CLOCK = 0.07;
 
 /**
  * Finds what stays where it is beside the content, for every pair of neighbours. `top` and `end` are
  * the rows between the bars. What all pairs say together decides how wide a column is, because an
- * unread message or a highlighted headline can change in there at any time.
+ * unread message or a highlighted headline can change in there at any time. With `turned`, the left
+ * side is the top of the screen. There is a bar on nearly every screen, so there it takes less to be sure.
  */
-export function stillSides(pairs: Neighbours[], top: number, end: number): Still[] {
+export function stillSides(pairs: Neighbours[], top: number, end: number, turned = false): Still[] {
   const found = pairs.map((): Still => ({ ...NO_COLUMNS }));
   const bar = end;
   // The line at the end of a bar can start where the content does.
@@ -252,21 +257,22 @@ export function stillSides(pairs: Neighbours[], top: number, end: number): Still
   });
   for (const side of ['left', 'right'] as const) {
     const atLeft = side === 'left';
-    const sure = evidence.flatMap((e, k) => (e?.moved && reachOf([e], rows, atLeft) > 0 ? [k] : []));
+    const sure = evidence.flatMap((e, k) => (e && (e.moved || turned) && reachOf([e], rows, atLeft) > 0 ? [k] : []));
     if (sure.length === 0) continue;
     const reach = reachOf(sure.map((k) => evidence[k]!), rows, atLeft);
     if (reach === 0) continue;
     const { upper } = pairs[sure[0]];
     const margin = withMargin(upper, sure.map((k) => evidence[k]!), reach, top, end, atLeft);
-    const width = withoutContent(reach, margin.width, sure.map((k) => pairs[k]), sure.map((k) => evidence[k]!), top, end, atLeft);
-    if (width < upper.cols * NARROWEST || sure.reduce((share, k) => share + evidence[k]!.share, 0) < SURE_SHARE) continue;
+    const clock = turned && atLeft ? Math.floor(upper.cols * CLOCK) : 0;
+    const width = withoutContent(reach, margin.width, clock, sure.map((k) => pairs[k]), sure.map((k) => evidence[k]!), top, end, atLeft);
+    if (width < upper.cols * NARROWEST || (!turned && sure.reduce((share, k) => share + evidence[k]!.share, 0) < SURE_SHARE)) continue;
     const [from, to] = atLeft ? [0, width] : [upper.cols - width, upper.cols];
     // A button can float beside the content all the time. It is no column if there is little else, or if the page shows below it.
     if (!margin.hasLine && rowsWithDetail(upper, pairs[sure[0]].lower, from, to, top, end) < 0.12) continue;
     if (sure.some((k) => sum(evidence[k]!.still.apart, from, to) > rows * width * 0.15)) continue;
     const column: Column = { width, empty: emptyRow(upper, from, to, top, end), aboveBar: hasLine(upper, from, to, bar) };
     evidence.forEach((e, k) => {
-      if (e && e.still.same.length === upper.cols && stays(e, from, to, rows)) found[k][side] = column;
+      if (e && e.still.same.length === upper.cols && stays(e, from, to, clock, rows)) found[k][side] = column;
     });
   }
   return found;
@@ -274,9 +280,10 @@ export function stillSides(pairs: Neighbours[], top: number, end: number): Still
 
 /**
  * How wide a column can be without taking a part of the page with it. Its margin may shrink. But if
- * there are signs of the page between things that stay, those only float above it.
+ * there are signs of the page between things that stay, those only float above it. What is new within
+ * the first `clock` columns is no such sign.
  */
-function withoutContent(reach: number, width: number, pairs: Neighbours[], evidence: Evidence[], top: number, end: number, atLeft: boolean): number {
+function withoutContent(reach: number, width: number, clock: number, pairs: Neighbours[], evidence: Evidence[], top: number, end: number, atLeft: boolean): number {
   const { cols } = pairs[0].upper;
   const loose = pairs.map((pair) => countLoose(pair, top, end));
   let [same, scrolled, alone] = [0, 0, 0];
@@ -284,8 +291,9 @@ function withoutContent(reach: number, width: number, pairs: Neighbours[], evide
     const x = atLeft ? k : cols - 1 - k;
     let here = 0;
     for (const list of loose) {
-      here += list.scrolled[x] + list.alone[x];
-      if (k < reach) [scrolled, alone] = [scrolled + list.scrolled[x], alone + list.alone[x]];
+      const news = k < clock ? 0 : list.alone[x];
+      here += list.scrolled[x] + news;
+      if (k < reach) [scrolled, alone] = [scrolled + list.scrolled[x], alone + news];
     }
     if (k >= reach && here > 0) return scrolled > 2 || alone > same * 0.01 + 2 ? 0 : Math.max(reach, k - 1);
     for (const { still } of evidence) same += still.same[x];
@@ -318,10 +326,10 @@ function hasLine({ cols, rows, data }: Strip, from: number, to: number, row: num
   return false;
 }
 
-/** Whether most of what is between two columns is the same on both screenshots, but would not be after scrolling. */
-function stays({ still, moved, share }: Evidence, from: number, to: number, rows: number): boolean {
-  const [same, differs] = [sum(still.same, from, to), sum(still.differs, from, to)];
-  return same > rows * 0.1 && same > (same + differs) * 0.35 && (!moved || sum(moved.same, from, to) / share < same * 0.7);
+/** Whether most of what is between two columns is the same on both screenshots, but would not be after scrolling. The first `clock` columns may differ. */
+function stays({ still, moved, share }: Evidence, from: number, to: number, clock: number, rows: number): boolean {
+  const [same, differs] = [sum(still.same, from, to), sum(still.differs, Math.max(from, clock), to)];
+  return same > rows * 0.04 && same > (same + differs) * 0.35 && (!moved || sum(moved.same, from, to) / share < same * 0.7);
 }
 
 function sum(list: Uint32Array, from: number, to: number): number {

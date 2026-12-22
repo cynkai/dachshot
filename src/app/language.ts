@@ -27,6 +27,11 @@ export async function useLanguage(next: Language): Promise<void> {
   document.documentElement.lang = LANGUAGES[next].tag;
 }
 
+/** The strings for screenshots that are below each other, or side by side. */
+export function words(turned: boolean): Strings {
+  return turned ? { ...t, ...t.sideways } : t;
+}
+
 /** Remembers a choice the user made. Private windows may refuse, which only means asking the browser again. */
 export function rememberLanguage(next: Language): void {
   try {

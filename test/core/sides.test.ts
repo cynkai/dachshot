@@ -3,14 +3,15 @@ import { Aligner, type Layout } from '../../src/core/layout.ts';
 import { inPixels, type Still } from '../../src/core/sides.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { blank, desktop, fill, line, page, random, screen } from '../pictures.ts';
+import { turned } from '../../bench/load.ts';
+import { blank, desktop, fill, line, page, random, screen, sheet, swiped } from '../pictures.ts';
 
 const content = page(41, 640, 6000);
 const HEIGHT = 640;
 
-function arrange(shots: Pixels[]): Layout & { widths: [number, number][] } {
+function arrange(shots: Pixels[], isTurned = false): Layout & { widths: [number, number][] } {
   const strips = shots.map((s) => toStrip(s));
-  const layout = new Aligner(strips).arrange();
+  const layout = new Aligner(strips, undefined, isTurned).arrange();
   const widths = layout.joins.map(({ still }): [number, number] => {
     const { left, right }: Still = inPixels(still, strips[0], shots[0].width);
     return [left?.width ?? 0, right?.width ?? 0];
@@ -93,6 +94,21 @@ describe('columns beside the content', () => {
     const { joins, widths } = arrange([0, 400, 760].map((y) => screen(list, y, HEIGHT)));
     expect(joins.map((j) => j.offset)).toEqual([400, 360]);
     expect(widths).toEqual([[0, 0], [0, 0]]);
+  });
+
+  test('are the bars above and below a page that goes on to the side', () => {
+    const table = sheet(5, 16, 17);
+    const chrome = { top: 86, bottom: 64 };
+    // The clock goes on. The first column of the table may stay, too.
+    for (const first of [0, 110]) {
+      const shots = [0, 170, 330, 510].map((x, clock) => turned(swiped(table, x, 390, { ...chrome, clock }, first)));
+      const { joins, widths } = arrange(shots, true);
+      expect(joins.map((j) => [j.offset, j.confidence])).toEqual([[170, 'exact'], [160, 'exact'], [180, 'exact']]);
+      for (const [above, below] of widths) {
+        expect(Math.abs(above - chrome.top)).toBeLessThanOrEqual(8);
+        expect(Math.abs(below - chrome.bottom)).toBeLessThanOrEqual(8);
+      }
+    }
   });
 
   test('are not looked for on a phone', () => {

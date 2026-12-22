@@ -1,11 +1,13 @@
 import type { App } from './app.ts';
 import { button, h, openDialog } from './dom.ts';
-import { t } from './language.ts';
+import { words } from './language.ts';
 import { joinKey, openJoins } from './model.ts';
 
 /** Shows where two screenshots meet and lets the user move the lower one. */
 export function openJoinDialog(app: App, position: number): void {
   const doc = app.doc!;
+  const { turned } = doc;
+  const t = words(turned);
   const original = doc.joins[position];
   const { upper, lower } = original;
   let join = original;
@@ -37,19 +39,22 @@ export function openJoinDialog(app: App, position: number): void {
     h('footer', {}, another, apart, accept),
   ]);
   dialog.classList.add('join-dialog');
+  view.toggleAttribute('data-turned', turned);
 
   const offsets = [...new Set([...(original.confidence === 'none' ? [] : [original.offset]), ...original.alternatives])];
   const limit = doc.rows[upper] - 1;
 
   function draw(): void {
-    const scale = view.clientWidth / doc.width;
+    const [along, across] = turned ? [view.clientWidth, view.clientHeight] : [view.clientHeight, view.clientWidth];
+    const scale = across / doc.width;
     const offset = moving ?? join.offset;
     const isApart = moving === null && join.confidence === 'none';
-    const top = view.clientHeight / 2 - join.seam * scale;
+    const top = along / 2 - join.seam * scale;
     /** Shows rows `from` up to `to` of one picture, with its first row at `y` of the upper one. */
     const show = (image: HTMLElement, rows: number, y: number, from: number, to: number): void => {
-      image.style.setProperty('transform', `translateY(${top + y * scale}px)`);
-      image.style.setProperty('clip-path', `inset(${from * scale}px 0 ${Math.max(0, rows - Math.max(from, to)) * scale}px)`);
+      const [start, end] = [from, Math.max(0, rows - Math.max(from, to))].map((n) => `${n * scale}px`);
+      image.style.setProperty('transform', `translate${turned ? 'X' : 'Y'}(${top + y * scale}px)`);
+      image.style.setProperty('clip-path', turned ? `inset(0 ${end} 0 ${start})` : `inset(${start} 0 ${end})`);
     };
     // Bars would only be in the way of each other's content.
     const end = isApart ? join.seam : doc.rows[upper] - doc.bars[upper].bottom;
@@ -64,6 +69,7 @@ export function openJoinDialog(app: App, position: number): void {
     state.className = `join-state state-${join.confidence === 'check' && approved ? 'approved' : join.confidence}`;
     another.disabled = offsets.filter((o) => o !== join.offset || join.confidence === 'none').length === 0;
     apart.disabled = isApart;
+    accept.lastElementChild!.textContent = isApart ? t.nothingMissing : t.looksRight;
     void showAgreement(offset, isApart);
   }
 
@@ -114,15 +120,17 @@ export function openJoinDialog(app: App, position: number): void {
     return Math.max(1, Math.min(limit, Math.round(offset)));
   }
 
-  let grab: { y: number; offset: number } | null = null;
+  /** Where a finger is, in the direction in which the screenshots follow each other. */
+  const along = (event: PointerEvent): number => (turned ? event.clientX : event.clientY);
+  let grab: { at: number; offset: number } | null = null;
   view.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
-    grab = { y: event.clientY, offset: target };
+    grab = { at: along(event), offset: target };
     view.setPointerCapture(event.pointerId);
   });
   view.addEventListener('pointermove', (event) => {
     if (!grab) return;
-    moving = clamp(grab.offset + ((event.clientY - grab.y) * doc.width) / view.clientWidth);
+    moving = clamp(grab.offset + ((along(event) - grab.at) * doc.width) / (turned ? view.clientHeight : view.clientWidth));
     draw();
   });
   const release = (): void => {
@@ -137,7 +145,7 @@ export function openJoinDialog(app: App, position: number): void {
   view.addEventListener('pointerup', release);
   view.addEventListener('pointercancel', release);
   view.addEventListener('keydown', (event) => {
-    const by = { ArrowUp: -1, ArrowDown: 1, PageUp: -20, PageDown: 20 }[event.key];
+    const by = { [turned ? 'ArrowLeft' : 'ArrowUp']: -1, [turned ? 'ArrowRight' : 'ArrowDown']: 1, PageUp: -20, PageDown: 20 }[event.key];
     if (by === undefined) return;
     event.preventDefault();
     void nudge(by);

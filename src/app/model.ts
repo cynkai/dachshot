@@ -1,7 +1,8 @@
 import { type Cover, coversFor, type Hidden } from '../core/cover.ts';
 import type { Join, Offset } from '../core/layout.ts';
+import { NO_COLUMNS } from '../core/sides.ts';
 import type { Found as Person } from '../core/people.ts';
-import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, startsOf, type Trim } from '../core/plan.ts';
+import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, startsOf, type Trim, turn } from '../core/plan.ts';
 
 /** A picture the user added. */
 export interface Shot {
@@ -18,6 +19,12 @@ export interface HiddenItem extends Hidden {
 
 /** Everything that undo brings back. Never changed in place. */
 export interface Doc extends Arrangement {
+  /** Whether the screenshots are beside each other instead of below each other. Then all rows and columns are swapped, see `Plan`. */
+  turned: boolean;
+  /** Whether somebody has decided that. */
+  chosen: boolean;
+  /** Whether they are pictures that have nothing to do with each other. Then all of each is shown, whatever looks alike on them. */
+  plain: boolean;
   /** All pictures that were compared, including those that were left out. */
   ids: number[];
   width: number;
@@ -29,10 +36,31 @@ export interface Doc extends Arrangement {
   trim: Trim;
 }
 
+/** Whether none of the pictures continues another one. */
+export function isApart({ joins }: Pick<Doc, 'joins'>): boolean {
+  return joins.length > 0 && joins.every((join) => join.confidence === 'none');
+}
+
+/** Whether new screenshots belong beside the ones that are there already, or `null` as long as that is open. */
+export function directionOf(doc: Doc): boolean | null {
+  return doc.chosen || (doc.joins.length > 0 && !isApart(doc)) ? doc.turned : null;
+}
+
+/** Puts pictures next to each other that have nothing to do with each other: completely, and without a question. */
+export function asTheyAre(doc: Doc): Doc {
+  if (!doc.plain) return doc;
+  if (!isApart(doc)) return { ...doc, plain: false };
+  const joins = doc.joins.map((join) => ({ ...join, offset: doc.rows[join.upper], seam: doc.rows[join.upper], still: NO_COLUMNS }));
+  const bars = Object.fromEntries(Object.keys(doc.bars).map((id) => [id, { top: 0, bottom: 0, softTop: 0, softBottom: 0 }]));
+  return { ...doc, joins, bars, approved: [...new Set([...doc.approved, ...joins.map(joinKey)])] };
+}
+
 /** With `whole`, both sides are shown although they are cut off, so that they can be moved. */
 export function planOf(doc: Doc, whole = false): Plan {
   const trim = whole ? { ...doc.trim, left: 0, right: 0 } : doc.trim;
-  return buildPlan(doc.width, doc.rows, doc.order, doc.joins, doc.bars, doc.options, trim);
+  // Once somebody has said that nothing is missing between two screenshots, there is nothing to mark.
+  const joins = doc.joins.map((join) => (join.confidence === 'none' && doc.approved.includes(joinKey(join)) ? { ...join, confidence: 'check' as const } : join));
+  return buildPlan(doc.width, doc.rows, doc.order, joins, doc.bars, doc.options, trim, doc.turned);
 }
 
 export function coversOf(doc: Doc): Cover[] {
@@ -105,6 +133,18 @@ export function scaledPlace(place: Place, factor: number): Place {
 
 export function scaled(items: HiddenItem[], factor: number): HiddenItem[] {
   return items.map((item) => ({ ...item, origin: scaledPlace(item.origin, factor), places: item.places.map((p) => scaledPlace(p, factor)) }));
+}
+
+/** Finds hidden things again after the screenshots have been put side by side, or below each other. */
+export function turnedItems(items: HiddenItem[], before: Pick<Doc, 'turned' | 'width' | 'rows'>, next: Pick<Doc, 'turned' | 'width' | 'rows'>): HiddenItem[] {
+  // Side by side, all are equally high, and otherwise equally wide. So each of them can have another size now.
+  const wide = ({ turned, width, rows }: typeof before, image: number): number => (turned ? rows[image] : width);
+  const moved = (place: Place): Place => {
+    const upright = before.turned ? turn(place.rect) : place.rect;
+    const { image, rect } = scaledPlace({ image: place.image, rect: upright }, wide(next, place.image) / wide(before, place.image));
+    return { image, rect: next.turned ? turn(rect) : rect };
+  };
+  return items.map((item) => ({ ...item, origin: moved(item.origin), places: item.places.map(moved) }));
 }
 
 /** Undo and redo. */

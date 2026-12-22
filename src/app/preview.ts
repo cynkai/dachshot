@@ -1,7 +1,7 @@
 import type { Cover } from '../core/cover.ts';
 import { SOLID, tileColor, tileSize } from '../core/cover.ts';
-import { paintMark } from '../core/mark.ts';
-import { type Edge, locate, type Patch, patchAt, type Place, type Plan, type Rect, sliceAt } from '../core/plan.ts';
+import { markColor } from '../core/mark.ts';
+import { type Edge, locate, type Patch, patchAt, type Place, type Plan, type Rect, sliceAt, turn } from '../core/plan.ts';
 import { type CutEvents, cutLayer } from './cut-layer.ts';
 import { h, icon } from './dom.ts';
 import { t } from './language.ts';
@@ -27,6 +27,17 @@ export type Mode = 'look' | 'hide' | 'cut';
 const TAP = 7;
 
 const percent = (part: number, whole: number): string => `${(part / whole) * 100}%`;
+
+/** Puts an element to where an area of the finished picture is seen. */
+export function put(node: HTMLElement, area: Partial<Rect>, plan: Pick<Plan, 'width' | 'height' | 'turned'>): void {
+  const { x = 0, y = 0, w = plan.width, h: rows = plan.height } = area;
+  const [along, across] = [
+    [percent(y, plan.height), percent(rows, plan.height)],
+    [percent(x, plan.width), percent(w, plan.width)],
+  ];
+  const [[left, width], [top, height]] = plan.turned ? [along, across] : [across, along];
+  for (const [name, value] of Object.entries({ left, width, top, height })) node.style.setProperty(name, value);
+}
 
 /** Shows the finished picture. The browser draws the original files, only shifted and clipped. */
 export class Preview {
@@ -63,7 +74,8 @@ export class Preview {
     element.dataset.mode = mode;
     element.setAttribute('role', 'group');
     element.setAttribute('aria-label', t.result);
-    element.style.setProperty('aspect-ratio', `${plan.width} / ${plan.height}`);
+    element.toggleAttribute('data-turned', plan.turned);
+    element.style.setProperty('--shape', String(plan.turned ? plan.height / plan.width : plan.width / plan.height));
 
     const used = new Set<string>();
     const parts: { y: number; node: HTMLElement }[] = plan.slices.map(({ image, from, to, y }, k) => {
@@ -73,26 +85,20 @@ export class Preview {
       let slice = this.slices.get(key);
       if (!slice) {
         const lazy = plan.slices.length > 12;
-        slice = h('div', { class: 'slice' }, h('img', { src: shots.get(image)!.url, alt: '', draggable: 'false', decoding: 'async', loading: lazy ? 'lazy' : 'eager', width: doc.width, height: doc.rows[image] }));
+        slice = h('div', { class: 'slice' }, h('img', { src: shots.get(image)!.url, alt: '', draggable: 'false', decoding: 'async', loading: lazy ? 'lazy' : 'eager' }));
         this.slices.set(key, slice);
       }
       // Two extra rows hide the hairline that rounding would leave above the next piece.
       const extra = k < plan.slices.length - 1 ? 2 : 0;
       const shown = to - from + extra;
-      slice.style.setProperty('top', percent(y, plan.height));
-      slice.style.setProperty('height', percent(shown, plan.height));
-      const [picture, ...old] = [...slice.children] as HTMLElement[];
-      picture.style.setProperty('width', percent(plan.full, plan.width));
-      picture.style.setProperty('transform', `translate(-${percent(plan.left, plan.full)}, -${percent(from, doc.rows[image])})`);
-      old.forEach((node) => node.remove());
-      slice.append(...coverElements(covers, image, { x: plan.left, y: from, w: plan.width, h: shown }));
+      put(slice, { y, h: shown }, plan);
+      fill(slice, doc, image, { x: plan.left, y: from, w: plan.width, h: shown }, covers);
       return { y, node: slice };
     });
     const patches = this.patchElements(doc, plan, covers, shots);
     for (const mark of plan.breaks) {
-      const canvas = markElement(plan.width, mark.height);
-      canvas.style.setProperty('top', percent(mark.y, plan.height));
-      canvas.style.setProperty('height', percent(mark.height, plan.height));
+      const canvas = markElement(plan.width, mark.height, plan.turned);
+      put(canvas, { y: mark.y, h: mark.height }, plan);
       parts.push({ y: mark.y, node: canvas });
     }
     for (const key of this.slices.keys()) if (!used.has(key)) this.slices.delete(key);
@@ -115,21 +121,13 @@ export class Preview {
       let node = this.patches.get(key);
       if (!node) {
         const { url } = shots.get(image)!;
-        node = h('div', { class: 'slice patch' }, empty ? emptyRow(url, doc.width, patch) : h('img', { src: url, alt: '', draggable: 'false', decoding: 'async', width: doc.width, height: doc.rows[image] }));
+        node = h('div', { class: 'slice patch' }, empty ? emptyRow(url, doc, patch) : h('img', { src: url, alt: '', draggable: 'false', decoding: 'async' }));
         this.patches.set(key, node);
       }
       // Like the slices, a piece reaches a little below the next one.
       const shown = height + (y + height < plan.height ? 2 : 0);
-      node.style.setProperty('left', percent(x - plan.left, plan.width));
-      node.style.setProperty('width', percent(w, plan.width));
-      node.style.setProperty('top', percent(y, plan.height));
-      node.style.setProperty('height', percent(shown, plan.height));
-      const [picture, ...old] = [...node.children] as HTMLElement[];
-      old.forEach((o) => o.remove());
-      if (empty) return node;
-      picture.style.setProperty('width', percent(plan.full, w));
-      picture.style.setProperty('transform', `translate(-${percent(x, plan.full)}, -${percent(from, doc.rows[image])})`);
-      node.append(...coverElements(covers, image, { x, y: from, w, h: shown }));
+      put(node, { x: x - plan.left, w, y, h: shown }, plan);
+      if (!empty) fill(node, doc, image, { x, y: from, w, h: shown }, covers);
       return node;
     });
     for (const key of this.patches.keys()) if (!used.has(key)) this.patches.delete(key);
@@ -141,12 +139,12 @@ export class Preview {
     const { doc, plan, element } = this;
     const middle = innerHeight / 2;
     const box = element.getBoundingClientRect();
-    if (!doc || !plan || !element.isConnected || box.top > middle || box.bottom < middle) return () => {};
+    if (!doc || !plan || plan.turned || !element.isConnected || box.top > middle || box.bottom < middle) return () => {};
     const y = ((middle - box.top) / box.height) * plan.height;
     const slice = sliceAt(plan, y) ?? plan.slices[0];
     const edge = { image: slice.image, row: y - slice.y + slice.from };
     return () => {
-      if (!this.doc!.order.includes(edge.image)) return;
+      if (this.plan!.turned || !this.doc!.order.includes(edge.image)) return;
       const now = element.getBoundingClientRect();
       const at = now.top + (locate(edge, this.plan!, this.doc!) / this.plan!.height) * now.height;
       if (Math.abs(at - middle) > 1) scrollBy({ top: at - middle, behavior: 'instant' });
@@ -157,7 +155,7 @@ export class Preview {
     return plan.breaks.flatMap(({ y, height, cut }) => {
       if (cut === undefined) return [];
       const node = h('button', { type: 'button', class: 'join join-cut', 'aria-label': t.cutHere, title: t.cutHere, onclick: () => this.events.openCut(cut) }, icon('cut'));
-      node.style.setProperty('top', percent(y + height / 2, plan.height));
+      node.style.setProperty(plan.turned ? 'left' : 'top', percent(y + height / 2, plan.height));
       return [node];
     });
   }
@@ -176,7 +174,7 @@ export class Preview {
       const state = join.confidence === 'exact' ? 'exact' : doc.approved.includes(joinKey(join)) ? 'approved' : join.confidence;
       const label = t.openJoin(k + 1, k + 2);
       const node = h('button', { type: 'button', class: `join join-${state}`, 'data-join': k, 'aria-label': label, title: label, onclick: () => this.events.openJoin(k) }, state === 'exact' ? null : icon(state === 'approved' ? 'check' : state === 'none' ? 'gap' : 'question'));
-      node.style.setProperty('top', percent(y, plan.height));
+      node.style.setProperty(plan.turned ? 'left' : 'top', percent(y, plan.height));
       return [node];
     });
   }
@@ -186,10 +184,9 @@ export class Preview {
     const box = this.element.getBoundingClientRect();
     const plan = this.plan!;
     const clamp = (v: number, most: number): number => Math.max(0, Math.min(most, v));
-    return {
-      x: clamp(((event.clientX - box.left) / box.width) * plan.width, plan.width),
-      y: clamp(((event.clientY - box.top) / box.height) * plan.height, plan.height - 1),
-    };
+    const [right, down] = [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height];
+    const [across, along] = plan.turned ? [down, right] : [right, down];
+    return { x: clamp(across * plan.width, plan.width), y: clamp(along * plan.height, plan.height - 1) };
   }
 
   private down(event: PointerEvent): void {
@@ -269,29 +266,36 @@ export function placesIn(plan: Plan, area: Rect): Place[] {
   return [...slices, ...patches];
 }
 
-/** Everything that is hidden within an area of a screenshot, placed in an element that shows this area. */
-function coverElements(covers: Cover[], image: number, area: Rect): HTMLElement[] {
-  return covers
-    .filter((c) => c.image === image && c.y < area.y + area.h && c.y + c.h > area.y && c.x < area.x + area.w && c.x + c.w > area.x)
-    .map((cover) => {
-      const node = coverElement(cover);
-      node.style.setProperty('left', percent(cover.x - area.x, area.w));
-      node.style.setProperty('width', percent(cover.w, area.w));
-      node.style.setProperty('top', percent(cover.y - area.y, area.h));
-      node.style.setProperty('height', percent(cover.h, area.h));
-      return node;
-    });
+/** Moves the picture in an element so that it shows an area of the screenshot, and lays over it what is hidden there. */
+function fill(node: HTMLElement, { width, rows, turned }: Doc, image: number, area: Rect, covers: Cover[]): void {
+  // The screenshot itself is never turned, so this works with what one sees of it.
+  const [w, h] = turned ? [rows[image], width] : [width, rows[image]];
+  const seen = turned ? turn(area) : area;
+  const [picture, ...old] = [...node.children] as HTMLImageElement[];
+  old.forEach((cover) => cover.remove());
+  [picture.width, picture.height] = [w, h];
+  picture.style.setProperty('width', percent(w, seen.w));
+  picture.style.setProperty('transform', `translate(-${percent(seen.x, w)}, -${percent(seen.y, h)})`);
+  for (const cover of covers) {
+    const { x, y, w: wide, h: tall } = turned ? turn(cover) : cover;
+    if (cover.image !== image || y >= seen.y + seen.h || y + tall <= seen.y || x >= seen.x + seen.w || x + wide <= seen.x) continue;
+    const element = coverElement({ ...cover, x, y, w: wide, h: tall });
+    put(element, { x: x - seen.x, y: y - seen.y, w: wide, h: tall }, { width: seen.w, height: seen.h, turned: false });
+    node.append(element);
+  }
 }
 
 /** One row of a screenshot, which the browser draws out to any height. */
-function emptyRow(url: string, full: number, { x, w, from }: Patch): HTMLCanvasElement {
-  const canvas = h('canvas', { width: w, height: 1 });
+function emptyRow(url: string, { width, rows, turned }: Doc, { image: id, x, w, from }: Patch): HTMLCanvasElement {
+  const area = { x, y: from, w, h: 1 };
+  const seen = turned ? turn(area) : area;
+  const canvas = h('canvas', { width: seen.w, height: seen.h });
   const image = new Image();
   image.src = url;
   void image.decode().then(
     () => {
-      const scale = image.naturalWidth / full;
-      canvas.getContext('2d')!.drawImage(image, x * scale, from * scale, w * scale, 1, 0, 0, w, 1);
+      const scale = image.naturalWidth / (turned ? rows[id] : width);
+      canvas.getContext('2d')!.drawImage(image, seen.x * scale, seen.y * scale, Math.max(1, seen.w * scale), Math.max(1, seen.h * scale), 0, 0, seen.w, seen.h);
     },
     () => {},
   );
@@ -321,14 +325,13 @@ function coverElement(cover: Cover): HTMLElement {
   return h('div', { class: 'cover' }, canvas);
 }
 
-function markElement(width: number, height: number): HTMLElement {
+function markElement(width: number, height: number, turned: boolean): HTMLElement {
   const scale = Math.min(1, 900 / width);
-  const w = Math.round(width * scale);
-  const rows = Math.max(8, Math.round(height * scale));
-  const canvas = h('canvas', { class: 'mark', width: w, height: rows, role: 'img', 'aria-label': t.missingHere });
+  const [long, short] = [Math.round(width * scale), Math.max(8, Math.round(height * scale))];
+  const canvas = h('canvas', { class: 'mark', width: turned ? short : long, height: turned ? long : short, role: 'img', 'aria-label': t.missingHere });
   const context = canvas.getContext('2d')!;
-  const pixels = context.createImageData(w, rows);
-  paintMark(pixels.data, w, rows, 0, rows);
+  const pixels = context.createImageData(canvas.width, canvas.height);
+  for (let y = 0, p = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++, p += 4) pixels.data.set([...markColor(long, short, turned ? y : x, turned ? x : y), 255], p);
   context.putImageData(pixels, 0, 0);
   return canvas;
 }

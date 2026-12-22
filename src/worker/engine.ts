@@ -1,10 +1,10 @@
-import { average, type Cover, paintCovers } from '../core/cover.ts';
+import { average, type Cover, paintArea, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
 import { Aligner, type Join, type Offset } from '../core/layout.ts';
-import { paintMark } from '../core/mark.ts';
+import { markColor, paintMark } from '../core/mark.ts';
 import { findSame, makePatch, phoneWidth, pick, searchable } from '../core/patch.ts';
 import { type Found as Person, People } from '../core/people.ts';
-import type { ByImage, Patch, Place, Plan, Rect } from '../core/plan.ts';
+import { type ByImage, type Patch, type Place, type Plan, type Rect, turn } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
 import type { Strip } from '../core/types.ts';
@@ -20,14 +20,17 @@ import type { Arranged, Found, Saved, SavedFile, SaveRequest } from './protocol.
 const BAND = 256;
 /** Decoded pictures that are kept: the one that is shown, and those from which the columns at both sides are taken. */
 const KEEP_OPEN = 3;
+/** The most that are kept, and the rows of a band, when every band shows all of them. */
+const MOST_OPEN = 8;
+const TALL_BAND = 512;
 
 interface Source {
   blob: Blob;
   width: number;
   height: number;
   strip: Strip | null;
-  /** Width for which the strip was made. */
-  stripWidth: number;
+  /** All that were made, by the width for which they were made and the way round. Trying both directions takes both. */
+  strips: Map<string, Strip>;
 }
 
 export interface Task {
@@ -38,9 +41,12 @@ export interface Task {
 /** Keeps the added screenshots and does all the heavy work on them. */
 export class Engine {
   private readonly sources = new Map<number, Source>();
-  private readonly open = new Map<number, Picture>();
+  private readonly open = new Map<string, Picture>();
   private width = 0;
+  /** Whether the screenshots are beside each other. Then their rows and columns are swapped. */
+  private turned = false;
   private phone: number | null = null;
+  private keepOpen = KEEP_OPEN;
   /** The images the aligner knows, in the order of its indices. */
   private ids: number[] = [];
   private aligner: Aligner | null = null;
@@ -52,10 +58,10 @@ export class Engine {
   async add(_: Task, id: number, blob: Blob): Promise<{ width: number; height: number }> {
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
-    const source: Source = { blob, width, height, strip: null, stripWidth: 0 };
+    const source: Source = { blob, width, height, strip: null, strips: new Map() };
     const picture = new Picture(bitmap, width, height);
     source.strip = makeStrip(picture);
-    source.stripWidth = width;
+    source.strips.set(`${width}`, source.strip);
     picture.close();
     this.sources.set(id, source);
     return { width, height };
@@ -64,25 +70,31 @@ export class Engine {
   remove(_: Task, ids: number[]): void {
     for (const id of ids) {
       this.sources.delete(id);
-      this.open.get(id)?.close();
-      this.open.delete(id);
+      for (const key of [`${id}`, `${id} turned`]) {
+        this.open.get(key)?.close();
+        this.open.delete(key);
+      }
     }
   }
 
-  async arrange(task: Task, ids: number[]): Promise<Arranged> {
+  async arrange(task: Task, ids: number[], turned: boolean): Promise<Arranged> {
     this.closeAll();
     this.aligner = null;
     this.phone = null;
     this.ids = ids;
-    this.width = commonWidth(ids.map((id) => this.source(id).width));
+    this.turned = turned;
+    this.width = commonWidth(ids.map((id) => this.source(id)[turned ? 'height' : 'width']));
+    const made = `${this.width}${turned ? ' turned' : ''}`;
     for (const id of ids) {
       const source = this.source(id);
-      if (source.strip && source.stripWidth === this.width) continue;
-      source.strip = makeStrip(await this.picture(id));
-      source.stripWidth = this.width;
+      const known = source.strips.get(made);
+      source.strip = known ?? makeStrip(await this.picture(id));
+      if (known) continue;
+      if (source.strips.size > 1) source.strips.clear();
+      source.strips.set(made, source.strip);
       check(task);
     }
-    const aligner = new Aligner(ids.map((id) => this.source(id).strip!), (share) => task.progress(share * 0.4));
+    const aligner = new Aligner(ids.map((id) => this.source(id).strip!), (share) => task.progress(share * 0.4), turned);
     const layout = aligner.arrange((share) => task.progress(0.4 + share * 0.6));
     this.aligner = aligner;
     return {
@@ -118,38 +130,45 @@ export class Engine {
   }
 
   async pick(_: Task, id: number, x: number, y: number): Promise<Rect | null> {
-    const picture = await this.picture(id);
+    const picture = await this.upright(id);
     const phone = await this.phoneWidth(id);
-    const reach = phone * 0.7;
-    const from = Math.max(0, Math.floor(y - reach));
-    const to = Math.min(picture.height, Math.ceil(y + reach));
-    const rect = pick({ width: picture.width, height: to - from, data: picture.read(from, to) }, x, y - from, phone);
-    return rect && { ...rect, y: rect.y + from };
+    const [across, down] = this.turned ? [y, x] : [x, y];
+    const from = Math.max(0, Math.floor(down - phone * 0.7));
+    const to = Math.min(picture.height, Math.ceil(down + phone * 0.7));
+    const rect = pick({ width: picture.width, height: to - from, data: picture.read(from, to) }, across, down - from, phone);
+    return rect && this.facing({ ...rect, y: rect.y + from });
   }
 
-  async people(task: Task, ids: number[], { left, right }: { left: number; right: number }): Promise<Person[]> {
+  async people(task: Task, ids: number[], beside: { left: number; right: number }): Promise<Person[]> {
+    // What is left and right of a chat, and what is above and below it, on a screenshot that is not turned.
+    const bars = ids.map((id) => this.arranged().bars[this.index(id)]);
+    const ends = { left: Math.max(...bars.map((b) => b.top)), right: Math.max(...bars.map((b) => b.bottom)) };
+    const { left, right } = this.turned ? ends : beside;
     const pixels = async (id: number): Promise<{ width: number; height: number; data: Uint8ClampedArray }> => {
-      const { width: full, height } = await this.picture(id);
+      const picture = await this.upright(id);
+      const { width: full, height } = picture;
       const width = full - left - right;
-      return { width, height, data: columns((await this.picture(id)).read(0, height), { left, width, full }) };
+      return { width, height, data: columns(picture.read(0, height), { left, width, full }) };
     };
     // A few screenshots are enough to learn where the pictures stand.
     const some = ids.filter((_, k) => k % Math.ceil(ids.length / 8) === 0);
     const people = new People(await this.phoneWidth(ids[0]));
     for (const id of some) people.look(await pixels(id));
     for (const [k, id] of ids.entries()) {
-      const { top, bottom } = this.arranged().bars[this.index(id)];
-      people.add(id, await pixels(id), top, this.rows(id) - bottom);
+      const own = await pixels(id);
+      const [top, bottom] = this.turned ? [beside.left, beside.right] : [bars[k].top, bars[k].bottom];
+      people.add(id, own, top, own.height - bottom);
       task.progress((k + 1) / ids.length);
       await pause();
       check(task);
     }
-    const moved = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: { ...rect, x: rect.x + left } }));
-    return people.groups().map((person) => ({ ...person, faces: moved(person.faces), names: moved(person.names) }));
+    const placed = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: this.facing({ ...rect, x: rect.x + left }) }));
+    return people.groups().map((person) => ({ ...person, faces: placed(person.faces), names: placed(person.names) }));
   }
 
-  async search(task: Task, { image, rect: wanted }: Place, images: number[]): Promise<Found> {
-    const picture = await this.picture(image);
+  async search(task: Task, { image, rect: area }: Place, images: number[]): Promise<Found> {
+    const picture = await this.upright(image);
+    const wanted = this.facing(area);
     const x = Math.max(0, Math.floor(wanted.x));
     const y = Math.max(0, Math.floor(wanted.y));
     const rect = { x, y, w: Math.min(picture.width, Math.ceil(wanted.x + wanted.w)) - x, h: Math.min(picture.height, Math.ceil(wanted.y + wanted.h)) - y };
@@ -159,19 +178,15 @@ export class Engine {
     const top = Math.max(0, rect.y - 2);
     const bottom = Math.min(picture.height, rect.y + rect.h + 2);
     const around = { width: picture.width, height: bottom - top, data: picture.read(top, bottom) };
-    const inside = new Uint8ClampedArray(rect.w * rect.h * 4);
-    for (let row = 0; row < rect.h; row++) {
-      const from = ((rect.y - top + row) * around.width + rect.x) * 4;
-      inside.set(around.data.subarray(from, from + rect.w * 4), row * rect.w * 4);
-    }
-    const places: Place[] = [{ image, rect }];
+    const inside = columns(around.data, { left: rect.x, width: rect.w, full: around.width }).subarray((rect.y - top) * rect.w * 4, (rect.y - top + rect.h) * rect.w * 4);
+    const places: Place[] = [{ image, rect: this.facing(rect) }];
     const patch = images.length > 0 ? makePatch(around, { ...rect, y: rect.y - top }) : null;
     if (patch) {
       let done = 0;
       for (const other of images) {
-        const p = await this.picture(other);
+        const p = await this.upright(other);
         const hits = findSame(searchable({ width: p.width, height: p.height, data: p.read(0, p.height) }), patch);
-        places.push(...hits.filter((hit) => other !== image || !overlaps(hit, rect)).map((hit) => ({ image: other, rect: hit })));
+        places.push(...hits.filter((hit) => other !== image || !overlaps(hit, rect)).map((hit) => ({ image: other, rect: this.facing(hit) })));
         task.progress(++done / images.length);
         await pause();
         check(task);
@@ -194,6 +209,8 @@ export class Engine {
     const costs = this.costs(plan);
     const { width, height } = plan;
     const files: SavedFile[] = [];
+    this.keepOpen = KEEP_OPEN;
+    if (plan.turned) return this.saveTurned(task, plan, covers, format, split(costs, Math.max(parts, format === 'jpeg' ? Math.ceil(height / (JPEG_LIMIT - 1000)) : 1)), name);
     if (format === 'pdf') {
       const columns = paper === 'a4-2' ? 2 : 1;
       const layout = paper === 'long' ? longPage(width, height) : a4Pages(width, height, pages(costs, columnRows(width, columns)), columns);
@@ -221,6 +238,63 @@ export class Engine {
       }
     });
     return { files, archive: files.length > 1 ? await zip(files) : null, pages: files.length };
+  }
+
+  /**
+   * The same for screenshots that are beside each other. Several files are cut from left to right.
+   * Every screenshot is needed again and again, so more of them are kept open than usual.
+   */
+  private async saveTurned(task: Task, plan: Plan, covers: Cover[], format: SaveRequest['format'], starts: number[], name: string): Promise<Saved> {
+    const files: SavedFile[] = [];
+    const pieces = format === 'pdf' ? [0] : starts;
+    this.keepOpen = Math.min(MOST_OPEN, plan.slices.length + 2);
+    for (const [k, from] of pieces.entries()) {
+      const to = pieces[k + 1] ?? plan.height;
+      const writer = format === 'pdf' ? new PdfWriter(to - from, longPage(to - from, plan.width)) : format === 'jpeg' ? new JpegWriter(to - from, plan.width, 92) : new PngWriter(to - from, plan.width);
+      await this.renderTurned(task, plan, covers, from, to, (rgba) => writer.write(rgba), (share) => task.progress((k + share) / pieces.length));
+      const suffix = pieces.length > 1 ? `-${String(k + 1).padStart(String(pieces.length).length, '0')}` : '';
+      files.push({ name: `${name}${suffix}.${format === 'jpeg' ? 'jpg' : format}`, blob: await writer.finish(), height: plan.width });
+    }
+    return { files, archive: files.length > 1 ? await zip(files) : null, pages: files.length };
+  }
+
+  /**
+   * Produces what is between two rows of a turned plan, from top to bottom as it will be seen. Every
+   * band of it runs through all screenshots.
+   */
+  private async renderTurned(task: Task, plan: Plan, covers: Cover[], from: number, to: number, write: (rgba: Uint8ClampedArray) => Promise<void>, progress: (share: number) => void): Promise<void> {
+    const seen = covers.map((c): Cover => ({ ...c, ...turn(c) }));
+    const width = to - from;
+    for (let top = 0; top < plan.width; top += TALL_BAND) {
+      const rows = Math.min(TALL_BAND, plan.width - top);
+      const out = new Uint8ClampedArray(width * rows * 4);
+      /** Copies columns of a screenshot to the place at which a row of the plan is seen, for all rows from `y0` up to `y1`. */
+      const show = async (image: number, column: number, count: number, y: number, y0: number, y1: number, repeat = false): Promise<void> => {
+        const [first, last] = [Math.max(y, from), Math.min(y + count, to)];
+        const [upper, lower] = [Math.max(y0, plan.left + top), Math.min(y1, plan.left + top + rows)];
+        if (first >= last || upper >= lower) return;
+        const picture = await this.upright(image);
+        const own = picture.read(upper, lower);
+        paintArea(own, { x: 0, y: upper, w: picture.width, h: lower - upper }, seen.filter((c) => c.image === image));
+        for (let row = upper; row < lower; row++) {
+          const source = (row - upper) * picture.width;
+          const target = ((row - plan.left - top) * width + first - from) * 4;
+          if (repeat) for (let x = 0; x < last - first; x++) out.set(own.subarray((source + column) * 4, (source + column + 1) * 4), target + x * 4);
+          else out.set(own.subarray((source + column + first - y) * 4, (source + column + last - y) * 4), target);
+        }
+      };
+      for (const { image, from: column, to: end, y } of plan.slices) await show(image, column, end - column, y, plan.left, plan.left + plan.width);
+      for (const { image, from: column, h, y, x, w, empty } of plan.patches) await show(image, column, h, y, x, x + w, empty);
+      for (const mark of plan.breaks) {
+        for (let y = Math.max(mark.y, from); y < Math.min(mark.y + mark.height, to); y++) {
+          for (let row = 0; row < rows; row++) out.set([...markColor(plan.width, mark.height, top + row, y - mark.y), 255], (row * width + y - from) * 4);
+        }
+      }
+      await write(out);
+      progress((top + rows) / plan.width);
+      await pause();
+      check(task);
+    }
   }
 
   /** Produces the finished picture from top to bottom. */
@@ -269,21 +343,33 @@ export class Engine {
   /** How wide a phone would be on which things have the same size as here. One screenshot is enough to tell. */
   private async phoneWidth(id: number): Promise<number> {
     if (this.phone === null) {
-      const picture = await this.picture(id);
+      const picture = await this.upright(id);
       const { width, height } = picture;
       this.phone = phoneWidth({ width, height, data: picture.read(0, height) });
     }
     return this.phone;
   }
 
+  /** Turns a rectangle between a screenshot and the way it is seen here, if there is any difference. */
+  private facing(rect: Rect): Rect {
+    return this.turned ? turn(rect) : rect;
+  }
+
+  /** A screenshot that is never turned, for everything that has to do with text. */
+  private upright(id: number): Promise<Picture> {
+    return this.picture(id, false);
+  }
+
   /** Decodes an image, or takes it from the few that are still open. */
-  private async picture(id: number): Promise<Picture> {
-    const known = this.open.get(id);
-    this.open.delete(id);
-    const picture = known ?? new Picture(await createImageBitmap(this.source(id).blob), this.width, this.rows(id));
-    this.open.set(id, picture);
+  private async picture(id: number, turned = this.turned): Promise<Picture> {
+    const key = turned ? `${id} turned` : `${id}`;
+    const known = this.open.get(key);
+    this.open.delete(key);
+    const [width, height] = this.turned && !turned ? [this.rows(id), this.width] : [this.width, this.rows(id)];
+    const picture = known ?? new Picture(await createImageBitmap(this.source(id).blob), width, height, turned);
+    this.open.set(key, picture);
     for (const [other, old] of this.open) {
-      if (this.open.size <= KEEP_OPEN) break;
+      if (this.open.size <= this.keepOpen) break;
       old.close();
       this.open.delete(other);
     }
@@ -297,7 +383,7 @@ export class Engine {
 
   private rows(id: number): number {
     const { width, height } = this.source(id);
-    return Math.max(1, Math.round((height * this.width) / width));
+    return Math.max(1, Math.round((this.turned ? width / height : height / width) * this.width));
   }
 
   private source(id: number): Source {

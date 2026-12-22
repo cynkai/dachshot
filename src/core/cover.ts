@@ -76,27 +76,29 @@ export const SOLID: [number, number, number] = [28, 28, 30];
 /** Paints covers over rows `y0..y0 + rows` of the finished picture, at the full width of the screenshots. */
 export function paintCovers(rgba: Uint8ClampedArray, plan: Pick<Plan, 'full' | 'slices'>, covers: Cover[], y0: number, rows: number): void {
   const width = plan.full;
-  for (const slice of plan.slices) {
-    if (slice.y >= y0 + rows || slice.y + slice.to - slice.from <= y0) continue;
-    for (const cover of covers) {
-      if (cover.image !== slice.image) continue;
-      const shift = slice.y - slice.from - y0;
-      const from = Math.max(cover.y, slice.from, -shift);
-      const to = Math.min(cover.y + cover.h, slice.to, rows - shift);
-      const x0 = Math.max(0, cover.x);
-      const x1 = Math.min(width, cover.x + cover.w);
-      const tile = tileSize(cover);
-      for (let row = from; row < to; row++) {
-        for (let x = x0; x < x1; ) {
-          const column = Math.floor((x - cover.x) / tile);
-          const color = cover.style === 'solid' ? SOLID : tileColor(cover, column, Math.floor((row - cover.y) / tile));
-          const stop = Math.min(x1, cover.x + (column + 1) * tile);
-          for (let p = ((row + shift) * width + x) * 4; x < stop; x++, p += 4) {
-            rgba[p] = color[0];
-            rgba[p + 1] = color[1];
-            rgba[p + 2] = color[2];
-            rgba[p + 3] = 255;
-          }
+  for (const { image, from, to, y } of plan.slices) {
+    const [first, last] = [Math.max(y, y0), Math.min(y + to - from, y0 + rows)];
+    if (first >= last) continue;
+    paintArea(rgba.subarray((first - y0) * width * 4, (last - y0) * width * 4), { x: 0, y: from + first - y, w: width, h: last - first }, covers.filter((c) => c.image === image));
+  }
+}
+
+/** Paints covers over pixels that show an area of one screenshot. */
+export function paintArea(rgba: Uint8ClampedArray, area: Rect, covers: Cover[]): void {
+  for (const cover of covers) {
+    const [x0, x1] = [Math.max(area.x, cover.x), Math.min(area.x + area.w, cover.x + cover.w)];
+    const [y0, y1] = [Math.max(area.y, cover.y), Math.min(area.y + area.h, cover.y + cover.h)];
+    const tile = tileSize(cover);
+    for (let row = y0; row < y1; row++) {
+      for (let x = x0; x < x1; ) {
+        const column = Math.floor((x - cover.x) / tile);
+        const color = cover.style === 'solid' ? SOLID : tileColor(cover, column, Math.floor((row - cover.y) / tile));
+        const stop = Math.min(x1, cover.x + (column + 1) * tile);
+        for (let p = ((row - area.y) * area.w + x - area.x) * 4; x < stop; x++, p += 4) {
+          rgba[p] = color[0];
+          rgba[p + 1] = color[1];
+          rgba[p + 2] = color[2];
+          rgba[p + 3] = 255;
         }
       }
     }

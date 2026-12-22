@@ -84,13 +84,46 @@ export interface Chrome {
 }
 
 /** What a phone shows when the page is scrolled to `scroll`, with a title bar and a tab bar around it. */
-export function screen(content: Pixels, scroll: number, height: number, { top = 0, bottom = 0, clock = 0, keyboard = false }: Chrome = {}): Pixels {
+export function screen(content: Pixels, scroll: number, height: number, chrome: Chrome = {}): Pixels {
+  const { top = 0, bottom = 0 } = chrome;
   const { width } = content;
   const shot = blank(width, height);
   for (let y = top; y < height - bottom; y++) {
     const from = scroll + y - top;
     if (from >= 0 && from < content.height) shot.data.set(content.data.subarray(from * width * 4, (from + 1) * width * 4), y * width * 4);
   }
+  return drawBars(shot, chrome);
+}
+
+/** What a phone shows of a page that is scrolled to the side. The first `first` columns of it stay where they are. */
+export function swiped(content: Pixels, scroll: number, width: number, chrome: Chrome = {}, first = 0): Pixels {
+  const { top = 0, bottom = 0 } = chrome;
+  const shot = blank(width, top + content.height + bottom);
+  for (let y = 0; y < content.height; y++) {
+    const [from, to] = [y * content.width, (top + y) * width];
+    shot.data.set(content.data.subarray((from + scroll) * 4, (from + Math.min(content.width, scroll + width)) * 4), to * 4);
+    shot.data.set(content.data.subarray(from * 4, (from + first) * 4), to * 4);
+  }
+  return drawBars(shot, chrome);
+}
+
+/** A table with other text in every cell. The first column is as wide as the others. */
+export function sheet(seed: number, columns: number, rows: number, cell = 110): Pixels {
+  const rand = random(seed);
+  const image = blank(columns * cell, rows * 34);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      if (y === 0 || x === 0) fill(image, x * cell, y * 34, cell, 34, [238, 241, 245]);
+      line(image, rand, x * cell + 10, y * 34 + 10, 40 + rand() * (cell - 55));
+      fill(image, (x + 1) * cell - 1, y * 34, 1, 34, [215, 220, 226]);
+    }
+    fill(image, 0, (y + 1) * 34 - 1, image.width, 1, [215, 220, 226]);
+  }
+  return image;
+}
+
+function drawBars(shot: Pixels, { top = 0, bottom = 0, clock = 0, keyboard = false }: Chrome): Pixels {
+  const { width, height } = shot;
   if (top) {
     fill(shot, 0, 0, width, top, [245, 245, 248]);
     line(shot, random(1000 + clock), 10, 5, 40, 10);

@@ -461,6 +461,62 @@ body[data-stage='empty'] .guide:not([hidden]) {
   transform: rotate(-16deg);
 }
 
+/* Side by side: the dog stands on all fours, and its body can be longer than the screen is wide. */
+
+.on-all-fours {
+  container-type: inline-size;
+  width: 100%;
+  overflow-x: auto;
+  padding: 46px 12px 50px 36px;
+}
+
+.on-all-fours .dog-body {
+  width: max-content;
+  margin: 0 auto;
+  padding: 18px 36px 22px 64px;
+  border-radius: 60px 46px 44px 54px;
+}
+
+.on-all-fours .dog-head {
+  position: absolute;
+  top: -44px;
+  left: -34px;
+  width: 116px;
+  margin: 0;
+}
+
+.dog-tail {
+  position: absolute;
+  z-index: -1;
+  top: -46px;
+  right: -26px;
+  width: 50px;
+  overflow: visible;
+}
+
+.foot {
+  position: absolute;
+  z-index: -1;
+  bottom: -42px;
+  width: 36px;
+}
+
+.front {
+  left: 58px;
+}
+
+.front.other {
+  left: 104px;
+}
+
+.back {
+  right: 48px;
+}
+
+.back.other {
+  right: 94px;
+}
+
 .dog-rear {
   position: relative;
   z-index: -1;
@@ -534,15 +590,19 @@ body[data-stage='empty'] .dog {
 
 .strip {
   position: relative;
+  aspect-ratio: var(--shape);
   border-radius: 6px;
   background: var(--paper);
   -webkit-tap-highlight-color: transparent;
 }
 
+/* As large as fits on the screen, but never so small that nobody can read it. */
+.strip[data-turned] {
+  width: max(calc(240px * var(--shape)), min(calc(100cqi - 148px), calc(72dvh * var(--shape))));
+}
+
 .slice {
   position: absolute;
-  left: 0;
-  width: 100%;
   overflow: hidden;
   background: #fff;
 }
@@ -564,8 +624,6 @@ body[data-stage='empty'] .dog {
 
 .mark {
   position: absolute;
-  left: 0;
-  width: 100%;
 }
 
 .cover {
@@ -662,6 +720,27 @@ body[data-stage='empty'] .dog {
   color: var(--soft);
 }
 
+[data-turned] .join {
+  top: 100%;
+  left: auto;
+  transform: translate(-50%, -13px);
+}
+
+[data-turned] .join-exact {
+  align-items: start;
+  justify-content: center;
+  transform: translate(-50%, 2px);
+}
+
+[data-turned] .join-exact::before {
+  width: 3px;
+  height: 10px;
+}
+
+[data-mode='hide'] .strip[data-turned] {
+  touch-action: pan-x;
+}
+
 [data-mode='hide'] .join {
   display: none;
 }
@@ -755,6 +834,68 @@ body[data-stage='empty'] .dog {
   box-shadow: 0 1px 6px rgb(12 20 28 / 0.4);
 }
 
+[data-turned] .cut-range {
+  top: 0;
+  height: 100%;
+}
+
+[data-turned] .cut-line {
+  top: -8px;
+  right: auto;
+  bottom: -8px;
+  left: auto;
+  width: 44px;
+  height: auto;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+[data-turned] .cut-line::before {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: 21px;
+  border-top: 0;
+  border-left: 2.5px dashed var(--collar);
+}
+
+[data-turned] .cut-grip {
+  top: -28px;
+  left: 4px;
+}
+
+[data-turned] .side {
+  right: 0;
+  left: 0;
+}
+
+[data-turned] .side-left {
+  bottom: auto;
+}
+
+[data-turned] .side-right {
+  top: auto;
+}
+
+[data-turned] .side-grip {
+  position: sticky;
+  left: calc(50cqi - 32px);
+  width: 64px;
+  height: 40px;
+  margin: 0;
+  cursor: ns-resize;
+  transform: translateY(-50%);
+}
+
+[data-turned] .side-left .side-grip {
+  top: calc(100% - 0px);
+  margin-top: 0;
+}
+
+[data-turned] .side-grip::before {
+  inset: 12px 4px;
+}
+
 /* What was found, and what to do */
 
 .facts {
@@ -813,6 +954,10 @@ body[data-stage='empty'] .dog {
 
 .tools .primary {
   margin-left: auto;
+}
+
+.row.start {
+  justify-content: start;
 }
 
 /* Choices */
@@ -1038,6 +1183,11 @@ dialog > footer {
   pointer-events: none;
 }
 
+.meet[data-turned] img {
+  width: auto;
+  height: 100%;
+}
+
 .meet-shared {
   opacity: 0.5;
 }
@@ -1055,6 +1205,25 @@ dialog > footer {
   border-top: 14px solid var(--ground);
   opacity: 1;
   transform: translateY(-7px);
+}
+
+.meet[data-turned] .meet-line {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: 50%;
+  border-top: 0;
+  border-left: 2px dashed var(--collar);
+}
+
+.meet[data-turned].apart .meet-line {
+  border-left: 14px solid var(--ground);
+  transform: translateX(-7px);
+}
+
+.meet[data-turned] ~ .meet-tools .icon,
+.order-dialog[data-turned] :is(.earlier, .later) .icon {
+  transform: rotate(-90deg);
 }
 
 .meet-tools {
@@ -1081,6 +1250,10 @@ dialog > footer {
 }
 
 /* Order dialog */
+
+.choices-direction {
+  margin-bottom: 14px;
+}
 
 .shots {
   display: grid;
@@ -1317,6 +1490,34 @@ progress {
     width: min(84%, 25rem);
   }
 
+  /* From one edge of the screen to the other, because every pixel counts here. */
+  .dog.on-all-fours {
+    width: calc(100% + 40px);
+    margin-inline: -20px;
+    padding: 34px 12px 46px 22px;
+  }
+
+  .on-all-fours .dog-body {
+    padding: 14px 24px 18px 40px;
+    border-radius: 48px 38px 36px 44px;
+  }
+
+  .on-all-fours .dog-head {
+    top: -34px;
+    left: -20px;
+    width: 88px;
+  }
+
+  .dog-tail {
+    top: -30px;
+    right: -10px;
+    width: 34px;
+  }
+
+  .strip[data-turned] {
+    width: max(calc(280px * var(--shape)), min(calc(100cqi - 98px), calc(62dvh * var(--shape))));
+  }
+
   dialog {
     width: 100%;
     max-width: 100%;
@@ -1330,6 +1531,11 @@ progress {
     grid-template-columns: minmax(0, 1fr) minmax(0, 27rem);
     gap: clamp(40px, 7vw, 110px);
     padding-top: 20px;
+  }
+
+  [data-beside] main {
+    grid-template-columns: 17rem minmax(0, 1fr);
+    gap: 36px;
   }
 
   .words {

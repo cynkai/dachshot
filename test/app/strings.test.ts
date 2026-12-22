@@ -6,8 +6,8 @@ const all = await Promise.all((Object.keys(LANGUAGES) as Language[]).map(async (
 const english = all.find(({ code }) => code === 'en')!.strings as unknown as Record<string, unknown>;
 
 describe.each(all)('the strings in $code', ({ code, strings }) => {
-  const { script, ...rest } = strings;
-  const texts = Object.entries(rest).map(([key, value]): [string, string] => [key, typeof value === 'function' ? (value as (...args: number[]) => string)(12, 34) : value]);
+  const { script, sideways, ...rest } = strings;
+  const texts = [...Object.entries(rest), ...Object.entries(sideways).map(([key, value]) => [`sideways ${key}`, value] as const)].map(([key, value]): [string, string] => [key, typeof value === 'function' ? (value as (...args: number[]) => string)(12, 34) : value]);
 
   it('are complete', () => {
     for (const [key, text] of texts) expect(text.trim(), key).not.toBe('');

@@ -2,13 +2,14 @@ import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Offset } from '../core/layout.ts';
 import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
+import type { Arranged } from '../worker/protocol.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
 import { inNaturalOrder } from './files.ts';
 import { openJoinDialog } from './join-dialog.ts';
-import { t } from './language.ts';
-import { columnsOf, coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, withoutHalves } from './model.ts';
+import { t, words } from './language.ts';
+import { asTheyAre, columnsOf, coversOf, directionOf, type Doc, type HiddenItem, History, isApart, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, turnedItems, withoutHalves } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
 import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
@@ -40,8 +41,8 @@ export class App {
   private style: Cover['style'] = 'mosaic';
   private nextShot = 1;
   private nextGroup = 1;
-  /** The pictures the worker currently compares. */
-  private known: number[] = [];
+  /** The pictures the worker currently compares, and in which direction. */
+  private known: { ids: number[]; turned: boolean } = { ids: [], turned: false };
   private last: Promise<void> = Promise.resolve();
 
   constructor() {
@@ -176,14 +177,34 @@ export class App {
     await this.addFiles(await drawSample());
   }
 
-  private async arrange(ids: number[], added: number[], work: Work, before = this.doc): Promise<void> {
+  /**
+   * `turned` puts the screenshots side by side. As long as nobody has decided about that, and nothing
+   * fits below each other, both directions are tried.
+   */
+  private async arrange(ids: number[], added: number[], work: Work, before = this.doc, turned = before && directionOf(before)): Promise<void> {
     this.report(work, t.arranging, 0.7);
     const signal = work.controller.signal;
-    this.known = [];
-    const found = await this.client.call('arrange', [ids], { signal, progress: (value) => this.report(work, t.arranging, 0.7 + value * 0.3) });
-    this.known = ids;
-    const next: Doc = { ...found, ids, hidden: [], approved: before?.approved ?? [], options: before?.options ?? SHOW_ALL, trim: before ? scaledTrim(before.trim, found.width / before.width) : UNCUT };
-    if (before) {
+    const attempt = async (side: boolean, from: number, to: number): Promise<Arranged> => {
+      this.known = { ids: [], turned: side };
+      const found = await this.client.call('arrange', [ids, side], { signal, progress: (value) => this.report(work, t.arranging, from + value * (to - from)) });
+      this.known = { ids, turned: side };
+      return found;
+    };
+    let side = turned ?? false;
+    let found = await attempt(side, 0.7, turned === null ? 0.9 : 1);
+    if (turned === null && isApart(found)) {
+      const beside = await attempt(true, 0.9, 1);
+      side = beside.joins.some((j) => j.confidence === 'exact');
+      found = side ? beside : await attempt(false, 1, 1);
+    }
+    const next: Doc = { ...found, ids, turned: side, chosen: before?.chosen ?? false, plain: before?.plain ?? false, hidden: [], approved: [], options: before?.options ?? SHOW_ALL, trim: UNCUT };
+    const isTurned = before !== null && before.turned !== side;
+    if (isTurned) {
+      // Pictures that have nothing in common are put side by side on purpose.
+      next.plain ||= side && isApart(found);
+    } else if (before) {
+      next.approved = before.approved;
+      next.trim = scaledTrim(before.trim, next.width / before.width);
       // What the user placed by hand stays where it is.
       const offsets = next.joins.map((join): Offset => {
         const old = before.joins.find((j) => j.upper === join.upper && j.lower === join.lower);
@@ -191,13 +212,14 @@ export class App {
         return join.confidence === 'none' ? null : join.offset;
       });
       next.joins = await this.client.call('stitch', [next.order, offsets], { signal });
-      // Something that is hidden everywhere has to be hidden on the new pictures too.
-      for (const item of scaled(before.hidden, next.width / before.width)) {
-        const more = item.everywhere ? await this.client.call('search', [item.origin, added], { signal }) : null;
-        next.hidden.push({ ...item, places: [...item.places, ...(more?.places.slice(1) ?? [])] });
-      }
+    }
+    // Something that is hidden everywhere has to be hidden on the new pictures too.
+    for (const item of before ? (isTurned ? turnedItems(before.hidden, before, next) : scaled(before.hidden, next.width / before.width)) : []) {
+      const more = item.everywhere && added.length > 0 ? await this.client.call('search', [item.origin, added], { signal }) : null;
+      next.hidden.push({ ...item, places: [...item.places, ...(more?.places.slice(1) ?? [])] });
     }
     this.commit(next);
+    if (side && turned === null) toast(t.wentBeside, [{ label: t.below, run: () => void this.turn(false) }]);
   }
 
   // ---- Changing the arrangement
@@ -210,6 +232,19 @@ export class App {
       const joins = await this.client.call('stitch', [doc.order, offsets]);
       this.commit({ ...doc, joins, approved: [...new Set([...doc.approved, joinKey(joins[position])])] });
     });
+  }
+
+  /** Puts the screenshots side by side, or below each other. */
+  turn(turned: boolean): Promise<void> {
+    return this.inTurn(async () => {
+      const { doc } = this;
+      if (doc && doc.turned !== turned) await this.working((work) => this.arrange([...doc.order, ...doc.duplicates], [], work, { ...doc, chosen: true }, turned));
+    });
+  }
+
+  /** Joins pictures that have nothing in common. Nothing is missing between them. */
+  private joinAsTheyAre(): Promise<void> {
+    return this.change((doc) => ({ ...doc, plain: true, chosen: true }));
   }
 
   move(id: number, by: number): Promise<void> {
@@ -261,7 +296,7 @@ export class App {
 
   showJoin(position: number): void {
     this.setMode('look');
-    this.preview.joinElement(position)?.scrollIntoView({ block: 'center' });
+    this.preview.joinElement(position)?.scrollIntoView({ block: 'center', inline: 'center' });
     openJoinDialog(this, position);
   }
 
@@ -306,7 +341,7 @@ export class App {
       }
       this.lines = [];
       const actions = [{ label: t.undo, run: () => void this.undo() }];
-      if (bars.topBar === false && kept.options.topBar && doc.bars[doc.order[0]].top > 0) actions.push({ label: t.keepTopBar, run: () => void this.setOption('topBar', true) });
+      if (bars.topBar === false && kept.options.topBar && doc.bars[doc.order[0]].top > 0) actions.push({ label: words(kept.turned).keepTopBar, run: () => void this.setOption('topBar', true) });
       toast(t.cutDone, actions);
       return next;
     });
@@ -428,14 +463,15 @@ export class App {
 
   /** The worker compares one set of pictures at a time. This makes sure that it is the one on the screen. */
   private async sync(): Promise<void> {
-    const ids = this.doc?.ids;
-    if (!ids || ids.join() === this.known.join()) return;
-    await this.client.call('arrange', [ids]);
-    this.known = ids;
+    if (!this.doc) return;
+    const { ids, turned } = this.doc;
+    if (turned === this.known.turned && ids.join() === this.known.ids.join()) return;
+    await this.client.call('arrange', [ids, turned]);
+    this.known = { ids, turned };
   }
 
   private commit(doc: Doc | null): void {
-    this.history.commit(doc);
+    this.history.commit(doc && asTheyAre(doc));
     this.changed();
   }
 
@@ -484,6 +520,7 @@ export class App {
     const { doc, work } = this;
     document.body.dataset.stage = work ? 'working' : doc ? 'ready' : 'empty';
     document.body.dataset.mode = this.mode;
+    document.body.toggleAttribute('data-beside', !work && doc?.turned === true);
     this.words.replaceChildren(...(work ? this.workWords() : doc ? this.readyWords(doc) : this.emptyWords()));
     let body: HTMLElement;
     if (work) body = this.workBody(work);
@@ -491,9 +528,9 @@ export class App {
       this.preview.update(doc, planOf(doc, this.mode === 'cut'), coversOf(doc), this.shots, this.mode, this.lines);
       body = this.preview.element;
     } else body = this.emptyBody();
-    if (this.stage.querySelector('.dog-body > :last-child') === body) return;
+    if (this.stage.querySelector('.dog-body > :last-child') === body && (this.stage.querySelector('.on-all-fours') !== null) === (doc?.turned ?? false)) return;
     const before = this.stage.offsetHeight;
-    const next = dog(body);
+    const next = dog(body, body === this.preview.element && doc?.turned === true);
     this.stage.replaceChildren(next);
     if (doc && !work && before > 0) stretch(next, before);
   }
@@ -536,18 +573,26 @@ export class App {
     const checks = open.length - gaps;
     const next = (): void => this.showJoin(open[0]);
     const facts: Node[] = [];
+    const nothingFits = !doc.turned && gaps > 0 && isApart(doc);
     if (doc.order.length === 1) facts.push(h('p', {}, t.addMore));
-    else if (open.length === 0) facts.push(h('p', { class: 'fact fact-good' }, icon('check'), doc.joins.every((j) => j.confidence === 'exact') ? t.allCertain : t.allChecked));
+    else if (open.length === 0) {
+      facts.push(h('p', { class: 'fact fact-good' }, icon('check'), isApart(doc) ? t.noOverlap : doc.joins.every((j) => j.confidence === 'exact') ? t.allCertain : t.allChecked));
+    }
     if (checks > 0) facts.push(h('button', { type: 'button', class: 'fact fact-check', onclick: next }, icon('question'), h('span', {}, t.toCheck(checks))));
-    if (gaps > 0) facts.push(h('button', { type: 'button', class: 'fact fact-gap', onclick: () => this.showJoin(open.find((k) => doc.joins[k].confidence === 'none')!) }, icon('gap'), h('span', {}, t.missing(gaps))));
+    if (nothingFits) {
+      facts.push(
+        h('p', { class: 'fact' }, icon('gap'), t.noOverlap),
+        h('div', { class: 'row start' }, button(t.justJoin, { onclick: () => void this.joinAsTheyAre() }), button(t.beside, { onclick: () => void this.turn(true) })),
+      );
+    } else if (gaps > 0) facts.push(h('button', { type: 'button', class: 'fact fact-gap', onclick: () => this.showJoin(open.find((k) => doc.joins[k].confidence === 'none')!) }, icon('gap'), h('span', {}, t.missing(gaps))));
     if (doc.duplicates.length > 0) facts.push(h('p', { class: 'hint' }, t.duplicates(doc.duplicates.length)));
 
     return [
       h('h1', { class: 'small' }, t.joined(doc.order.length)),
-      h('p', { class: 'measure' }, t.size(plan.width, plan.height)),
+      h('p', { class: 'measure' }, plan.turned ? t.size(plan.height, plan.width) : t.size(plan.width, plan.height)),
       h('div', { class: 'facts' }, ...facts),
       this.mode === 'hide'
-        ? this.hideTools()
+        ? this.hideTools(doc)
         : this.mode === 'cut'
           ? this.cutTools(doc)
           : h(
@@ -569,7 +614,7 @@ export class App {
     ];
   }
 
-  private hideTools(): HTMLElement {
+  private hideTools({ turned }: Doc): HTMLElement {
     const touch = matchMedia('(pointer: coarse)').matches;
     const styles = (['mosaic', 'solid'] as const).map((style) =>
       h('label', {}, h('input', { type: 'radio', name: 'cover-style', value: style, checked: this.style === style, onchange: () => (this.style = style) }), h('span', {}, t[style])),
@@ -577,7 +622,7 @@ export class App {
     return h(
       'div',
       { class: 'tools' },
-      h('p', {}, touch ? t.hideHint : t.hideHintMouse),
+      h('p', {}, touch ? words(turned).hideHint : t.hideHintMouse),
       button(t.hidePeople, { icon: 'people', onclick: () => void this.hidePeople() }),
       h('div', { class: 'row' }, h('fieldset', { class: 'choices choices-style' }, ...styles), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })),
     );
@@ -585,6 +630,7 @@ export class App {
 
   private cutTools(doc: Doc): HTMLElement {
     const { lines } = this;
+    const t = words(doc.turned);
     /** The lines from top to bottom, wherever they have been moved in the meantime. */
     const sorted = (now: Doc): Edge[] => {
       const plan = planOf(now, true);

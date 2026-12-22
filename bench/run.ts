@@ -3,10 +3,11 @@
  * Sequences come in the order in which they were taken, except for those with a gap. `shuffled` mixes all of them.
  */
 import { isMainThread, parentPort } from 'node:worker_threads';
+import { isApart } from '../src/app/model.ts';
 import { Aligner } from '../src/core/layout.ts';
 import { inPixels } from '../src/core/sides.ts';
 import { toStrip } from '../src/core/strip.ts';
-import { loadSequence, sequences } from './load.ts';
+import { loadSequence, sequences, turned } from './load.ts';
 import { sharedRows } from './render.ts';
 import { runPool } from './pool.ts';
 import { rng } from './screens.ts';
@@ -30,11 +31,14 @@ interface Result {
   found: number;
   /** Columns beside the content that stay, on both sides of every right join, and how many were found. `invented` counts those that are not there. */
   columns: { real: number; found: number; invented: number };
+  /** Whether the app would notice by itself in which direction the page was scrolled. */
+  direction: boolean;
   ms: number;
 }
 
 function evaluate(dir: string): Result {
-  const { truth, images } = loadSequence(dir);
+  const { truth, images: upright } = loadSequence(dir);
+  const images = truth.turned ? upright.map(turned) : upright;
   if (process.env.SHUFFLED) {
     const r = rng(truth.seed * 613 + truth.scenario.length);
     const mixed = images.map((_, i) => ({ i, key: r() })).sort((a, b) => a.key - b.key).map(({ i }) => i);
@@ -45,9 +49,13 @@ function evaluate(dir: string): Result {
     mix(truth.bottoms);
   }
   const started = performance.now();
-  const aligner = new Aligner(images.map((i) => toStrip(i)));
+  const aligner = new Aligner(images.map((i) => toStrip(i)), undefined, truth.turned);
   const layout = aligner.arrange();
   const ms = performance.now() - started;
+  // Nobody is asked: only if nothing fits below each other, but side by side, it was scrolled to the side.
+  const other = !truth.turned && !isApart(layout) ? null : new Aligner(images.map((i) => toStrip(turned(i))), undefined, !truth.turned).arrange();
+  const [below, beside] = truth.turned ? [other!, layout] : [layout, other];
+  const direction = (isApart(below) && beside!.joins.some((j) => j.confidence === 'exact')) === (truth.turned ?? false);
   const tolerance = truth.treatment === 'messenger' ? 2 : 1;
   const joins = layout.joins.map((j): JoinResult => {
     const real = truth.positions[j.lower] - truth.positions[j.upper];
@@ -73,7 +81,7 @@ function evaluate(dir: string): Result {
       if (real === 0 && width > 0) columns.invented++;
     }
   }
-  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found, columns, ms };
+  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found, columns, direction, ms };
 }
 
 if (isMainThread) {
@@ -97,6 +105,7 @@ if (isMainThread) {
   line('all', results);
   const columns = (key: keyof Result['columns']): number => results.reduce((n, r) => n + r.columns[key], 0);
   console.log(`columns that stay: found ${columns('found')}/${columns('real')}, invented ${columns('invented')}`);
+  console.log(`direction noticed: ${results.filter((r) => r.direction).length}/${results.length}${results.filter((r) => !r.direction).map((r) => ` ${r.key}`).join('')}`);
   const ms = results.map((r) => r.ms / (r.joins.length + 1)).sort((a, b) => a - b);
   console.log(`${ms[ms.length >> 1].toFixed(0)} ms per image (median); ${((Date.now() - started) / 1000).toFixed(1)}s in total`);
   for (const r of results) for (const j of r.joins) if (!j.right) console.log(`  ${r.key} [${r.treatment}] ${j.note}`);

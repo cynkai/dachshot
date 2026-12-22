@@ -120,7 +120,10 @@ function markFixed(strips: Strip[], members: number[], need: number, masks: Uint
   }
 }
 
-/** True when fixed detail also shows up all over the middle of the screen, where content scrolls. */
+/**
+ * True when fixed detail also shows up all over the middle of the screen, where content scrolls. Lines
+ * that run along with the content do not count: they look fixed however far one scrolls.
+ */
 export function hasWallpaper(strips: Strip[], members: number[], masks: Uint8Array[], content?: Range): boolean {
   const { cols, rows } = strips[members[0]];
   const [x0, x1] = content ?? [0, cols];
@@ -130,7 +133,9 @@ export function hasWallpaper(strips: Strip[], members: number[], masks: Uint8Arr
   for (const m of spread(members, 3)) {
     for (let k = 0; k < bands.length; k++) {
       let fixed = 0;
-      for (let y = from + k * band; y < from + (k + 1) * band; y++) for (let x = x0; x < x1; x++) fixed += masks[m][y * cols + x];
+      for (let y = from + k * band; y < Math.min(rows - 1, from + (k + 1) * band); y++) {
+        for (let i = y * cols + x0; i < y * cols + x1; i++) if (masks[m][i] && Math.abs(strips[m].data[i + cols] - strips[m].data[i]) > EDGE) fixed++;
+      }
       if (fixed > (x1 - x0) * 0.25) bands[k] = 1;
     }
   }

@@ -1,7 +1,7 @@
 import type { Saved, SaveRequest } from '../worker/protocol.ts';
 import type { App } from './app.ts';
 import { button, h, icon, openDialog } from './dom.ts';
-import { language, t } from './language.ts';
+import { language, t, words } from './language.ts';
 import { columnsOf, coversOf, openJoins, planOf } from './model.ts';
 import { toast } from './toast.ts';
 
@@ -50,12 +50,14 @@ export function openSaveDialog(app: App): void {
     const focused = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
     const toggle = (key: keyof typeof doc.options, label: string): HTMLElement =>
       h('label', {}, h('input', { type: 'checkbox', name: key, checked: doc.options[key], onchange: (event: Event) => app.setOption(key, (event.target as HTMLInputElement).checked) }), h('span', {}, label));
-    const gaps = doc.joins.some((j) => j.confidence === 'none');
+    const gaps = planOf({ ...doc, options: { ...doc.options, marks: true } }).breaks.length > 0;
     const beside = columnsOf(doc);
+    const text = words(doc.turned);
     const toggles = [
-      doc.bars[doc.order[0]].top > 0 && toggle('topBar', t.topBar),
-      doc.bars[doc.order[doc.order.length - 1]].bottom > 0 && toggle('bottomBar', t.bottomBar),
-      (beside.left > doc.trim.left || beside.right > doc.trim.right) && toggle('columns', t.columns),
+      // A line of a pixel or two at the edge of the screen is no bar that anybody would miss.
+      doc.bars[doc.order[0]].top > doc.width * 0.01 && toggle('topBar', text.topBar),
+      doc.bars[doc.order[doc.order.length - 1]].bottom > doc.width * 0.01 && toggle('bottomBar', text.bottomBar),
+      (beside.left > doc.trim.left || beside.right > doc.trim.right) && toggle('columns', text.columns),
       gaps && toggle('marks', t.marks),
     ].filter((n) => n !== false);
     const count = h('output', {}, t.images(choice.parts));
@@ -71,7 +73,9 @@ export function openSaveDialog(app: App): void {
         ],
         (format) => change({ format }),
       ),
-      choice.format === 'pdf'
+      choice.format === 'pdf' && doc.turned
+        ? ''
+        : choice.format === 'pdf'
         ? radios(
             t.paper,
             'paper',
@@ -132,10 +136,10 @@ export function openSaveDialog(app: App): void {
     const plan = planOf(doc);
     const bytes = saved.files.reduce((n, f) => n + f.blob.size, 0);
     const size = new Intl.NumberFormat(language, { style: 'unit', unit: bytes < 1e6 ? 'kilobyte' : 'megabyte', maximumFractionDigits: bytes < 1e6 ? 0 : 1 }).format(bytes / (bytes < 1e6 ? 1e3 : 1e6));
-    const amount = choice.format === 'pdf' ? t.pages(saved.pages) : saved.files.length > 1 ? t.images(saved.files.length) : t.size(plan.width, plan.height);
+    const amount = choice.format === 'pdf' ? t.pages(saved.pages) : saved.files.length > 1 ? t.images(saved.files.length) : plan.turned ? t.size(plan.height, plan.width) : t.size(plan.width, plan.height);
     const open = openJoins(doc).length;
     // More than about four screens. Messengers limit the longer side, so the text gets tiny.
-    const isTall = choice.format !== 'pdf' && plan.height / saved.files.length > plan.width * 8;
+    const isTall = choice.format !== 'pdf' && !plan.turned && plan.height / saved.files.length > plan.width * 8;
     state.replaceChildren(
       h('p', { class: 'file' }, `${amount} · ${size}`),
       ...(isTall ? [h('p', { class: 'hint' }, t.messengerHint)] : []),

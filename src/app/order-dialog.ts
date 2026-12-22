@@ -1,12 +1,13 @@
 import type { App } from './app.ts';
 import { button, h, openDialog } from './dom.ts';
-import { t } from './language.ts';
+import { t, words } from './language.ts';
 
 /** Lists the screenshots so that they can be moved and removed. */
 export function openOrderDialog(app: App): void {
+  const direction = h('fieldset', { class: 'choices choices-direction' });
   const list = h('ol', { class: 'shots' });
   const leftOut = h('div', {});
-  const dialog = openDialog(t.order, t.close, [h('p', { class: 'hint' }, t.orderHint), list, leftOut], () => app.off(draw));
+  const dialog = openDialog(t.order, t.close, [direction, h('p', { class: 'hint' }, t.orderHint), list, leftOut], () => app.off(draw));
   dialog.classList.add('order-dialog');
 
   function draw(): void {
@@ -16,11 +17,22 @@ export function openOrderDialog(app: App): void {
       return;
     }
     const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
+    dialog.toggleAttribute('data-turned', doc.turned);
+    const text = words(doc.turned);
+    direction.hidden = doc.order.length < 2;
+    direction.replaceChildren(
+      h('legend', {}, t.direction),
+      ...[false, true].map((turned) => {
+        const choice = h('input', { type: 'radio', name: 'direction', checked: doc.turned === turned, onchange: () => void app.turn(turned) });
+        choice.dataset.key = `direction-${turned}`;
+        return h('label', {}, choice, h('span', {}, turned ? t.beside : t.below));
+      }),
+    );
     list.replaceChildren(
       ...doc.order.map((id, k) => {
         const act = (name: 'earlier' | 'later' | 'remove', run: () => Promise<void>, disabled = false): HTMLButtonElement => {
           const symbol = name === 'earlier' ? 'up' : name === 'later' ? 'down' : 'remove';
-          const node = button(`${t[name]}: ${t.shot(k + 1)}`, { icon: symbol, quiet: true, class: 'round', disabled, onclick: () => void run() });
+          const node = button(`${text[name]}: ${t.shot(k + 1)}`, { icon: symbol, quiet: true, class: `round ${name}`, disabled, onclick: () => void run() });
           node.dataset.key = `${name}-${id}`;
           return node;
         };
@@ -38,7 +50,7 @@ export function openOrderDialog(app: App): void {
         ? [h('h3', {}, t.leftOut), h('p', { class: 'hint' }, t.duplicates(doc.duplicates.length)), h('ol', { class: 'shots' }, ...doc.duplicates.map((id) => h('li', {}, thumbnail(app, id), button(t.putBack, { onclick: () => void app.putBack(id) }))))]
         : []),
     );
-    if (focused) list.querySelector<HTMLElement>(`[data-key="${focused}"]:not(:disabled)`)?.focus();
+    if (focused) dialog.querySelector<HTMLElement>(`[data-key="${focused}"]:not(:disabled)`)?.focus();
   }
 
   app.on(draw);

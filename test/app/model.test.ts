@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaledPlace, scaledTrim, trimWithout, withoutHalves } from '../../src/app/model.ts';
+import { asTheyAre, directionOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaledPlace, scaledTrim, trimWithout, turnedItems, withoutHalves } from '../../src/app/model.ts';
 import { placesIn } from '../../src/app/preview.ts';
 import type { Join } from '../../src/core/layout.ts';
 import type { Found as Person } from '../../src/core/people.ts';
@@ -12,6 +12,9 @@ function makeDoc(joins: Join[], more: Partial<Doc> = {}): Doc {
   const order = joins.length > 0 ? [joins[0].upper, ...joins.map((j) => j.lower)] : [1];
   return {
     ids: order,
+    turned: false,
+    chosen: false,
+    plain: false,
     width: 400,
     rows: Object.fromEntries(order.map((id) => [id, 1000])),
     order,
@@ -72,6 +75,51 @@ describe('cuts', () => {
   it('are counted in when something is hidden', () => {
     const plan = planOf(makeDoc([join(1, 2)], { trim }));
     expect(placesIn(plan, { x: 5, y: 100, w: 50, h: 20 })).toEqual([{ image: 1, rect: { x: 25, y: 100, w: 50, h: 20 } }]);
+  });
+});
+
+describe('pictures that have nothing in common', () => {
+  const apart = makeDoc([join(1, 2, 'none'), join(2, 3, 'none')]);
+
+  it('are shown as a whole once somebody has said so', () => {
+    // Until then, bars are left out, and something could be missing.
+    expect(planOf(apart).breaks).toHaveLength(2);
+    expect(openJoins(apart)).toEqual([0, 1]);
+    const doc = asTheyAre({ ...apart, plain: true });
+    const plan = planOf(doc);
+    expect([plan.breaks, plan.height]).toEqual([[], 3000]);
+    expect(plan.slices.map(({ image, from, to }) => [image, from, to])).toEqual([[1, 0, 1000], [2, 0, 1000], [3, 0, 1000]]);
+    expect(openJoins(doc)).toEqual([]);
+  });
+
+  it('are no longer that when one fits after all', () => {
+    const doc = makeDoc([join(1, 2, 'none'), join(2, 3)], { plain: true });
+    expect(asTheyAre(doc)).toEqual({ ...doc, plain: false });
+  });
+
+  it('leave it open in which direction they belong', () => {
+    expect(directionOf(makeDoc([]))).toBeNull();
+    expect(directionOf(apart)).toBeNull();
+    expect(directionOf({ ...apart, chosen: true })).toBe(false);
+    expect(directionOf(makeDoc([join(1, 2, 'none'), join(2, 3)], { turned: true }))).toBe(true);
+  });
+});
+
+describe('turnedItems', () => {
+  it('finds what is hidden again, on pictures that have another size then', () => {
+    const place: Place = { image: 1, rect: { x: 40, y: 300, w: 100, h: 20 } };
+    const item: HiddenItem = { origin: place, places: [place, { ...place, image: 2 }], style: 'mosaic', tone: [0, 0, 0], everywhere: true } as HiddenItem;
+    // Both are 400 wide. Side by side, both are 1000 high, so the second one grows to twice its size.
+    const below = { turned: false, width: 400, rows: { 1: 1000, 2: 500 } };
+    const beside = { turned: true, width: 1000, rows: { 1: 400, 2: 800 } };
+    const [moved] = turnedItems([item], below, beside);
+    expect(moved.origin.rect).toEqual({ x: 300, y: 40, w: 20, h: 100 });
+    expect(moved.places[1].rect).toEqual({ x: 600, y: 80, w: 41, h: 201 });
+    const [back] = turnedItems([moved], beside, below);
+    expect(back.origin.rect).toEqual(place.rect);
+    // Never smaller than before.
+    const { x, y, w, h } = back.places[1].rect;
+    expect([x <= 40, y <= 300, x + w >= 140, y + h >= 320]).toEqual([true, true, true, true]);
   });
 });
 

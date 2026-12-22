@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { launch } from './browser.ts';
-import { buildPage, rng, SCENARIOS, type Scenario } from './screens.ts';
+import { ACROSS, BESIDE, buildPage, rng, SCENARIOS, type Scenario } from './screens.ts';
 
 export const DEVICES = [
   { width: 390, height: 844, dpr: 3 },
@@ -26,6 +26,8 @@ export interface Truth {
   scenario: Scenario;
   seed: number;
   treatment: (typeof TREATMENTS)[number];
+  /** Whether the page was scrolled to the side. Then everything here is about columns instead of rows, and the other way round. */
+  turned?: boolean;
   /** Top of each saved file in the full scrolled content, in pixels of the saved file. */
   positions: number[];
   /** Screen area covered by fixed bars, in pixels of the saved file. */
@@ -86,21 +88,27 @@ async function main(): Promise<void> {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       const r = rng(seed * 31337 + SCENARIOS.indexOf(scenario));
-      const devices = ['docs', 'split', 'files'].includes(scenario) ? WIDE : DEVICES;
+      const across = ACROSS.includes(scenario);
+      const devices = BESIDE.includes(scenario) || (across && scenario !== 'cards' && seed % 3 === 0) ? WIDE : DEVICES;
       const device = devices[Math.floor(r() * devices.length)];
+      const size = across ? device.width : device.height;
       const treatment = TREATMENTS[(seed + SCENARIOS.indexOf(scenario)) % TREATMENTS.length];
       const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr });
       const page = await context.newPage();
       await page.setContent(buildPage(scenario, seed), { waitUntil: 'load' });
-      const info = await page.evaluate(() => {
+      const info = await page.evaluate((isAcross) => {
         const s = document.getElementById('scroll')!;
         const top = document.getElementById('top')!.getBoundingClientRect();
         const bottom = document.getElementById('bottom')!.getBoundingClientRect();
         const side = (id: string): number => document.getElementById(id)?.getBoundingClientRect().width ?? 0;
+        if (isAcross) {
+          const first = [...s.querySelectorAll('.sheet th, .hours, .long b')].find((e) => getComputedStyle(e).position === 'sticky');
+          return { max: s.scrollWidth - s.clientWidth, top: first?.getBoundingClientRect().width ?? 0, bottom: 0, left: top.bottom, right: innerHeight - bottom.top };
+        }
         // Without a bar at the bottom, there is nothing to measure.
         return { max: s.scrollHeight - s.clientHeight, top: top.bottom, bottom: bottom.height > 0 ? innerHeight - bottom.top : 0, left: side('left'), right: side('right') };
-      });
-      let clean = device.height - info.top - info.bottom;
+      }, across);
+      let clean = size - info.top - info.bottom;
       const count = 4 + Math.floor(r() * 2);
       const gapAt = treatment === 'gap' ? 1 + Math.floor(r() * (count - 1)) : -1;
       let pos = Math.min(info.max * 0.3, r() * 900);
@@ -108,21 +116,27 @@ async function main(): Promise<void> {
       for (let i = 0; i < count; i++) {
         if (i > 0) pos += i === gapAt ? clean * (1.1 + r() * 0.4) : clean * (1 - (0.05 + r() * 0.5));
         const actual = await page.evaluate(
-          ([p, n, s, bar]) => {
+          ([p, n, s, bar, frozen]) => {
             const el = document.getElementById('scroll')!;
-            el.scrollTop = p as number;
+            const aside = frozen !== null;
+            if (aside) el.scrollLeft = p as number;
+            else el.scrollTop = p as number;
             (window as unknown as { step(n: number, s: number): void }).step(n as number, s as number);
             const b = document.getElementById('bar')!;
             b.style.display = bar ? 'block' : 'none';
+            if (aside) {
+              Object.assign(b.style, { right: 'auto', width: '70px', height: '3px', left: `${10 + ((p as number) / el.scrollWidth) * (innerWidth - 90)}px`, top: `${el.getBoundingClientRect().bottom - 6}px` });
+              return { pos: el.scrollLeft, top: frozen as number, bottom: 0 };
+            }
             b.style.top = `${110 + ((p as number) / el.scrollHeight) * 560}px`;
             const lower = document.getElementById('bottom')!.getBoundingClientRect();
             return { pos: el.scrollTop, top: document.getElementById('top')!.getBoundingClientRect().bottom, bottom: lower.height > 0 ? innerHeight - lower.top : 0 };
           },
           // File managers scroll by whole rows.
-          [scenario === 'files' ? Math.round(pos / 28) * 28 : Math.round(pos * device.dpr) / device.dpr, i, seed, r() < 0.5] as const,
+          [scenario === 'files' ? Math.round(pos / 28) * 28 : Math.round(pos * device.dpr) / device.dpr, i, seed, r() < 0.5, across ? info.top : null] as const,
         );
         pos = actual.pos;
-        clean = device.height - actual.top - actual.bottom;
+        clean = size - actual.top - actual.bottom;
         raw.push({ pos: pos * device.dpr, top: actual.top * device.dpr, bottom: actual.bottom * device.dpr, png: await page.screenshot({ type: 'png' }) });
         shots++;
       }
@@ -140,8 +154,9 @@ async function main(): Promise<void> {
         positions: raw.map((s) => s.pos * scale),
         top: info.top * device.dpr * scale,
         bottom: info.bottom * device.dpr * scale,
-        height: Math.round(device.height * device.dpr * scale),
+        height: Math.round(size * device.dpr * scale),
       };
+      if (across) truth.turned = true;
       if (info.left + info.right > 0) truth.sides = { left: info.left * device.dpr * scale, right: info.right * device.dpr * scale };
       if (raw.some((s) => s.top !== info.top * device.dpr || s.bottom !== info.bottom * device.dpr)) Object.assign(truth, { tops: raw.map((s) => s.top * scale), bottoms: raw.map((s) => s.bottom * scale) });
       writeFileSync(join(dir, 'truth.json'), JSON.stringify(truth));

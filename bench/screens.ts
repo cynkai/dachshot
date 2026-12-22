@@ -20,8 +20,17 @@ export const SCENARIOS = [
   'docs',
   'split',
   'files',
+  'sheet',
+  'week',
+  'board',
+  'cards',
+  'wide-code',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
+/** Screens that are scrolled to the side. */
+export const ACROSS: Scenario[] = ['sheet', 'week', 'board', 'cards', 'wide-code'];
+/** Screens of computers and tablets, which have something beside the content. */
+export const BESIDE: Scenario[] = ['docs', 'split', 'files'];
 
 export function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -57,7 +66,7 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
   const hue = (): number => Math.floor(r() * 360);
 
   const liquid = scenario === 'liquid-chat' || scenario === 'liquid-tabs';
-  const dark = scenario === 'chat-dark' || ((scenario === 'glass' || liquid) && r() < 0.5) || scenario === 'code';
+  const dark = scenario === 'chat-dark' || ((scenario === 'glass' || liquid) && r() < 0.5) || scenario === 'code' || (ACROSS.includes(scenario) && r() < 0.25);
   const barBackground = dark ? '#15171a' : '#ffffff';
   const ink = dark ? '#f1f1f1' : '#17181a';
   let background = dark ? '#0d0f11' : '#f3f4f6';
@@ -203,6 +212,52 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
       }
       body += '</pre>';
       break;
+    case 'sheet': {
+      const columns = Array.from({ length: 34 * long }, () => ({ wide: 64 + Math.floor(r() * 90), kind: Math.floor(r() * 4), name: sentence(1, 2) }));
+      const cell = (kind: number): string => (kind === 0 ? `${Math.floor(r() * 9000)}` : kind === 1 ? (r() * 90).toFixed(2) : kind === 2 ? pick(['OK', 'LATE', 'WAIT', 'DONE', '—', '—']) : sentence(1, 2));
+      const high = 28 + Math.floor(r() * 14);
+      const zebra = r() < 0.4;
+      extraCss = `.sheet th,.sheet td{height:${high}px;padding:0 8px;border:1px solid ${dark ? '#33373d' : '#dfe3e8'};white-space:nowrap;overflow:hidden;font-size:14px;background:${dark ? '#16181b' : '#fff'}}.sheet{width:max-content!important;table-layout:fixed}.sheet th{background:${dark ? '#23262b' : '#f1f3f6'};font-weight:600}${zebra ? `.sheet tr:nth-child(even) td{background:${dark ? '#1c1f23' : '#f7f8fa'}}` : ''}${r() < 0.6 ? '.sheet tr>*:first-child{position:sticky;left:0;z-index:1}' : ''}`;
+      const line = (tag: string, make: (k: number) => string): string => `<tr>${columns.map(({ wide }, k) => `<${k === 0 ? 'th' : tag} style="width:${wide}px;max-width:${wide}px">${make(k)}</${k === 0 ? 'th' : tag}>`).join('')}</tr>`;
+      body = `<table class="sheet">${line('th', (k) => columns[k].name)}${Array.from({ length: 44 }, () => line('td', (k) => (k === 0 ? pick(NAMES) : cell(columns[k].kind)))).join('')}</table>`;
+      break;
+    }
+    case 'week': {
+      const wide = 90 + Math.floor(r() * 130);
+      const line = dark ? '#2b2e33' : '#e4e7eb';
+      extraCss = `.week{display:flex;width:max-content;height:100%;background:${dark ? '#121416' : '#fff'}}.week>div{width:${wide}px;border-right:1px solid ${line};flex:none;position:relative}.week .hours{width:48px;position:sticky;left:0;z-index:1;background:inherit;font-size:11px;text-align:right;padding-right:6px}.hours p{height:60px;opacity:.6}.week b{display:block;text-align:center;font-size:13px;height:34px;line-height:34px;border-bottom:1px solid ${line}}.ev{position:absolute;left:3px;right:4px;border-radius:6px;padding:4px 6px;font-size:12px;line-height:1.3;overflow:hidden;color:#1d2126}`;
+      const day = (k: number): string => {
+        let out = '';
+        for (let y = 40 + r() * 90; y < 900; y += 20 + r() * 150) {
+          const high = 24 + r() * 90;
+          out += `<div class="ev" style="top:${y.toFixed(0)}px;height:${high.toFixed(0)}px;background:hsl(${hue()} 70% 82%)">${sentence(1, 4)}<br>${time()}</div>`;
+          y += high;
+        }
+        return `<div><b>${1 + (k % 30)}</b>${out}</div>`;
+      };
+      body = `<div class="week">${r() < 0.5 ? `<div class="hours"><b></b>${Array.from({ length: 15 }, (_, k) => `<p>${k + 7}:00</p>`).join('')}</div>` : ''}${Array.from({ length: 34 * long }, (_, k) => day(k)).join('')}</div>`;
+      break;
+    }
+    case 'board': {
+      const wide = 230 + Math.floor(r() * 80);
+      extraCss = `.board{display:flex;width:max-content;gap:12px;padding:12px;height:100%}.lane{width:${wide}px;flex:none;border-radius:12px;background:${dark ? '#1b1e22' : '#e6e9ee'};padding:10px;overflow:hidden}.lane h4{font-size:14px;margin:2px 4px 8px}.task{border-radius:8px;background:${dark ? '#2a2e34' : '#fff'};padding:10px;margin-bottom:8px;font-size:14px}.task u{display:inline-block;width:38px;height:7px;border-radius:4px}.task em{display:block;font-style:normal;font-size:12px;opacity:.6}`;
+      const card = (): string => `<div class="task"><u style="background:hsl(${hue()} 70% 55%)"></u><p>${sentence(2, 12)}</p><em>${pick(NAMES)} · ${time()}</em></div>`;
+      body = `<div class="board">${Array.from({ length: 16 * long }, () => `<div class="lane"><h4>${sentence(1, 2)}</h4>${Array.from({ length: 3 + Math.floor(r() * 9) }, card).join('')}</div>`).join('')}</div>`;
+      break;
+    }
+    case 'cards': {
+      const wide = 140 + Math.floor(r() * 150);
+      const text = r() < 0.5;
+      extraCss = `#scroll{flex:none!important;height:${wide + 110}px}#top{border:0}#title{font-size:19px}#bottom{flex:1;height:auto;overflow:hidden;border:0;color:inherit}.cards{display:flex;gap:10px;width:max-content;padding:0 16px}.card{width:${wide}px;flex:none}.card .fig{width:${wide}px;height:${wide}px;margin:0 0 8px;border-radius:12px}.card p{font-size:14px;height:40px;overflow:hidden}.card strong{font-size:15px}.lead{padding:4px 20px 16px;font-size:15px}`;
+      body = `<div class="cards">${Array.from({ length: 26 * long }, () => `<div class="card"><div class="fig" data-noise="${Math.floor(r() * 1e9)}"></div><p>${sentence(2, 6)}</p>${text ? `<strong>${Math.floor(r() * 90000)}원</strong>` : ''}</div>`).join('')}</div>`;
+      break;
+    }
+    case 'wide-code': {
+      const numbers = r() < 0.6;
+      extraCss = `.long{width:max-content;color:${dark ? '#ddd' : '#24292f'}!important}.long b{position:sticky;left:0;display:inline-block;width:44px;margin-right:10px;background:${background};text-align:right}`;
+      body = `<pre class="long">${Array.from({ length: 48 }, (_, k) => `${numbers ? `<b>${k + 1}</b>` : ''}<u style="color:hsl(${hue()} 60% ${dark ? 70 : 35}%)">${r() < 0.12 ? '' : `${'  '.repeat(Math.floor(r() * 5))}${pick(['const', 'return', 'await', 'let', 'INFO', 'GET'])} ${sentence(1, r() < 0.4 ? 90 : 25).replace(/\s/g, r() < 0.5 ? '_' : ' ')}`}</u>`).join('\n')}</pre>`;
+      break;
+    }
   }
 
   function rows(count: number): string {
@@ -247,7 +302,7 @@ body{font:16px/1.4 -apple-system,"Apple SD Gothic Neo",sans-serif;color:${ink}}
 #top{flex:none;background:${barBackground};border-bottom:1px solid ${dark ? '#2b2e33' : '#d8dade'}}
 #status{height:50px;padding:16px 26px 0;display:flex;justify-content:space-between;font-weight:600;font-size:15px}
 #title{height:46px;line-height:46px;text-align:center;font-weight:600;position:relative}#title:before{content:"‹";position:absolute;left:16px;font-size:26px}
-#scroll{flex:1;position:relative;overflow-y:scroll;background:${background};scrollbar-width:none}#scroll::-webkit-scrollbar{display:none}
+#scroll{flex:1;position:relative;overflow:${ACROSS.includes(scenario) ? 'scroll hidden' : 'hidden scroll'};background:${background};scrollbar-width:none}#scroll::-webkit-scrollbar{display:none}
 #bottom{flex:none;height:78px;padding:9px 16px;background:${barBackground};border-top:1px solid ${dark ? '#2b2e33' : '#d8dade'};color:#8a8f98}
 #bottom div{height:36px;border-radius:18px;border:1px solid ${dark ? '#3a3e45' : '#cfd3d9'};padding:6px 14px;font-size:15px}
 ${glass ? '#bottom{padding:6px 10px}#bottom div{border:0}' : ''}
@@ -262,8 +317,8 @@ ${glass ? '#bottom{padding:6px 10px}#bottom div{border:0}' : ''}
 table{width:100%;border-collapse:collapse;background:#fff;font-size:15px}td{height:34px;border:1px solid #dfe3e8;padding:0 10px}
 pre{font:13px/20px Menlo,monospace;padding:10px;color:#ddd}pre b{color:#5b616b;font-weight:400}pre u{text-decoration:none}
 ${extraCss}${overlayCss}</style>${floatingGlass}${changing}
-<div id="screen"><div id="top"><div id="status"><span id="clock">9:41</span><span id="battery">▮▮▮ 87</span></div><div id="title">${sentence(1, 2)}</div></div>
-<div id="scroll">${body}</div><div id="bottom"><div>${lang === 'ko' ? '메시지 입력' : 'Message'}</div></div>${floatingHtml}
+<div id="screen"><div id="top"><div id="status"><span id="clock">9:41</span><span id="battery">▮▮▮ 87</span></div><div id="title">${sentence(1, 2)}</div>${scenario === 'cards' ? `<div class="lead">${sentence(4, 30)}</div>` : ''}</div>
+<div id="scroll">${body}</div><div id="bottom">${scenario === 'cards' ? rows(12) : `<div>${lang === 'ko' ? '메시지 입력' : 'Message'}</div>`}</div>${floatingHtml}
 <div id="bar" style="position:absolute;right:3px;width:3px;height:70px;border-radius:2px;background:${dark ? 'rgba(255,255,255,.45)' : 'rgba(0,0,0,.4)'};display:none;z-index:4"></div></div>
 <script>
 for (const el of document.querySelectorAll('[data-noise]')) {

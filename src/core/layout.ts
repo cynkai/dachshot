@@ -48,12 +48,15 @@ export class Aligner {
   private readonly shared: Bars;
   /** Whether there can be columns beside the content that do not scroll. A wallpaper does not scroll either, but it is no column. */
   private readonly mayHaveColumns: boolean;
+  private readonly turned: boolean;
   private readonly cache = new Map<string, PairResult>();
 
-  constructor(strips: Strip[], progress: (share: number) => void = () => {}) {
-    const columns = strips.length > 1 && strips.every(hasRoomForColumns) ? columnsInPlace(strips, isSameScreen) : [];
+  /** With `turned`, the columns beside the content are the bars above and below it, which every screen can have. */
+  constructor(strips: Strip[], progress: (share: number) => void = () => {}, turned = false) {
+    const columns = strips.length > 1 && (turned || strips.every(hasRoomForColumns)) ? columnsInPlace(strips, isSameScreen) : [];
     const between = contentBetween(columns, strips[0]?.cols ?? 0);
     const masks = fixedMasks(strips, between);
+    this.turned = turned;
     this.mayHaveColumns = columns.length > 0 && !hasWallpaper(strips, [...strips.keys()], masks, between);
     const content = this.mayHaveColumns ? between : comparedColumns(strips[0]?.cols ?? 0);
     if (this.mayHaveColumns) markColumns(columns, strips, masks);
@@ -216,7 +219,7 @@ export class Aligner {
     if (!this.mayHaveColumns || order.length < 2) return offsets.map(() => NO_COLUMNS);
     const top = Math.max(...order.map((i) => this.bars[i].top));
     const end = Math.min(...order.map((i) => this.images[i].strip.rows - this.bars[i].bottom));
-    return stillSides(offsets.map((offset, k) => ({ upper: this.images[order[k]].strip, lower: this.images[order[k + 1]].strip, offset })), top, end);
+    return stillSides(offsets.map((offset, k) => ({ upper: this.images[order[k]].strip, lower: this.images[order[k + 1]].strip, offset })), top, end, this.turned);
   }
 
   /** The offset at which two images seem to belong together, or `null`. */

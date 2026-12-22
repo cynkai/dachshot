@@ -50,7 +50,8 @@ export interface Api {
   ready(): Promise<{ pixels: boolean }>;
   add(id: number, blob: Blob): Promise<{ width: number; height: number }>;
   remove(ids: number[]): Promise<void>;
-  arrange(ids: number[]): Promise<Arranged>;
+  /** With `turned`, for screenshots that continue to the side. Everything that comes back is turned then, see `Plan`. */
+  arrange(ids: number[], turned: boolean): Promise<Arranged>;
   /** Uses the given order and offsets instead of finding them. */
   stitch(order: number[], offsets: Offset[]): Promise<Join[]>;
   /** How well two images agree at an offset, 0..1. */
