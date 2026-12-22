@@ -114,6 +114,16 @@ describe('the first page', () => {
     expect(await page.textContent('.guide h2')).toBe('How it works');
   });
 
+  it('can be installed with a button where the browser allows that', async () => {
+    const page = await open();
+    expect(await page.locator('.install').count()).toBe(0);
+    await page.evaluate(() => dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: () => document.body.classList.add('asked') })));
+    await page.locator('.install').click();
+    // The browser asks once. After that, the button would do nothing.
+    await page.waitForSelector('body.asked');
+    expect(await page.locator('.install').count()).toBe(0);
+  });
+
   it('keeps the pictures when the language changes', async () => {
     const page = await open();
     await page.click('.drop .link');

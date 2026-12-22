@@ -3,6 +3,7 @@ import type { PageText } from './pages.ts';
 export const de: PageText = {
   title: 'Dachshot · Screenshots zu einem langen Bild verbinden, kostenlos',
   description: 'Verbindet überlappende Screenshots oder eine Bildschirmaufnahme zu einem langen Bild, direkt im Browser von Handy oder Computer. Kostenlos, ohne Wasserzeichen, ohne Hochladen.',
+  promise: 'Kostenlos und quelloffen. Nichts wird hochgeladen.',
   how: 'So geht es',
   steps: [
     ['Mach Screenshots beim Scrollen', 'Etwa ein Viertel des letzten Screenshots sollte auf dem nächsten noch einmal zu sehen sein. Eine Bildschirmaufnahme geht auch.'],
@@ -16,9 +17,9 @@ export const de: PageText = {
     ['Ist meine Arbeit weg, wenn das Handy die Seite schließt?', 'Nein. Solange es den Tab noch gibt, machst du dort weiter, wo du aufgehört hast. Die Kopie ist verschlüsselt, bleibt auf deinem Gerät und verschwindet mit dem Tab.'],
     ['Kostet das etwas?', 'Nein. Es gibt keine Werbung, keine Konten, keine Wasserzeichen und keine Grenze für die Zahl der Screenshots. Der Quellcode ist offen.'],
     ['Und wenn ich ein Stück ausgelassen habe?', 'An dieser Stelle siehst du eine Lücke, auch im gespeicherten Bild. Wo Dachshot nicht sicher ist, bittet es dich nachzusehen.'],
-    ['Lassen sich Namen in einem Chat abdecken?', 'Ja. Eine Taste deckt alle Profilbilder und Namen ab. Tippst du auf etwas anderes, wird alles abgedeckt, was genauso aussieht. Sieh dir das Ergebnis an, bevor du es teilst.'],
+    ['Lassen sich Namen in einem Chat abdecken?', 'Ja. Eine Taste deckt alle Profilbilder, alle Namen und den Titel des Chats ab. Tippst du auf etwas anderes, wird alles abgedeckt, was genauso aussieht. Sieh dir das Ergebnis an, bevor du es teilst.'],
     ['Geht das auch mit breiten Tabellen und Kalendern?', 'Ja. Wische zur Seite, während du die Screenshots machst, dann werden sie von links nach rechts verbunden. Auch Bilder, die nichts gemeinsam haben, lassen sich nebeneinanderlegen.'],
     ['Warum ist ein langes Bild im Messenger unscharf?', 'Viele Messenger verkleinern hohe Bilder. Schick ein PDF, oder sichere das Ergebnis als mehrere Bilder.'],
-    ['Wo läuft es?', 'Auf iPhone und iPad ab iOS 16.4, auf Android-Handys und auf Computern mit einem aktuellen Browser. Vom Home-Bildschirm aus funktioniert es auch ohne Internet.'],
+    ['Wo läuft es?', 'Auf iPhone und iPad ab iOS 16.4, auf Android-Handys und auf Computern mit einem aktuellen Browser. Vom Home-Bildschirm aus funktioniert es auch ohne Internet. Auf Android kannst du Screenshots dann direkt aus der Galerie teilen.'],
   ],
 };

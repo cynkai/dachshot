@@ -20,6 +20,7 @@ export const en = {
   sample: 'Try it with a sample',
   privacy: 'Your pictures stay on this device. This page is blocked from sending anything to any server.',
   free: 'Free and open source. Add it to your home screen, and it works without internet too.',
+  install: 'Install',
 
   reading: (done: number, all: number) => `Reading ${done} of ${all}`,
   recordingProgress: 'Watching the recording',

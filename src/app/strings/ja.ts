@@ -10,6 +10,7 @@ export const ja: Strings = {
   sample: 'サンプルで試す',
   privacy: '画像はこの端末の外に出ません。このページは、どのサーバーにも何も送れないようにしてあります。',
   free: '無料のオープンソースです。ホーム画面に追加すれば、インターネットがなくても使えます。',
+  install: 'インストール',
 
   reading: (done, all) => `${all}枚中${done}枚を読み込み中`,
   recordingProgress: '動画を確認しています',
@@ -50,7 +51,7 @@ export const ja: Strings = {
   peopleHidden: (people, places) => `${people}人を${places}か所で隠しました。`,
   lookThrough: '共有する前に、ひととおり見直してください。',
   noNames: '名前は見つかりませんでした。見えている名前はタップして隠してください。',
-  titleHidden: 'プロフィール写真が見つからなかったので、タイトルだけを隠しました。ほかに隠すものはタップしてください。',
+  titleHidden: 'アイコンが見つからなかったので、タイトルだけを隠しました。ほかに隠すものはタップしてください。',
   peopleHiddenAlready: 'すでにすべて隠しています。',
   nobody: 'アイコンが見つかりませんでした。隠したいものをタップしてください。',
   mosaic: 'モザイク',

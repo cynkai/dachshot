@@ -10,6 +10,7 @@ export const ko: Strings = {
   sample: '예시로 먼저 해 보기',
   privacy: '사진은 이 기기 밖으로 나가지 않습니다. 이 페이지는 서버로 아무것도 보낼 수 없게 막혀 있습니다.',
   free: '무료 오픈소스입니다. 홈 화면에 추가하면 인터넷이 없어도 열립니다.',
+  install: '설치',
 
   reading: (done, all) => `${all}장 중 ${done}장 읽는 중`,
   recordingProgress: '녹화 영상을 보는 중',
@@ -50,7 +51,7 @@ export const ko: Strings = {
   peopleHidden: (people, places) => `${people}명을 ${places}곳에서 가렸습니다.`,
   lookThrough: '공유하기 전에 한번 훑어보세요.',
   noNames: '이름은 찾지 못했습니다. 보이는 이름은 눌러서 가려 주세요.',
-  titleHidden: '프로필 사진이 없어서 제목만 가렸습니다. 더 가릴 것은 눌러 주세요.',
+  titleHidden: '프로필 사진을 찾지 못해 제목만 가렸습니다. 더 가릴 것은 눌러 주세요.',
   peopleHiddenAlready: '이미 모두 가렸습니다.',
   nobody: '프로필 사진을 찾지 못했습니다. 가릴 것을 직접 눌러 주세요.',
   mosaic: '모자이크',

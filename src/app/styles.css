@@ -285,6 +285,11 @@ h1.small {
   margin-top: 0.12em;
 }
 
+.install {
+  display: flex;
+  margin-top: 10px;
+}
+
 .hint,
 .measure {
   font-size: 0.95rem;
@@ -510,10 +515,9 @@ body[data-stage='empty'] .guide:not([hidden]) {
 .dog-tail {
   position: absolute;
   z-index: -1;
-  top: -46px;
-  right: -26px;
-  width: 50px;
-  overflow: visible;
+  top: -49px;
+  right: -28px;
+  width: 60px;
 }
 
 .foot {
@@ -636,6 +640,11 @@ body[data-stage='empty'] .dog {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* A piece can be a hair smaller than its box. What is below it is less of a surprise there than a white line. */
+.patch {
+  background: none;
 }
 
 .patch canvas {
@@ -1569,9 +1578,9 @@ progress {
   }
 
   .dog-tail {
-    top: -30px;
-    right: -10px;
-    width: 34px;
+    top: -32px;
+    right: -11px;
+    width: 41px;
   }
 
   .strip[data-turned] {

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { type Language, LANGUAGES } from './src/app/language.ts';
-import { folderOf, renderPage } from './src/pages/pages.ts';
+import { folderOf, renderPage, renderSitemap } from './src/pages/pages.ts';
 
 /**
  * What the finished page may do. `connect-src 'none'` is the important part: neither the page nor
@@ -47,6 +47,7 @@ function pages(): Plugin {
           if (code === 'en') template.source = source;
           else this.emitFile({ type: 'asset', fileName: `${folderOf(code)}index.html`, source });
         }
+        this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: renderSitemap() });
       },
     },
   };
@@ -64,12 +65,12 @@ function offline(): Plugin {
         const hash = createHash('sha256');
         const files = ['./'];
         for (const [name, item] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
-          if (name === 'sw.js') continue;
+          if (name === 'sw.js' || name === 'sitemap.xml') continue;
           hash.update(name).update(item.type === 'chunk' ? item.code : item.source);
           if (name !== 'index.html') files.push(name.replace(/\/index\.html$/, '/'));
         }
         for (const name of readdirSync('public').sort()) {
-          if (name === 'social.png') continue;
+          if (name.startsWith('social')) continue;
           hash.update(name).update(readFileSync(`public/${name}`));
           files.push(name);
         }

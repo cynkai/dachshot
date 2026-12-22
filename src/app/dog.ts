@@ -20,7 +20,7 @@ const REAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 62">
 
 const PAW = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64"><path class="tan" d="M8 24C8 10 14 2 24 2s16 8 16 22v20c0 11-7 18-16 18S8 55 8 44z"/><path class="line" d="M18 46v13m12-13v13"/></svg>`;
 
-const TAIL = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 96"><path class="tail" d="M8 88C36 80 54 52 44 10"/></svg>`;
+const TAIL = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -4 72 108"><path class="tail" d="M8 88C36 80 54 52 44 10"/></svg>`;
 
 /** The dog. Its body is whatever is passed in, and it is as long as that needs to be. With something wide, it stands on all fours. */
 export function dog(body: HTMLElement, onAllFours = false): HTMLElement {

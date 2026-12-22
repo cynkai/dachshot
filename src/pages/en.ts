@@ -3,6 +3,7 @@ import type { PageText } from './pages.ts';
 export const en: PageText = {
   title: 'Dachshot · Join screenshots into one long image, free and online',
   description: 'Turns overlapping screenshots or a screen recording into one long image, right in the browser of your phone or computer. Free, no watermark, and nothing is uploaded.',
+  promise: 'Free and open source. Nothing is uploaded.',
   how: 'How it works',
   steps: [
     ['Take screenshots while you scroll', 'Let about a quarter of the last screenshot show again in the next one. A screen recording works as well.'],
@@ -16,9 +17,9 @@ export const en: PageText = {
     ['Is my work lost when the phone closes the page?', 'No. As long as the tab is there, you can go on where you stopped, even if the phone has put the page away in the meantime. The copy is encrypted, stays on your device, and goes when the tab does.'],
     ['Does it cost anything?', 'No. There are no ads, no accounts, no watermarks and no limit on the number of screenshots. The source code is open to everybody.'],
     ['What if I missed a part?', 'You see a gap at that spot, and the saved picture shows it too. Where Dachshot is not certain, it asks you to take a look.'],
-    ['Can it hide names in a chat?', 'Yes. One button hides all profile pictures and names. Tap anything else, and everything identical is hidden with it. Please look through the result before you share it.'],
+    ['Can it hide names in a chat?', 'Yes. One button hides all profile pictures and names, and the title of the chat. Tap anything else, and everything identical is hidden with it. Please look through the result before you share it.'],
     ['Does it work for wide tables and calendars?', 'Yes. Swipe to the side while you take the screenshots, and they are joined from left to right. Pictures that have nothing in common can be put side by side, too.'],
     ['Why is a long picture blurry in a messenger?', 'Many messengers shrink tall pictures. Send a PDF instead, or save the result as several pictures.'],
-    ['Where does it work?', 'On an iPhone or iPad with iOS 16.4 or newer, on Android phones, and on computers with an up-to-date browser. Add it to your home screen, and it works without internet too.'],
+    ['Where does it work?', 'On an iPhone or iPad with iOS 16.4 or newer, on Android phones, and on computers with an up-to-date browser. Add it to your home screen, and it works without internet too. On Android, you can then share screenshots to it right from your gallery.'],
   ],
 };

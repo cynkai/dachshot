@@ -13,6 +13,8 @@ import { zhHant } from './zh-hant.ts';
 export interface PageText {
   title: string;
   description: string;
+  /** The small print of the picture that comes with a link. */
+  promise: string;
   how: string;
   steps: [title: string, text: string][];
   questions: string;
@@ -29,11 +31,34 @@ export const folderOf = (code: Language): string => (code === 'en' ? '' : `${cod
 
 const escape = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 
+/** The picture that messengers and other pages show with a link. */
+export const pictureOf = (code: Language): string => (code === 'en' ? 'social.png' : `social-${code}.png`);
+
+/** All pages, for search engines. */
+export function renderSitemap(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${CODES.map((code) => `  <url><loc>${SITE}${folderOf(code)}</loc></url>\n`).join('')}</urlset>\n`;
+}
+
 /** Fills the template with the texts of one language. Pages other than the English one are one folder further down. */
 export function renderPage(template: string, code: Language): string {
   const { title, description, how, steps, questions, answers } = PAGES[code];
   const root = code === 'en' ? './' : '../';
   const address = SITE + folderOf(code);
+  const picture = SITE + pictureOf(code);
+  const about = {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'Dachshot',
+    url: address,
+    description,
+    image: picture,
+    inLanguage: LANGUAGES[code].tag,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Any',
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+    license: 'https://opensource.org/license/mit',
+    sameAs: 'https://github.com/cynkai/dachshot',
+  };
   const head = [
     `<title>${escape(title)}</title>`,
     `<meta name="description" content="${escape(description)}" />`,
@@ -43,6 +68,9 @@ export function renderPage(template: string, code: Language): string {
     `<meta property="og:url" content="${address}" />`,
     `<meta property="og:title" content="${escape(title)}" />`,
     `<meta property="og:description" content="${escape(description)}" />`,
+    `<meta property="og:image" content="${picture}" />`,
+    `<meta property="og:image:alt" content="${escape(title)}" />`,
+    `<script type="application/ld+json">${JSON.stringify(about).replaceAll('<', '\\u003c')}</script>`,
   ];
   const guide = [
     `<section class="guide" lang="${LANGUAGES[code].tag}">`,

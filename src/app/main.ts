@@ -2,6 +2,7 @@ import './styles.css';
 import { App } from './app.ts';
 import { LOGO } from './dog.ts';
 import { button, h, icon, svg } from './dom.ts';
+import { watchInstall } from './install.ts';
 import { takeShared } from '../offline/shared.ts';
 import { detectLanguage, type Language, language, languageFor, LANGUAGES, rememberLanguage, t, useLanguage } from './language.ts';
 import { toast } from './toast.ts';
@@ -102,6 +103,9 @@ async function start(): Promise<void> {
     app.render();
     draw();
   };
+  watchInstall(() => {
+    if (!app.doc) app.render();
+  });
   // What other apps share is something new.
   if (shared.length === 0) void app.restore();
   draw();

@@ -7,6 +7,7 @@ import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
 import { inNaturalOrder } from './files.ts';
+import { canInstall, install } from './install.ts';
 import { openJoinDialog } from './join-dialog.ts';
 import { Keeper } from './keep.ts';
 import { t, words } from './language.ts';
@@ -603,7 +604,7 @@ export class App {
       h('h1', {}, t.title),
       h('p', { class: 'intro' }, t.intro),
       h('p', { class: 'privacy' }, icon('lock'), h('span', {}, t.privacy)),
-      h('p', { class: 'privacy' }, icon('home'), h('span', {}, t.free)),
+      h('p', { class: 'privacy' }, icon('home'), h('span', {}, t.free, canInstall() && button(t.install, { class: 'install', onclick: () => void install() }))),
     ];
   }
 

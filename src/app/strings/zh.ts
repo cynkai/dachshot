@@ -10,6 +10,7 @@ export const zh: Strings = {
   sample: '用示例试一试',
   privacy: '图片不会离开这台设备。本页面已被禁止向任何服务器发送数据。',
   free: '免费开源。添加到主屏幕后，没有网络也能使用。',
+  install: '安装',
 
   reading: (done, all) => `正在读取第 ${done} 张，共 ${all} 张`,
   recordingProgress: '正在查看录屏',

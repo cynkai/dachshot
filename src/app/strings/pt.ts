@@ -12,6 +12,7 @@ export const pt: Strings = {
   sample: 'Testar com um exemplo',
   privacy: 'Suas imagens ficam neste aparelho. Esta página não consegue enviar nada para nenhum servidor.',
   free: 'Grátis e de código aberto. Adicione à tela de início e funciona até sem internet.',
+  install: 'Instalar',
 
   reading: (done, all) => `Lendo ${done} de ${all}`,
   recordingProgress: 'Assistindo à gravação',

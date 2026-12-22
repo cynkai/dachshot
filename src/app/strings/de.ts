@@ -12,6 +12,7 @@ export const de: Strings = {
   sample: 'Beispiel ausprobieren',
   privacy: 'Deine Bilder bleiben auf diesem Gerät. Diese Seite kann nichts an einen Server senden.',
   free: 'Kostenlos und quelloffen. Vom Home-Bildschirm aus funktioniert es auch ohne Internet.',
+  install: 'Installieren',
 
   reading: (done, all) => `${done} von ${all} wird gelesen`,
   recordingProgress: 'Die Aufnahme wird angesehen',

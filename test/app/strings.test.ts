@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { type Language, LANGUAGES, languageFor } from '../../src/app/language.ts';
-import { PAGES, renderPage } from '../../src/pages/pages.ts';
+import { PAGES, pictureOf, renderPage, renderSitemap } from '../../src/pages/pages.ts';
 
 const all = await Promise.all((Object.keys(LANGUAGES) as Language[]).map(async (code) => ({ code, strings: await LANGUAGES[code].load() })));
 const english = all.find(({ code }) => code === 'en')!.strings as unknown as Record<string, unknown>;
@@ -46,6 +47,15 @@ describe('the pages', () => {
     // Search engines cut off what is longer.
     expect(title.length).toBeLessThanOrEqual(70);
     expect(description.length).toBeLessThanOrEqual(200);
+  });
+
+  it.each(all)('in $code can be shared and found', ({ code }) => {
+    const page = renderPage(template, code);
+    const address = /rel="canonical" href="([^"]+)"/.exec(page)![1];
+    expect(existsSync(`public/${pictureOf(code)}`)).toBe(true);
+    expect(page).toContain(`<meta property="og:image" content="https://cynkai.github.io/dachshot/${pictureOf(code)}" />`);
+    expect(JSON.parse(/<script type="application\/ld\+json">(.+?)<\/script>/.exec(page)![1])).toMatchObject({ '@type': 'WebApplication', url: address, description: PAGES[code].description });
+    expect(renderSitemap()).toContain(`<loc>${address}</loc>`);
   });
 
   it('point to each other and to their files', () => {

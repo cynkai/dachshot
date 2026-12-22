@@ -10,6 +10,7 @@ export const zhHant: Strings = {
   sample: '用範例試試看',
   privacy: '圖片不會離開這台裝置。這個網頁已被禁止向任何伺服器傳送資料。',
   free: '免費且開放原始碼。加到主畫面後，沒有網路也能使用。',
+  install: '安裝',
 
   reading: (done, all) => `正在讀取第 ${done} 張，共 ${all} 張`,
   recordingProgress: '正在查看螢幕錄影',

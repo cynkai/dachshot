@@ -3,6 +3,7 @@ import type { PageText } from './pages.ts';
 export const pt: PageText = {
   title: 'Dachshot · Junte capturas de tela em uma imagem longa, grátis',
   description: 'Junta capturas de tela que se sobrepõem, ou uma gravação de tela, em uma só imagem longa, direto no navegador do celular ou do computador. Grátis, sem marca d’água e sem enviar nada.',
+  promise: 'Grátis e de código aberto. Nada é enviado.',
   how: 'Como funciona',
   steps: [
     ['Capture a tela enquanto rola', 'Deixe cerca de um quarto da última captura aparecer de novo na próxima. Uma gravação de tela também serve.'],
@@ -16,9 +17,9 @@ export const pt: PageText = {
     ['Perco meu trabalho se o celular fechar a página?', 'Não. Enquanto a aba existir, você continua de onde parou. A cópia é criptografada, fica no seu aparelho e desaparece junto com a aba.'],
     ['Custa alguma coisa?', 'Não. Não há anúncios, cadastro, marca d’água nem limite de capturas. O código-fonte é aberto.'],
     ['E se eu pulei uma parte?', 'Aparece um vão naquele ponto, e a imagem salva também mostra. Quando o Dachshot não tem certeza, ele pede que você olhe.'],
-    ['Dá para ocultar os nomes de uma conversa?', 'Sim. Um botão oculta todas as fotos de perfil e os nomes. Toque em qualquer outra coisa, e tudo o que for idêntico também é oculto. Confira o resultado antes de compartilhar.'],
+    ['Dá para ocultar os nomes de uma conversa?', 'Sim. Um botão oculta todas as fotos de perfil, os nomes e o título da conversa. Toque em qualquer outra coisa, e tudo o que for idêntico também é oculto. Confira o resultado antes de compartilhar.'],
     ['Funciona com tabelas largas e calendários?', 'Sim. Role para o lado enquanto faz as capturas, e elas são unidas da esquerda para a direita. Também dá para colocar lado a lado imagens que não têm nada em comum.'],
     ['Por que uma imagem longa fica borrada no WhatsApp?', 'Muitos aplicativos de mensagem reduzem imagens altas. Envie um PDF ou salve o resultado em várias imagens.'],
-    ['Onde funciona?', 'No iPhone e no iPad com iOS 16.4 ou mais recente, em celulares Android e em computadores com um navegador atualizado. Adicione à tela de início e funciona até sem internet.'],
+    ['Onde funciona?', 'No iPhone e no iPad com iOS 16.4 ou mais recente, em celulares Android e em computadores com um navegador atualizado. Adicione à tela de início e funciona até sem internet. No Android, você também pode compartilhar capturas com ela direto da galeria.'],
   ],
 };

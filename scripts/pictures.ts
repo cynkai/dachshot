@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { preview } from 'vite';
 import { launch } from '../bench/browser.ts';
+import { type Language, LANGUAGES } from '../src/app/language.ts';
+import { PAGES, pictureOf } from '../src/pages/pages.ts';
 
 const root = join(import.meta.dirname, '..');
 const server = await preview({ root, preview: { port: 0, host: 'localhost' }, logLevel: 'error' });
@@ -54,30 +56,33 @@ async function hero(language: string, path: string): Promise<void> {
 }
 
 /** What a link to the app looks like in a message. */
-async function social(path: string): Promise<void> {
-  const page = await open('en', 1200, 630, 1);
+async function social(language: Language): Promise<void> {
+  const page = await open(language, 1200, 630, 1);
   await page.addStyleTag({
     content: `.scene{position:fixed;inset:0;background:var(--ground);overflow:hidden}
       .scene .dog{position:absolute;left:770px;top:34px;width:380px;margin:0}
-      .scene .text{position:absolute;left:76px;top:0;bottom:0;display:grid;align-content:center;gap:26px}
+      .scene .text{position:absolute;left:76px;top:0;bottom:0;width:max-content;display:grid;align-content:center;justify-items:start;gap:26px}
       .scene .brand{font-size:44px}.scene .logo{width:74px;height:74px}
       .scene h1{font-size:64px;line-height:1.1}.scene p.more{font-size:30px;color:var(--soft)}`,
   });
-  await page.evaluate(() => {
+  const words = [(await LANGUAGES[language].load()).title, PAGES[language].promise];
+  await page.evaluate(([large, small]) => {
     const scene = document.createElement('div');
     scene.className = 'scene';
     const text = document.createElement('div');
     text.className = 'text';
     const title = document.createElement('h1');
-    title.textContent = 'Many screenshots in.\nOne long image out.';
+    title.textContent = large;
     const more = document.createElement('p');
     more.className = 'more';
-    more.textContent = 'Free and open source. Nothing is uploaded.';
+    more.textContent = small;
     text.append(document.querySelector('.brand')!, title, more);
     scene.append(text, document.querySelector('.dog')!);
     document.body.append(scene);
-  });
-  await page.screenshot({ path });
+    // Some languages need more room than there is beside the dog.
+    title.style.fontSize = `${Math.min(64, (64 * 640) / title.offsetWidth)}px`;
+  }, words);
+  await page.screenshot({ path: join(root, 'public', pictureOf(language)) });
   await page.context().close();
 }
 
@@ -165,7 +170,7 @@ async function beside(language: string, path: string): Promise<void> {
 const docs = join(root, 'docs');
 for (const language of ['en', 'ko']) mkdirSync(join(docs, language), { recursive: true });
 await Promise.all([
-  social(join(root, 'public/social.png')),
+  ...(Object.keys(LANGUAGES) as Language[]).map(social),
   ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'hero.png')), features(language, join(docs, language)), beside(language, join(docs, language, 'beside.png'))]),
 ]);
 await browser.close();
