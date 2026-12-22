@@ -11,20 +11,36 @@ const DEEPEST = { phone: 0.3, wide: 0.27 };
  * The row at which the bar above a chat ends, or 0. With several screenshots, that is known from what
  * stays in its place. This is for a single one: a line runs from one side to the other there.
  */
-export function endOfBar({ width, height, data }: Pixels, phone: number): number {
-  const step = Math.max(1, Math.round(width / 200));
+export function endOfBar(pixels: Pixels, phone: number): number {
   let end = 0;
-  for (let y = Math.round(phone * 0.1); y < Math.min(height - 1, phone * 0.36); y++) {
+  for (let y = Math.round(phone * 0.1); y < Math.min(pixels.height - 1, phone * 0.36); y++) {
     // Compression works in blocks, so its traces begin a few rows before the line does.
     if (end > 0 && y > end + phone * 0.012) break;
-    let [same, count] = [0, 0];
-    for (let x = 0; x < width; x += step, count++) {
-      const p = (y * width + x) * 4;
-      if ([0, 1, 2].some((c) => Math.abs(data[p + width * 4 + c] - data[p + c]) > 3)) same++;
-    }
-    if (same > count * 0.92) end = y + 1;
+    if (isLine(pixels, y)) end = y + 1;
   }
   return end;
+}
+
+/** The same for the bar below a chat: the row at which it begins, or the end of the screenshot. Between two comments, there can be a line as well. */
+export function startOfBar(pixels: Pixels, phone: number): number {
+  const { height } = pixels;
+  let start = height;
+  for (let y = Math.round(height - phone * 0.04); y > height - phone * 0.4 && y > 0; y--) {
+    if (start < height && y < start - phone * 0.012) break;
+    if (isLine(pixels, y)) start = y + 1;
+  }
+  return start;
+}
+
+/** Whether something else begins below a row, from one side to the other. */
+function isLine({ width, data }: Pixels, y: number): boolean {
+  const step = Math.max(1, Math.round(width / 200));
+  let [other, count] = [0, 0];
+  for (let x = 0; x < width; x += step, count++) {
+    const p = (y * width + x) * 4;
+    if ([0, 1, 2].some((c) => Math.abs(data[p + width * 4 + c] - data[p + c]) > 3)) other++;
+  }
+  return other > count * 0.92;
 }
 
 /**

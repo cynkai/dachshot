@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endOfBar, titleIn } from '../../src/core/title.ts';
+import { endOfBar, startOfBar, titleIn } from '../../src/core/title.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, fill, line, random } from '../pictures.ts';
 
@@ -47,9 +47,17 @@ describe('the title of a chat', () => {
   });
 });
 
-describe('the end of the bar', () => {
+describe('where the bars are', () => {
   it('is known from a single screenshot', () => {
-    expect(Math.abs(endOfBar(bar(), 400) - 92)).toBeLessThanOrEqual(1);
-    expect(endOfBar(blank(400, 700), 400)).toBe(0);
+    const shot = bar();
+    fill(shot, 0, 620, 400, 80, [250, 250, 250]);
+    fill(shot, 0, 620, 400, 1, [210, 212, 216]);
+    line(shot, random(6), 30, 650, 120, 14, [150, 150, 156]);
+    expect(Math.abs(endOfBar(shot, 400) - 92)).toBeLessThanOrEqual(1);
+    expect(Math.abs(startOfBar(shot, 400) - 621)).toBeLessThanOrEqual(1);
+  });
+
+  it('is at both ends of the screenshot if there are none', () => {
+    expect([endOfBar(blank(400, 700), 400), startOfBar(blank(400, 700), 400)]).toEqual([0, 700]);
   });
 });

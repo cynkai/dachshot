@@ -1,10 +1,11 @@
 /**
  * Measures how well profile pictures and names are found without anybody pointing at them, in chats
- * that look like those of common apps. node bench/people.ts [first] [last] [wide] [others] [-v]
+ * that look like those of common apps. node bench/people.ts [first] [last] [wide] [others] [single] [-v]
  * `wide` puts them on computers and tablets, beside a list of other chats. `others` are looks that
  * nothing in the app was ever adjusted to. Please leave it at that: they show what to expect from an
- * app that nobody here has thought of. The chats stay in bench/.data/people, which is not part of the
- * repository, and `-v` names those in which something is wrong.
+ * app that nobody here has thought of. `single` uses only one of the three screenshots of every chat.
+ * The chats stay in bench/.data/people, which is not part of the repository, and `-v` names those in
+ * which something is wrong.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { isMainThread, parentPort } from 'node:worker_threads';
 import { phoneWidth } from '../src/core/patch.ts';
 import { People } from '../src/core/people.ts';
 import type { Rect } from '../src/core/plan.ts';
-import { titleIn } from '../src/core/title.ts';
+import { endOfBar, startOfBar, titleIn } from '../src/core/title.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
@@ -224,14 +225,25 @@ async function draw(jobs: { style: Style; seed: number }[], wide: boolean): Prom
 const NOTHING = { faces: 0, found: 0, names: 0, named: 0, partly: 0, cut: 0, hidden: 0, titles: 0, titled: 0, buttons: 0, text: 0, stray: 0, counted: 0, chats: 0, ms: 0 };
 type Counts = typeof NOTHING;
 
-function evaluate(dir: string): { chat: Omit<Chat, 'spots'>; counts: Counts; missed: string[] } {
-  const { spots: real, ...told } = JSON.parse(readFileSync(join(dir, 'chat.json'), 'utf8')) as Chat;
-  const full = [0, 1, 2].map((k) => readPng(readFileSync(join(dir, `${k}.png`))));
+interface Job {
+  dir: string;
+  isSingle: boolean;
+}
+
+function evaluate({ dir, isSingle }: Job): { chat: Omit<Chat, 'spots'>; counts: Counts; missed: string[] } {
+  const { spots, ...told } = JSON.parse(readFileSync(join(dir, 'chat.json'), 'utf8')) as Chat;
+  const used = isSingle ? [1] : [0, 1, 2];
+  const real = used.map((k) => spots[k]);
+  const full = used.map((k) => readPng(readFileSync(join(dir, `${k}.png`))));
   const phone = phoneWidth(full[0]);
   const images = full.map((image) => (told.beside > 0 ? cropped(image, told.beside) : image));
+  // Nothing tells where the bars of a single screenshot are, but a line.
+  if (isSingle) Object.assign(told, { top: endOfBar(images[0], phone), bottom: 0 });
   const started = performance.now();
   const people = new People(phone);
   for (const image of images) people.look(image, told.top, image.height - told.bottom);
+  const start = startOfBar(images[0], phone);
+  if (isSingle && !people.isAnybodyBelow(images[0], start)) told.bottom = images[0].height - start;
   // The last message is on all three pages, if not on all three screens. So it tells how far each was scrolled.
   const last = real.map((spots) => spots[spots.length - 1].y);
   images.forEach((image, k) => people.add(k, image, told.top, image.height - told.bottom, last[0] - last[k]));
@@ -295,7 +307,8 @@ if (isMainThread) {
   const styles = process.argv.includes('others') ? OTHERS : STYLES;
   const jobs = styles.flatMap((style) => Array.from({ length: last - first + 1 }, (_, k) => ({ style, seed: first + k })));
   await draw(jobs, wide);
-  const results = await runPool<string, ReturnType<typeof evaluate>>(import.meta.filename, jobs.map(({ style, seed }) => folder(style, seed, wide)));
+  const isSingle = process.argv.includes('single');
+  const results = await runPool<Job, ReturnType<typeof evaluate>>(import.meta.filename, jobs.map(({ style, seed }) => ({ dir: folder(style, seed, wide), isSingle })));
   const sum = (list: typeof results): Counts => list.reduce((all, { counts }) => Object.fromEntries(Object.entries(all).map(([key, n]) => [key, key === 'ms' ? Math.max(n, counts.ms) : n + counts[key as keyof Counts]])) as Counts, NOTHING);
   const line = (name: string, t: Counts): void =>
     console.log(`${name.padEnd(9)} pictures ${t.found}/${t.faces}   names ${t.named}/${t.names}, ${t.partly} only in part, ${t.hidden}/${t.cut} cut by a bar   titles ${t.titled}/${t.titles}, ${t.buttons} buttons   messages hidden by mistake ${t.text}   other things ${t.stray}   people counted right in ${t.counted}/${t.chats}   ${t.ms.toFixed(0)} ms per screenshot`);
@@ -303,5 +316,5 @@ if (isMainThread) {
   line('all', sum(results));
   if (process.argv.includes('-v')) for (const { chat: { style, seed, treatment }, missed } of results) if (missed.length > 0) console.log(`  ${style}-${seed} [${treatment}] ${missed.join('; ')}`);
 } else {
-  parentPort!.on('message', (dir: string) => parentPort!.postMessage(evaluate(dir)));
+  parentPort!.on('message', (job: Job) => parentPort!.postMessage(evaluate(job)));
 }

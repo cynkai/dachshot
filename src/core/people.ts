@@ -79,6 +79,20 @@ export class People {
   }
 
   /**
+   * Whether somebody is below a row. A line across the screen can be the edge of a bar, or stand
+   * between two comments. Only comments have pictures.
+   */
+  isAnybodyBelow(pixels: Pixels, row: number): boolean {
+    const { width, height } = pixels;
+    const cell = Math.max(1, Math.round(this.phone / 540));
+    return this.columns().some(({ x, size }) => {
+      const left = Math.max(0, Math.floor(x - size * 0.2));
+      const mask = new Mask(pixels, left, Math.min(width - left, Math.ceil(size * 1.4)), cell, this.phone);
+      return mask.squares(x, size, row, height).length > 0 || mask.pieces(x, size, row, height).some((y) => y > row);
+    });
+  }
+
+  /**
    * Notes who is on one screenshot between two rows. The pixels are not needed afterwards. `start` is
    * the row of the whole chat at which the screenshot begins, if that is known.
    */

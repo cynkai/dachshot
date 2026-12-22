@@ -201,6 +201,14 @@ describe('finding the people in a chat', () => {
     });
   });
 
+  test('knows whether a line belongs to a bar or stands between two people', () => {
+    const people = new People(400);
+    const shot = chat(22);
+    people.look(shot, 0, 740);
+    // The last picture is on the rows from 610 to 650.
+    expect([595, 630, 660].map((row) => people.isAnybodyBelow(shot, row))).toEqual([true, true, false]);
+  });
+
   test('is not misled by a picture in the title bar', () => {
     const shots = [chat(12), chat(13), chat(14)];
     for (const shot of shots) {

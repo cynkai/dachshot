@@ -9,7 +9,7 @@ import { People } from '../core/people.ts';
 import { type ByImage, type Patch, type Place, type Plan, type Rect, turn } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
-import { endOfBar, titleIn } from '../core/title.ts';
+import { endOfBar, startOfBar, titleIn } from '../core/title.ts';
 import type { Pixels, Strip } from '../core/types.ts';
 import type { RowWriter } from '../encode/bytes.ts';
 import { JPEG_LIMIT, JpegWriter } from '../encode/jpeg.ts';
@@ -205,7 +205,11 @@ export class Engine {
     }
     for (const [k, id] of ids.entries()) {
       const own = await pixels(id);
-      const [top, end] = between(k, own);
+      let [top, end] = between(k, own);
+      if (end === own.height) {
+        const start = startOfBar(own, phone);
+        if (!people.isAnybodyBelow(own, start)) end = start;
+      }
       people.add(id, own, top, end, starts[id]);
       const rects = titleIn(own, top, phone);
       if (title.places.length === 0 && rects.length > 0) title.tone = toneOf(own, rects[0]);
