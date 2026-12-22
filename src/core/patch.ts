@@ -37,7 +37,8 @@ export function phoneWidth(image: Pixels): number {
       break;
     }
   });
-  if (heights.length < 16) return width;
+  // Something that is wider than tall is no phone, unless a piece of it was cut out.
+  if (heights.length < (width > height ? 8 : 16)) return width;
   heights.sort((a, b) => a - b);
   return Math.min(width, heights[Math.floor(heights.length * 0.7)] / LETTER);
 }

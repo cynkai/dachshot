@@ -220,15 +220,15 @@ function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual
   const speaking = all.filter((s) => linesOf(s).length > 0);
   // Where screenshots overlap, everything is there twice, and not only the name.
   const some = sample(bySpot(speaking), ENOUGH);
-  const candidates: { line: Line; width: number; core: number; votes: number }[] = [];
+  const candidates: { line: Line; order: number; width: number; core: number; votes: number }[] = [];
   // The first one may be the odd one, for example because something covers half of it.
   for (const spot of some.slice(0, 4)) {
-    for (const line of spot.flatMap(linesOf)) {
+    for (const { line, order } of spot.flatMap((speaker) => linesOf(speaker).map((one) => ({ line: one, order: speaker[side].indexOf(one) })))) {
       const lengths = some.filter((s) => s !== spot).map((other) => Math.max(...other.flatMap(linesOf).map((one) => commonStart(line, one).length))).sort((a, b) => b - a);
       const width = lengths.find((l) => lengths.filter((other) => other >= l * 0.95).length >= Math.max(1, lengths.length * AGREE)) ?? 0;
       const voters = lengths.filter((other) => other >= width * 0.5);
       const votes = 1 + voters.length;
-      if (width > 0 && votes >= some.length * 0.5) candidates.push({ line, width, core: voters[Math.floor((voters.length - 1) * 0.85)], votes });
+      if (width > 0 && votes >= some.length * 0.5) candidates.push({ line, order, width, core: voters[Math.ceil((voters.length - 1) * 0.85)], votes });
     }
   }
   // What is written beside everybody is no name, but for example a row of buttons. One other person
@@ -238,7 +238,8 @@ function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual
     const alike = strangers.filter((list) => list.filter((other) => other[side].some((one) => commonStart(line, one).length >= width * 0.95)).length > list.length / 2);
     return alike.length >= Math.max(2, strangers.length / 2) || (strangers.length === 1 && alike.length === 1 && alike[0].length > 2);
   };
-  const best = candidates.sort((a, b) => b.votes - a.votes || b.width - a.width).find((one) => !isCommon(one));
+  // Two messages can begin with the same word. The name comes first.
+  const best = candidates.sort((a, b) => b.votes - a.votes || a.order - b.order || b.width - a.width).find((one) => !isCommon(one));
   if (!best) return null;
   const { line: name, width, core } = best;
   const names = new Map<Speaker, Line>();
@@ -246,9 +247,11 @@ function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual
     for (const line of linesOf(speaker)) {
       const { length, dx } = line === name ? { length: width, dx: 0 } : commonStart(name, line);
       if (length < core * 0.9) continue;
-      // The first letters are not always a part of the line. Whatever follows the part that is the same may still be a part of the name.
-      const x = line.rect.x + Math.min(0, dx);
-      names.set(speaker, { ...line, rect: { ...line.rect, x, w: Math.max(length, Math.min(width, line.rect.x + line.rect.w - x)) } });
+      // The first letters are not always a part of the line, and a speck in front of them can be one.
+      // Whatever follows the part that is the same may still be a part of the name.
+      const [from, start] = [line.rect.x, line.rect.x + dx];
+      const x = Math.min(from, start);
+      names.set(speaker, { ...line, rect: { ...line.rect, x, w: Math.max(start + length, Math.min(start + width, from + line.rect.w)) - x } });
       break;
     }
   }
@@ -264,7 +267,7 @@ function bySpot(speakers: Speaker[]): Speaker[][] {
 
 /** Some of a list, spread evenly over all of it. */
 function sample<T>(list: T[], most: number): T[] {
-  return list.filter((_, k) => k % Math.ceil(list.length / most) === 0);
+  return list.length <= most ? list : Array.from({ length: most }, (_, k) => list[Math.floor((k * list.length) / most)]);
 }
 
 /** A line, but only as much of it as a name takes that begins in the same place. */
@@ -316,7 +319,8 @@ class Usual {
 
   /** Whether a line is written like a name. */
   isWritten(line: Line): boolean {
-    return Math.abs(line.rect.h - this.h) <= this.h * 0.35 && this.isAlike(line);
+    // Letters of some languages are half as tall again as those of others.
+    return Math.max(line.rect.h, this.h) <= Math.min(line.rect.h, this.h) * 1.5 && this.isAlike(line);
   }
 
   /** Whether a line is closer to the names than to the messages in all that makes them different. */
