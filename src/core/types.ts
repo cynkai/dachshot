@@ -1,0 +1,46 @@
+/** 8-bit RGBA pixels, row-major. Matches `ImageData`. */
+export interface Pixels {
+  width: number;
+  height: number;
+  data: Uint8Array | Uint8ClampedArray;
+}
+
+/**
+ * Luminance with neighbouring columns averaged together.
+ * Every row is kept, so vertical offsets stay exact to the pixel.
+ */
+export interface Strip {
+  cols: number;
+  rows: number;
+  data: Uint8Array;
+}
+
+/** How image B sits relative to image A, in pixels of the original images. */
+export interface Match {
+  /** B's first row lines up with this row of A. Negative when B is above A. */
+  offset: number;
+  /** First and last (exclusive) row of A in the longest stretch where the two agree. */
+  from: number;
+  to: number;
+  /** Amount of matching detail in the shared area. Blank rows count for nothing. */
+  evidence: number;
+  /** Share of the detail in the shared area that agrees, 0..1. */
+  purity: number;
+  /** Share of the detail in the shared area that is the same to the last pixel, 0..1. */
+  identical: number;
+  /** Detail that agrees minus detail that does not. Comparable between offsets of one pair. */
+  score: number;
+  /** The same two figures for the stretch `from..to` alone. */
+  runPurity: number;
+  runScore: number;
+  /** Disagreement that floating bars at either end cannot explain. */
+  stray: number;
+}
+
+export interface PairResult {
+  best: Match | null;
+  /** Other offsets that also fit, best first. Repeating content produces these. */
+  others: Match[];
+}
+
+export type Confidence = 'exact' | 'check' | 'none';

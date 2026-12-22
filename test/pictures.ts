@@ -1,0 +1,100 @@
+import type { Pixels } from '../src/core/types.ts';
+
+export type Rgb = [number, number, number];
+
+/** Small seeded generator, so that a failing test fails the same way every time. */
+export function random(seed: number): () => number {
+  let s = Math.imul(seed + 1, 0x9e3779b1) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function blank(width: number, height: number, color: Rgb = [255, 255, 255]): Pixels {
+  const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  fill(image, 0, 0, width, height, color);
+  return image;
+}
+
+export function fill(image: Pixels, x: number, y: number, w: number, h: number, [r, g, b]: Rgb): void {
+  for (let row = Math.max(0, y); row < Math.min(image.height, y + h); row++) {
+    for (let col = Math.max(0, x); col < Math.min(image.width, x + w); col++) {
+      const p = (row * image.width + col) * 4;
+      image.data[p] = r;
+      image.data[p + 1] = g;
+      image.data[p + 2] = b;
+      image.data[p + 3] = 255;
+    }
+  }
+}
+
+/** Draws one line of something that looks like text: strokes of different heights, grouped into words. */
+export function line(image: Pixels, rand: () => number, x: number, y: number, width: number, size = 14, color: Rgb = [30, 30, 34]): void {
+  const end = x + width;
+  while (x < end - size) {
+    for (let letters = 2 + Math.floor(rand() * 7); letters > 0 && x < end - size; letters--) {
+      const top = Math.floor(rand() * size * 0.35);
+      const tall = size - top - Math.floor(rand() * size * 0.2);
+      fill(image, x, y + top, 2, tall, color);
+      if (rand() < 0.7) fill(image, x, y + top + Math.floor(rand() * (tall - 2)), Math.floor(size * 0.5), 2, color);
+      if (rand() < 0.5) fill(image, x + Math.floor(size * 0.4), y + top, 2, tall, color);
+      x += Math.floor(size * 0.65);
+    }
+    x += Math.floor(size * 0.5);
+  }
+}
+
+/** A long page of paragraphs, a few of them inside coloured boxes. */
+export function page(seed: number, width: number, height: number): Pixels {
+  const rand = random(seed);
+  const image = blank(width, height);
+  let y = 12;
+  while (y < height - 20) {
+    const lines = 1 + Math.floor(rand() * 5);
+    if (rand() < 0.3) fill(image, 8, y - 8, width - 16, lines * 24 + 12, [225 + rand() * 25, 230, 235 + rand() * 20]);
+    for (let n = 0; n < lines; n++) line(image, rand, 16, y + n * 24, (width - 32) * (0.35 + rand() * 0.65));
+    y += lines * 24 + 20 + Math.floor(rand() * 30);
+  }
+  return image;
+}
+
+export interface Chrome {
+  top?: number;
+  bottom?: number;
+  /** Changes the digits of the clock in the status bar. */
+  clock?: number;
+}
+
+/** What a phone shows when the page is scrolled to `scroll`, with a title bar and a tab bar around it. */
+export function screen(content: Pixels, scroll: number, height: number, { top = 0, bottom = 0, clock = 0 }: Chrome = {}): Pixels {
+  const { width } = content;
+  const shot = blank(width, height);
+  for (let y = top; y < height - bottom; y++) {
+    const from = scroll + y - top;
+    if (from >= 0 && from < content.height) shot.data.set(content.data.subarray(from * width * 4, (from + 1) * width * 4), y * width * 4);
+  }
+  if (top) {
+    fill(shot, 0, 0, width, top, [245, 245, 248]);
+    line(shot, random(1000 + clock), 10, 5, 40, 10);
+    line(shot, random(77), width / 2 - 50, Math.max(18, top - 24), 100, 14);
+    fill(shot, 0, top - 1, width, 1, [200, 200, 205]);
+  }
+  if (bottom) {
+    fill(shot, 0, height - bottom, width, bottom, [250, 250, 250]);
+    fill(shot, 0, height - bottom, width, 1, [200, 200, 205]);
+    for (let n = 0; n < 4; n++) line(shot, random(90 + n), 20 + n * (width / 4), height - bottom + 14, 30, 14);
+  }
+  return shot;
+}
+
+/** Changes every channel by up to `amount`, like a lossy format does. */
+export function withNoise(image: Pixels, seed: number, amount: number): Pixels {
+  const rand = random(seed);
+  const data = new Uint8ClampedArray(image.data);
+  for (let i = 0; i < data.length; i++) if (i % 4 !== 3) data[i] += Math.round((rand() * 2 - 1) * amount);
+  return { width: image.width, height: image.height, data };
+}

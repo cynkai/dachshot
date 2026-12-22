@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+bench/.data/
+bench/.out/
+test-results/
+*.log
+.DS_Store

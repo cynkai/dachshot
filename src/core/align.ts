@@ -1,0 +1,260 @@
+import { fftOfSize } from './fft.ts';
+import { type Bars, comparedColumns, type Prepared, type Spectrum } from './signature.ts';
+import type { Match, PairResult } from './types.ts';
+
+/** Vertical distance over which brightness is compared, in rows. */
+const REACH = 3;
+/** Brightness steps weaker than this are ignored as noise. */
+const NOISE = 10;
+/** Stronger steps count no more than this, so a few harsh edges cannot decide on their own. */
+const CLAMP = 60;
+/** Squared strength of a typical text edge. Detail is counted in these. */
+const TEXT_EDGE = 40 * 40;
+/** Detail counted per row is capped so one long divider line cannot outvote real text. */
+const ROW_CAP = 20;
+/** Agreement at which a row counts neither for nor against an offset. */
+const BREAK_EVEN = 0.5;
+/** Most that one row can count against an offset, so a playing GIF does not hide a good match. */
+const ROW_LOSS = 8;
+
+/** Scratch space for `verify`, reused because it runs thousands of times. */
+let gains = new Float32Array(4096);
+
+export const NO_BARS: Bars = { top: 0, bottom: 0, softTop: 0, softBottom: 0 };
+
+/** Agreement that proves nothing for this pair, because the screenshots repeat themselves that much. */
+export function breakEven(a: Prepared, b: Prepared): number {
+  return Math.max(BREAK_EVEN, a.repetition, b.repetition);
+}
+
+/**
+ * Lists offsets at which B could continue A. This only has to include the right one:
+ * `verify` decides.
+ */
+export function candidates(a: Prepared, b: Prepared): number[] {
+  const list = [...sharedRows(a, b, 16), ...correlate(a.full, b.full, 14), ...correlate(a.tail, b.head, 10), ...correlate(a.head, b.tail, 10)];
+  return [...new Set(list)];
+}
+
+/** Votes for offsets using row segments that are identical in both screenshots. */
+function sharedRows(a: Prepared, b: Prepared, limit: number): number[] {
+  const votes = new Float32Array(a.strip.rows + b.strip.rows);
+  let i = 0;
+  let j = 0;
+  while (i < a.keys.length && j < b.keys.length) {
+    const key = a.keys[i];
+    if (key < b.keys[j]) i++;
+    else if (key > b.keys[j]) j++;
+    else {
+      let ie = i;
+      let je = j;
+      while (ie < a.keys.length && a.keys[ie] === key) ie++;
+      while (je < b.keys.length && b.keys[je] === key) je++;
+      // A segment that appears everywhere says little about where the images meet.
+      if (ie - i <= 24 && je - j <= 24) {
+        const weight = 1 / Math.max(ie - i, je - j);
+        for (let p = i; p < ie; p++) for (let q = j; q < je; q++) votes[a.keyRows[p] - b.keyRows[q] + b.strip.rows] += weight;
+      }
+      i = ie;
+      j = je;
+    }
+  }
+  return peaks(votes, limit, 1, 3).map((d) => d - b.strip.rows);
+}
+
+function correlate(a: Spectrum, b: Spectrum, limit: number): number[] {
+  const n = a.size;
+  if (b.size !== n) throw new Error('Screenshots were prepared for different sizes');
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  for (let k = 0; k < a.re.length; k++) {
+    const ar = a.re[k];
+    const ai = a.im[k];
+    const br = b.re[k];
+    const bi = b.im[k];
+    for (let i = 0; i < n; i++) {
+      re[i] += ar[i] * br[i] + ai[i] * bi[i];
+      im[i] += ai[i] * br[i] - ar[i] * bi[i];
+    }
+  }
+  fftOfSize(n).transform(re, im, true);
+
+  const smallest = Math.max(24, Math.round(Math.min(a.rows, b.rows) * 0.02));
+  const first = -(b.rows - smallest);
+  const last = a.rows - smallest;
+  if (last < first) return [];
+  const strength = new Float32Array(last - first + 1);
+  for (let d = first; d <= last; d++) {
+    const from = Math.max(0, d);
+    const to = Math.min(a.rows, b.rows + d);
+    const detail = Math.min(a.energy[to] - a.energy[from], b.energy[to - d] - b.energy[from - d]);
+    strength[d - first] = re[d < 0 ? d + n : d] / Math.sqrt(detail + 60);
+  }
+  return peaks(strength, limit, 3, 0).map((d) => d + first + a.start - b.start);
+}
+
+/** Indices of the largest values, at least `spacing + 1` apart. */
+function peaks(values: Float32Array, limit: number, spacing: number, floor: number): number[] {
+  const picked: number[] = [];
+  const work = values.slice();
+  while (picked.length < limit) {
+    let index = -1;
+    let best = floor;
+    for (let i = 0; i < work.length; i++) {
+      if (work[i] > best) {
+        best = work[i];
+        index = i;
+      }
+    }
+    if (index < 0) break;
+    picked.push(index);
+    work.fill(0, Math.max(0, index - spacing), index + spacing + 1);
+  }
+  return picked;
+}
+
+/**
+ * Compares two screenshots row by row at one offset.
+ *
+ * Only vertical brightness steps are compared: the sides of a photo or a bubble look the same at
+ * every offset and would prove nothing. Agreement is a correlation, so a tint or mild compression
+ * does not hurt. `step` above 1 looks at fewer rows, which is enough to discard bad offsets.
+ */
+export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO_BARS, step = 1): Match {
+  const { cols } = a.strip;
+  const A = a.strip.data;
+  const B = b.strip.data;
+  const FA = a.fixed;
+  const FB = b.fixed;
+  const [x0, x1] = comparedColumns(cols);
+  const reach = REACH * cols;
+  const from = Math.max(0, offset) + bars.top;
+  const to = Math.min(a.strip.rows, b.strip.rows + offset) - bars.bottom - REACH;
+  const even = breakEven(a, b);
+
+  if (gains.length < to - from) gains = new Float32Array((to - from) * 2);
+
+  let detailSum = 0;
+  let agreeSum = 0;
+  let sameSum = 0;
+  let score = 0;
+  let run = 0;
+  let runStart = from;
+  let runDetail = 0;
+  let runAgree = 0;
+  let best = 0;
+  let bestFrom = from;
+  let bestTo = from;
+  let bestDetail = 0;
+  let bestAgree = 0;
+
+  for (let y = from; y < to; y += step) {
+    gains[y - from] = 0;
+    let i = y * cols + x0;
+    let j = (y - offset) * cols + x0;
+    let shared = 0;
+    let energy = 0;
+    let differs = 0;
+    for (let x = x0; x < x1; x++, i++, j++) {
+      const va = A[i];
+      const vb = B[j];
+      let ga = A[i + reach] - va;
+      let gb = B[j + reach] - vb;
+      if (ga <= NOISE && ga >= -NOISE && gb <= NOISE && gb >= -NOISE) continue;
+      if (FA[i] || FB[j]) continue;
+      if (va - vb > 2 || vb - va > 2) differs++;
+      if (ga > CLAMP) ga = CLAMP;
+      else if (ga < -CLAMP) ga = -CLAMP;
+      if (gb > CLAMP) gb = CLAMP;
+      else if (gb < -CLAMP) gb = -CLAMP;
+      shared += ga * gb;
+      energy += ga * ga + gb * gb;
+    }
+    if (energy === 0) continue;
+    let detail = energy / (2 * TEXT_EDGE);
+    if (detail > ROW_CAP) detail = ROW_CAP;
+    const agreement = (2 * shared) / energy;
+    // Identical rows count double: chance does not make them.
+    const same = differs === 0 ? detail : 0;
+    const gain = Math.max(-ROW_LOSS, (detail * (agreement - even)) / (1 - even)) + same;
+    gains[y - from] = gain;
+    detailSum += detail;
+    agreeSum += detail * agreement;
+    sameSum += same;
+    score += gain;
+    if (run <= 0) {
+      if (gain <= 0) continue;
+      run = 0;
+      runStart = y;
+      runDetail = 0;
+      runAgree = 0;
+    }
+    run += gain;
+    runDetail += detail;
+    runAgree += detail * agreement;
+    if (run > best) {
+      best = run;
+      bestFrom = runStart;
+      bestTo = y + 1;
+      bestDetail = runDetail;
+      bestAgree = runAgree;
+    }
+  }
+
+  const openFrom = from + bars.softTop - bars.top;
+  const openTo = to - (bars.softBottom - bars.bottom);
+  let stray = 0;
+  for (let y = from; y < to; y += step) {
+    if (y >= bestFrom && y < bestTo) continue;
+    if (y >= openFrom && y < openTo && gains[y - from] < 0) stray -= gains[y - from];
+  }
+  return {
+    offset,
+    from: bestFrom,
+    to: bestTo,
+    evidence: Math.max(0, agreeSum) * step,
+    purity: detailSum > 0 ? agreeSum / detailSum : 0,
+    identical: detailSum > 0 ? sameSum / detailSum : 0,
+    score: score * step,
+    runPurity: bestDetail > 0 ? bestAgree / bestDetail : 0,
+    runScore: best * step,
+    stray: stray * step,
+  };
+}
+
+/**
+ * How well a screenshot matches a shifted copy of itself, 0..1. Tables and lists score high, which
+ * means a moderate match with another screenshot is worth little.
+ */
+export function measureRepetition(p: Prepared, bars: Bars = NO_BARS): number {
+  const worst = Math.max(0, ...p.periods.map((d) => verify(p, p, d, bars, 3).purity));
+  return Math.min(0.85, worst + 0.08);
+}
+
+/** Lists the offsets that fit two screenshots, best first. */
+export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS): PairResult {
+  const even = breakEven(a, b);
+  const best = (list: Match[]): Match[] => list.sort((p, q) => plausibility(q, even) - plausibility(p, even));
+  const rough = best(candidates(a, b).map((d) => verify(a, b, d, bars, 5))).slice(0, 6);
+  const exact: Match[] = [];
+  for (const r of rough) {
+    let top = verify(a, b, r.offset, bars);
+    // Compressed or resized screenshots can put the peak a pixel off.
+    for (const dir of [-1, 1]) {
+      for (let next = verify(a, b, top.offset + dir, bars); next.score > top.score; next = verify(a, b, top.offset + dir, bars)) top = next;
+    }
+    if (top.evidence > 0 && !exact.some((m) => Math.abs(m.offset - top.offset) <= 2)) exact.push(top);
+  }
+  best(exact);
+  return { best: exact[0] ?? null, others: exact.slice(1) };
+}
+
+/**
+ * Orders offsets by how believable they are. A short overlap that agrees completely beats a long one
+ * that agrees in parts, which is what tables and photos posted twice look like.
+ */
+function plausibility(m: Match, even: number): number {
+  if (m.score <= 0) return m.score;
+  const agreement = Math.max(0.05, (m.purity - even) / (1 - even));
+  return Math.max(0, m.score - 2 * m.stray) * agreement ** 3;
+}

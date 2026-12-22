@@ -1,0 +1,81 @@
+import { describe, expect, test } from 'vitest';
+import { Aligner } from '../../src/core/layout.ts';
+import { toStrip } from '../../src/core/strip.ts';
+import type { Pixels } from '../../src/core/types.ts';
+import { fill, page, screen } from '../pictures.ts';
+
+const content = page(31, 320, 6000);
+const chrome = { top: 60, bottom: 50 };
+const shot = (y: number, clock = 0): Pixels => screen(content, y, 640, { ...chrome, clock });
+const align = (shots: Pixels[]) => new Aligner(shots.map((s) => toStrip(s)));
+
+describe('arranging screenshots', () => {
+  test('joins a sequence at the right rows', () => {
+    const scrolls = [0, 380, 700, 1130, 1500];
+    const layout = align(scrolls.map(shot)).arrange();
+    expect(layout.order).toEqual([0, 1, 2, 3, 4]);
+    expect(layout.joins.map((j) => j.offset)).toEqual([380, 320, 430, 370]);
+    expect(layout.joins.every((j) => j.confidence === 'exact')).toBe(true);
+  });
+
+  test('puts shuffled screenshots back in order', () => {
+    const scrolls = [1130, 0, 1500, 700, 380];
+    const layout = align(scrolls.map(shot)).arrange();
+    expect(layout.order.map((i) => scrolls[i])).toEqual([0, 380, 700, 1130, 1500]);
+  });
+
+  test('says so when a part of the page is missing', () => {
+    const layout = align([0, 380, 2000, 2350].map(shot)).arrange();
+    expect(layout.order).toEqual([0, 1, 2, 3]);
+    expect(layout.joins.map((j) => j.confidence)).toEqual(['exact', 'none', 'exact']);
+  });
+
+  test('leaves out a screenshot that was taken twice', () => {
+    const layout = align([0, 380, 380, 760].map(shot)).arrange();
+    expect(layout.duplicates).toHaveLength(1);
+    expect(layout.joins.map((j) => j.offset)).toEqual([380, 380]);
+  });
+
+  test('handles nothing at all and a single screenshot', () => {
+    expect(align([]).arrange()).toMatchObject({ order: [], joins: [], duplicates: [] });
+    expect(align([shot(0)]).arrange()).toMatchObject({ order: [0], joins: [], duplicates: [] });
+  });
+
+  test('keeps a floating button out of the seams', () => {
+    const button = (image: Pixels): Pixels => {
+      fill(image, 250, 500, 50, 50, [20, 90, 220]);
+      return image;
+    };
+    const layout = align([0, 300, 620, 930].map((y) => button(shot(y)))).arrange();
+    expect(layout.joins.map((j) => j.offset)).toEqual([300, 320, 310]);
+    // The button sits at rows 500-550 of every screenshot. Above the seam the upper image is shown, below it the lower one.
+    for (const j of layout.joins) {
+      expect(j.seam).toBeLessThanOrEqual(500);
+      expect(j.seam - j.offset).toBeLessThanOrEqual(500);
+    }
+  });
+});
+
+describe('joining by hand', () => {
+  const aligner = align([0, 380, 700].map(shot));
+
+  test('a seam always lies inside the shared part', () => {
+    for (const offset of [100, 380, 500, 638]) {
+      const { seam } = aligner.join(0, 1, offset);
+      expect(seam).toBeGreaterThanOrEqual(offset);
+      expect(seam).toBeLessThanOrEqual(640);
+    }
+  });
+
+  test('only the detected offset is called exact', () => {
+    expect(aligner.join(0, 1, 380).confidence).toBe('exact');
+    expect(aligner.join(0, 1, 300).confidence).toBe('check');
+    expect(aligner.join(0, 1, 300).alternatives[0]).toBe(380);
+  });
+
+  test('keeping two images apart shows both of them completely', () => {
+    const { top, bottom } = aligner.bars;
+    const join = aligner.apart(0, 2);
+    expect(join).toMatchObject({ confidence: 'none', seam: 640 - bottom, offset: 640 - bottom - top });
+  });
+});
