@@ -5,6 +5,8 @@ import type { Pixels } from './types.ts';
 const FLAT = 10;
 /** An area of one colour is the ground on which something stands if it is at least this wide or high, as a part of the width of a phone. */
 const VAST = 0.26;
+/** Half the width of the lines in a drawing. */
+const THIN = 0.0045;
 /** How large a small picture can be, as a part of the width of a phone. */
 const SMALLEST = 0.05;
 const LARGEST = 0.2;
@@ -20,28 +22,45 @@ export interface Square {
   size: number;
 }
 
+/** Something that could be a picture in front of a background of the same colour as the page, so that its square cannot be seen. */
+export interface Thing {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The narrowest thing of that kind, as a part of its longer side. */
+const NARROW = 0.4;
+
 /**
  * Finds everything on a screenshot that has the shape and the size of a profile picture, wherever it
  * stands. Whatever does not belong to a large area of one colour stands on one: letters, lines and
  * pictures. Letters and lines are thin, and most other things are not square.
  */
-export function findSquares(pixels: Pixels, phone: number, from = 0, to = pixels.height): Square[] {
+export function findSquares(pixels: Pixels, phone: number, from = 0, to = pixels.height): { squares: Square[]; others: Thing[] } {
   const cell = Math.max(1, Math.round(phone / 540));
   const [cols, rows] = [Math.floor(pixels.width / cell), Math.floor(pixels.height / cell)];
   const found: Square[] = [];
+  const others: Thing[] = [];
+  const thin = Math.max(2, Math.round((phone / cell) * THIN));
   // Within a drawing on a wallpaper, one sees the wallpaper. Within a picture, one can see the same colour as around it.
   for (const things of offGround(pixels, cell, cols, rows, (phone / cell) * VAST)) {
-    for (const box of components(withoutLines(things, cols, rows), cols, rows)) {
+    for (const box of components(withoutLines(things, cols, rows, thin), cols, rows)) {
       const [w, h] = [wide(box) * cell, tall(box) * cell];
-      const isSquare = w >= phone * SMALLEST && w <= phone * LARGEST && w / h > 0.84 && w / h < 1.19;
+      const [x, y, size] = [box.x0 * cell, box.y0 * cell, Math.max(w, h)];
+      if (size < phone * SMALLEST || size > phone * LARGEST || y < from || y + h > to) continue;
       // A circle fills about four fifths of the square around it.
-      if (!isSquare || box.filled < 0.68 || box.y0 * cell < from || box.y1 * cell > to) continue;
-      const square = { x: box.x0 * cell, y: box.y0 * cell, size: Math.max(w, h) };
+      if (w / h < 0.84 || w / h > 1.19 || box.filled < 0.68) {
+        if (Math.min(w, h) > size * NARROW) others.push({ x, y, w, h });
+        continue;
+      }
+      const square = { x, y, size };
       const isKnown = found.some((other) => Math.abs(other.x - square.x) < square.size * 0.3 && Math.abs(other.y - square.y) < square.size * 0.3);
       if (!isKnown && !isOutline(pixels, square)) found.push(square);
     }
   }
-  return found;
+  return { squares: found, others };
 }
 
 /** Whether one sees what is behind a thing, as with a drawing on a wallpaper or a button that is just a line around a sign. */

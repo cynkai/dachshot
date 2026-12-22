@@ -1,7 +1,7 @@
 import { findNames, type Line, type Readable, readLines, type Speaker, toneOf, type Written } from './names.ts';
 import { type Box, busyCells, compare, components, DIFFERENCE, findSame, luminance, makePatch, type Patch, searchable, tall, wide } from './patch.ts';
 import type { Place, Rect } from './plan.ts';
-import { findSquares, withoutLines } from './squares.ts';
+import { findSquares, type Thing, withoutLines } from './squares.ts';
 import type { Pixels } from './types.ts';
 
 /** Everything that belongs to one person: where the picture is, where the name is, and the average colours of both. */
@@ -44,6 +44,14 @@ interface Sight extends Shape {
 /** The same with a line of text beside it, and the row of the whole chat at which it begins, if that is known. */
 interface Pair extends Sight, Text {
   at: number | null;
+}
+
+/** Something without a shape of its own, but with a line of text beside it. */
+interface Vague extends Thing {
+  image: number;
+  at: number | null;
+  /** Where the text begins, the middle of its first line, and how high its letters are. */
+  line: { x: number; y: number; h: number };
 }
 
 /** Where a line of text is beside a picture: how far it is away, how far down its middle is, as a part of the picture, and how high its letters are. */
@@ -90,6 +98,7 @@ export class People {
   /** What stands at both edges of the screen, where chats have their pictures, and what stands beside a line of text anywhere. */
   private readonly shapes: { left: Sight[]; right: Sight[] } = { left: [], right: [] };
   private readonly pairs: Pair[] = [];
+  private readonly vague: Vague[] = [];
   private looked = 0;
   private found: Column[] | null = null;
   /** Whether a single shape is all there is to go by, because something behind the other pictures touches them. */
@@ -120,9 +129,15 @@ export class People {
       }
     }
     const letters = this.letters(pixels, from, to);
-    for (const { x, y, size } of findSquares(pixels, phone, from, to)) {
-      const text = letters && this.textBeside(letters, width, x, y, size);
-      if (text) this.pairs.push({ x, y, size, ...text, image: this.looked, at: start === null ? null : start + y });
+    const { squares, others } = findSquares(pixels, phone, from, to);
+    const at = (y: number): number | null => (start === null ? null : start + y);
+    for (const { x, y, size } of letters ? squares : []) {
+      const text = this.textBeside(letters!, width, x, y, size);
+      if (text) this.pairs.push({ x, y, size, ...text, image: this.looked, at: at(y) });
+    }
+    for (const { x, y, w, h } of letters ? others : []) {
+      const text = this.textBeside(letters!, width, x + w - h, y, h);
+      if (text) this.vague.push({ x, y, w, h, line: { x: x + w + text.dx, y: y + text.dy * h, h: text.h }, image: this.looked, at: at(y) });
     }
     this.looked++;
     this.found = null;
@@ -135,7 +150,7 @@ export class People {
     if (!line || line.rect.w < line.rect.h * 1.5) return null;
     const [left, top, bottom] = [x / cell, y / cell, (y + size) / cell];
     const reach = size / cell;
-    if (letters.boxes.some((b) => b.x1 <= left + 1 && b.x1 > left - reach * 0.35 && tall(b) > reach * 0.25 && b.y0 < bottom - reach * 0.2 && b.y1 > top + reach * 0.2)) return null;
+    if (letters.boxes.some((b) => b.x1 <= left + 1 && b.x1 > left - reach * 0.35 && tall(b) > reach * 0.25 && wide(b) > reach * 0.1 && b.y0 < bottom - reach * 0.2 && b.y1 > top + reach * 0.2)) return null;
     // A line is a little higher than its letters.
     return { dx: line.rect.x - x - size, dy: (line.rect.y + line.rect.h / 2 - y) / size, h: line.rect.h / LINE };
   }
@@ -244,7 +259,8 @@ export class People {
       if (Math.abs(rect.x - x - size - text.dx) > 2 * cell + 1 || y < from || y + size > to || [...known, ...found].some((other) => Math.abs(other - y) < size * 0.8)) continue;
       const isBlank = mask.share(x + size + cell, y, text.dx - 2 * cell, size) < 0.03;
       const thirds = [0, 1, 2].map((k) => mask.share(x, y + (k * size) / 3, size, size / 3));
-      if (isBlank && Math.min(...thirds) > 0.06) found.push(y);
+      // A line that leads from one comment to the next is something as well, but not much.
+      if (isBlank && Math.min(...thirds) > 0.06 && mask.share(x, y, size, size) > 0.15) found.push(y);
     }
     return found;
   }
@@ -272,6 +288,7 @@ export class People {
       const text = near.length > 0 ? { dx: middle(near.map(({ dx }) => dx)), dy: middle(near.map(({ dy }) => dy)), h: middle(near.map(({ h }) => h)) } : null;
       found.push({ ...left, kind: -1, isOwn: false, isInside: false, text });
     }
+    if (found.length === 0) found.push(...this.guess());
     // A part of a picture can stand out from the rest of it.
     const sights = [...this.shapes.left, ...this.pairs];
     const isWithin = (one: Sight, other: Sight): boolean => one.image === other.image && one.size < other.size * 0.85 && (['x', 'y'] as const).every((axis) => one[axis] >= other[axis] - 3 * cell && one[axis] + one.size <= other[axis] + other.size + 3 * cell);
@@ -284,6 +301,24 @@ export class People {
     if (left && right && Math.abs(left.size - right.size) <= phone * 0.008) found.push({ ...right, kind: same?.kind ?? -1, isOwn: true, isInside: false, text: null });
     this.found = found;
     return found;
+  }
+
+  /**
+   * If hardly anybody has a picture that fills its square, several of them together still show how large
+   * it is: the text beside them begins at the same place.
+   */
+  private guess(): Column[] {
+    const { cell, phone } = this;
+    const things = [...this.vague, ...this.pairs.map(({ size, dx, dy, h, ...one }): Vague => ({ ...one, w: size, h: size, line: { x: one.x + size + dx, y: one.y + dy * size, h } }))];
+    const alike = (one: Vague): Vague[] => things.filter(({ line }) => Math.abs(line.x - one.line.x) <= 2 * cell && Math.max(line.h, one.line.h) < Math.min(line.h, one.line.h) * 1.4);
+    const [group, count] = things.map((one): [Vague[], number] => [alike(one), spotsIn(alike(one)).length]).reduce((most, one) => (one[1] > most[1] ? one : most), [[], 0]);
+    if (count < 2) return [];
+    const [left, right] = [Math.min(...group.map(({ x }) => x)), Math.max(...group.map(({ x, w }) => x + w))];
+    const [top, bottom] = [Math.min(...group.map(({ y, line }) => y - line.y)), Math.max(...group.map(({ y, h, line }) => y + h - line.y))];
+    const [size, h] = [Math.ceil(Math.max(right - left, bottom - top)), middle(group.map(({ line }) => line.h))];
+    const dx = group[0].line.x - left - size;
+    if (size > phone * 0.2 || size < h * OVER_TEXT || dx < 0) return [];
+    return [{ x: left, size, kind: 0, isOwn: false, isInside: true, text: { dx, dy: -top / size, h } }];
   }
 
   /** Puts pictures of the same size together that have text at the same place beside them. One alone could be anything. */
@@ -299,10 +334,8 @@ export class People {
       const alike = (one: Pair): Pair[] => left.filter((other) => Math.abs(other.size - one.size) <= Math.max(2 * cell, one.size * 0.04) && Math.abs(other.dx - one.dx) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.dy - one.dy) <= 0.12);
       const group = left.map(alike).reduce((most, one) => (one.length > most.length ? one : most));
       left = left.filter((one) => !group.includes(one));
-      // Overlapping screenshots show the same picture more than once.
-      const spots = group.filter((one, k) => group.findIndex((other) => one === other || (one.at !== null && other.at !== null && Math.abs(one.at - other.at) < one.size * 0.3 && Math.abs(one.x - other.x) < one.size * 0.3)) === k);
       const over = middle(group.map(({ size, h }) => size / h));
-      if (spots.length < 2 || over < OVER_EMOJI || (over < OVER_TEXT && middle(group.map(({ dx, h }) => dx / h)) < AWAY)) continue;
+      if (spotsIn(group).length < 2 || over < OVER_EMOJI || (over < OVER_TEXT && middle(group.map(({ dx, h }) => dx / h)) < AWAY)) continue;
       const [size, text] = [middle(group.map((one) => one.size)), { dx: middle(group.map(({ dx }) => dx)), dy: middle(group.map(({ dy }) => dy)), h: middle(group.map(({ h }) => h)) }];
       add(group, size, kind, text);
     }
@@ -355,6 +388,12 @@ export class People {
 }
 
 const middle = (list: number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
+
+/** One of each picture. Overlapping screenshots show the same one more than once. */
+function spotsIn<T extends { x: number; at: number | null; image: number }>(list: T[]): T[] {
+  const isSpot = (a: T, b: T): boolean => a.at !== null && b.at !== null && Math.abs(a.at - b.at) < 12 && Math.abs(a.x - b.x) < 12;
+  return list.filter((one, k) => list.findIndex((other) => one === other || isSpot(one, other)) === k);
+}
 
 /** Whether two columns are one and the same. Something behind a picture can make it look larger. */
 function isSame(a: Shape, b: Shape): boolean {

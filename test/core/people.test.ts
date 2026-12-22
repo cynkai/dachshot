@@ -268,3 +268,103 @@ describe('finding the people in a chat', () => {
     expect(found.reduce((n, p) => n + p.faces.length, 0)).toBe(6);
   });
 });
+
+describe('finding people below an article', () => {
+  interface Person {
+    who: number;
+    x: number;
+    y: number;
+    size: number;
+  }
+  const DARK: Rgb = [28, 30, 36];
+  const GREY: Rgb = [150, 154, 160];
+
+  interface Style {
+    /** Which picture somebody has. Without one, it is as if it stood in front of the page. */
+    isWhite?: boolean;
+    /** Draws a line from one picture to the next. */
+    linked?: boolean;
+    ground?: Rgb;
+  }
+
+  /** Comments with a name, a date below or behind it, and a text that begins below the picture. */
+  function comments(seed: number, width: number, height: number, list: Person[], { isWhite = false, linked = false, ground = [255, 255, 255] }: Style = {}): Pixels {
+    const image = blank(width, height, ground);
+    const rand = random(seed);
+    for (const { who, x, y, size } of list) {
+      fill(image, x - 14, y - 12, 420, 128, [255, 255, 255]);
+      if (linked) fill(image, x + size / 2 - 1, y - 30, 2, 30, [225, 228, 232]);
+      // Everybody has another picture, and nobody writes twice.
+      const color = [90 + ((who * 61) % 130), 80 + ((who * 97) % 120), 90 + ((who * 37) % 140)] as Rgb;
+      if (isWhite) for (const [dx, dy, w, h] of [[8, 1, 20, 14], [4, 14, 28, 16], [10, 30, 16, 9]]) fill(image, x + (dx * size) / 40, y + (dy * size) / 40, (w * size) / 40, (h * size) / 40, color);
+      else fill(image, x, y, size, size, color);
+      if (!isWhite) line(image, random(900 + who), x + size / 2 - 7, y + size / 2 - 8, 24, 16, [255, 255, 255]);
+      line(image, random(500 + who), x + size + 14, y + 2, 78 + ((who * 23) % 60), 14, DARK);
+      line(image, rand, x + size + 14, y + 23, 90, 11, GREY);
+      for (const k of [0, 1]) line(image, rand, x, y + size + 14 + k * 22, 200 + rand() * 180, 14, DARK);
+    }
+    return image;
+  }
+
+  const look = (image: Pixels, phone = 400): Found[] => {
+    const people = new People(phone);
+    people.look(image, 0, image.height, 0);
+    people.add(0, image, 0, image.height, 0);
+    return people.groups();
+  };
+  const isCovered = (places: Found['faces'], x: number, y: number, w: number, h: number): boolean => places.some(({ rect }) => rect.x <= x + 2 && rect.y <= y + 2 && rect.x + rect.w >= x + w - 2 && rect.y + rect.h >= y + h - 2);
+
+  const expectAll = (found: Found[], list: Person[]): void => {
+    const [faces, names] = [found.flatMap((p) => p.faces), found.flatMap((p) => p.names)];
+    for (const { who, x, y, size } of list) {
+      expect(isCovered(faces, x, y, size, size), `the picture of ${who}`).toBe(true);
+      expect(isCovered(names, x + size + 14, y + 2, 56 + ((who * 23) % 60), 11), `the name of ${who}`).toBe(true);
+    }
+    expect(faces).toHaveLength(list.length);
+    // Nothing of what they say is hidden.
+    for (const { rect } of names) expect(list.some(({ y, size }) => rect.y >= y - 6 && rect.y + rect.h <= y + size)).toBe(true);
+  };
+
+  test('finds them in the middle of a wide screen, and answers further to the right', () => {
+    const list: Person[] = [[1, 330, 40], [2, 362, 190], [3, 362, 340], [4, 394, 490], [5, 330, 640]].map(([who, x, y]) => ({ who, x, y, size: 32 }));
+    expectAll(look(comments(31, 1200, 790, list, { linked: true })), list);
+  });
+
+  test('knows those who have a larger picture than the others', () => {
+    const list: Person[] = [[1, 330, 40, 44], [2, 380, 190, 30], [3, 380, 340, 30], [4, 380, 490, 30]].map(([who, x, y, size]) => ({ who, x, y, size }));
+    const [faces, names] = [look(comments(32, 1200, 640, list)).flatMap((p) => p.faces), look(comments(32, 1200, 640, list)).flatMap((p) => p.names)];
+    for (const { x, y, size } of list.slice(1)) expect(isCovered(faces, x, y, size, size)).toBe(true);
+    expect(names.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('finds them on cards that have another colour than the page', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 36 }));
+    expectAll(look(comments(33, 480, 640, list, { ground: [226, 232, 229] })), list);
+  });
+
+  test('covers all of a picture that has the colour of the page around it', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const found = look(comments(34, 480, 640, list, { isWhite: true }));
+    const [faces, names] = [found.flatMap((p) => p.faces), found.flatMap((p) => p.names)];
+    for (const { who, x, y } of list) {
+      expect(isCovered(faces, x + 4, y + 1, 28, 38), `the picture of ${who}`).toBe(true);
+      expect(isCovered(names, x + 54, y + 2, 56 + ((who * 23) % 60), 11), `the name of ${who}`).toBe(true);
+    }
+  });
+
+  test('takes neither an emoji nor a drawing for a person', () => {
+    const image = blank(400, 700, [236, 240, 244]);
+    const rand = random(35);
+    for (let k = 0; k < 8; k++) {
+      const y = 20 + k * 84;
+      fill(image, 60, y, 300, 64, [255, 255, 255]);
+      // As high as the line, and as close to it as the next word.
+      fill(image, 74, y + 8, 20, 20, [250, 200, 60]);
+      line(image, rand, 99, y + 10, 220, 16);
+      line(image, rand, 74, y + 38, 260, 16);
+      // A ring on the wallpaper, beside every other line.
+      if (k % 2) for (const [dx, dy, w, h] of [[0, 0, 30, 2], [0, 28, 30, 2], [0, 0, 2, 30], [28, 0, 2, 30]]) fill(image, 14 + dx, y + 12 + dy, w, h, [200, 208, 216]);
+    }
+    expect(look(image)).toEqual([]);
+  });
+});

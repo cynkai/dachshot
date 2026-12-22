@@ -329,12 +329,6 @@ function widened(line: Line, width: number): Line {
 const middle = (list: number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
 const right = ({ rect }: Speaker): number => rect.x + rect.w;
 
-/** Whether the lines beside a picture have the same middle as the picture. */
-function isLevel({ rect, beside }: Speaker): boolean {
-  const last = beside[beside.length - 1]?.rect;
-  return last !== undefined && Math.abs((beside[0].rect.y + last.y + last.h) / 2 - rect.y - rect.h / 2) < rect.h * 0.1;
-}
-
 /** Where names stand in a chat, and how they are written. */
 class Usual {
   readonly tone: [number, number, number];
@@ -342,8 +336,8 @@ class Usual {
   /** Where a name begins, measured from the right side of the picture, and how far down its middle is, as a part of the height of the picture. */
   private readonly x: number;
   private readonly y: number;
-  /** Whether what is written beside a picture is as far down as the picture, however many lines there are. */
-  private readonly isCentered: boolean;
+  /** Whether names can be further up or down, because all that is written beside a picture has the same middle as the picture, however many lines it has. */
+  private readonly isFree: boolean;
   private readonly h: number;
   private readonly contrast: number;
   /** Traits by which names and messages can be told apart, with what is usual for each of them. */
@@ -353,13 +347,13 @@ class Usual {
   /** Whether what should be names is in bubbles, while everything else is not. */
   private readonly isInside: boolean;
 
-  private constructor(side: Side, names: [Speaker, Line][], speakers: Speaker[]) {
+  private constructor(side: Side, names: [Speaker, Line][], speakers: Speaker[], isFree = false) {
     this.side = side;
+    this.isFree = isFree;
     this.tone = names[0][1].tone;
     this.x = middle(names.map(([speaker, { rect }]) => rect.x - right(speaker)));
     this.h = middle(names.map(([, { rect }]) => rect.h));
     this.y = middle(names.map(([speaker, name]) => this.down(speaker, name)));
-    this.isCentered = side === 'beside' && names.filter(([speaker]) => isLevel(speaker)).length >= names.length * 0.8;
     this.contrast = middle(names.map(([, { style, ground }]) => Math.abs(style.ink * 60 - ground)));
     // Whatever is where a name could be may be one that nobody knows yet.
     const messages = speakers
@@ -398,9 +392,12 @@ class Usual {
     if (first.length === 0) return null;
     // Something behind the chat can look like a line. It is hardly ever in the place of the others.
     const rough = new Usual(side, first, speakers);
-    const names = first.filter(([speaker, line]) => rough.isInPlace(speaker, line));
+    let names = first.filter(([speaker, line]) => rough.isInPlace(speaker, line));
+    // With a date below it, a name is further up than without one. But it begins at the same place, to the pixel.
+    const isFree = names.length < first.length * 0.6 && side === 'beside' && first.every(([speaker, line]) => line.isOnPage && Math.abs(line.rect.x - right(speaker) - rough.x) <= rough.h * 0.15);
+    if (isFree) names = first;
     if (names.length < first.length * 0.6) return null;
-    const usual = new Usual(side, names, speakers);
+    const usual = new Usual(side, names, speakers, isFree);
     const isEnough = side === 'beside' && names.every(([, line]) => line.isOnPage) && people.filter((own) => names.some(([speaker]) => own.includes(speaker))).length > 1;
     return !usual.isInside && (usual.traits.length > 0 || isEnough) ? usual : null;
   }
@@ -437,7 +434,7 @@ class Usual {
     if (!this.isAsTall(line) || Math.abs(line.rect.x - right(speaker) - this.x) > this.h * 0.5) return false;
     // Above the messages, a drawing on the wallpaper can come first. That only matters if names have nothing of their own.
     if (this.side === 'above') return this.traits.length > 0 || (line === speaker.above[0] && !line.missing);
-    if (this.isCentered && line === speaker.beside[0] && isLevel(speaker)) return true;
+    if (this.isFree && line === speaker.beside[0] && line.isOnPage) return true;
     return Math.abs(this.down(speaker, line) - this.y) < (line.missing ? 0.25 : 0.14);
   }
 
