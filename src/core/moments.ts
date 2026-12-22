@@ -17,6 +17,11 @@ const TOLERANCE = 0.05;
 const NEAR = 0.01;
 /** Part of the screen by which two pictures may be apart so that one can tell which of them is further down. */
 const REACH = 0.4;
+/** Seconds that a page has to stay after a jump, so that it counts as something that was looked at. */
+const REST = 0.25;
+/** The clock at the top and the line at the bottom of a phone are the same in every app. So these parts of the height say nothing. */
+const STATUS = 0.07;
+const GESTURE = 0.035;
 
 /** The screen at one second of the recording. A small copy of it is enough. */
 export interface Frame {
@@ -94,20 +99,47 @@ export async function chooseMoments(
   };
   for await (const frame of frames) await follow(frame);
 
-  const times: number[] = [];
-  const scrolled = scenes.filter((s) => s.samples.length > 1);
-  for (const [k, { looks, samples }] of scrolled.entries()) {
+  const measured = scenes.map(({ samples }) => {
     const strips = samples.map((s) => s.strip);
-    const bars = measureBars(strips, fixedMasks(strips));
+    return strips.length > 1 ? measureBars(strips, fixedMasks(strips)) : null;
+  });
+  const used: { looks: Look[]; bars: Bars }[] = [];
+  let still = 0;
+  for (const [k, one] of scenes.entries()) {
+    const rest = one.looks[one.looks.length - 1].time - one.looks[0].time;
+    let bars = measured[k];
+    // A page can also jump, for example to the latest message. Then nothing has to be scrolled any more.
+    if (!bars && (rest >= REST || one === scene)) bars = measured.find((other, n) => other && isSameApp(one.last, scenes[n].last, other)) ?? null;
+    if (bars) used.push({ looks: one.looks, bars });
+    else if (rest >= 1) still++;
+  }
+
+  const times: number[] = [];
+  for (const [k, { looks, bars }] of used.entries()) {
     const chosen = choose(looks, bars);
     for (const [n, one] of chosen.entries()) {
-      const share = (k + (n + 1) / chosen.length) / scrolled.length;
+      const share = (k + (n + 1) / chosen.length) / used.length;
       const isEnd = n === 0 || n === chosen.length - 1;
       times.push(await find(one, bars, isEnd, look, (time) => take(time, share)));
     }
   }
-  const still = scenes.filter(({ looks, samples }) => samples.length === 1 && looks[looks.length - 1].time - looks[0].time >= 1).length;
   return { times, still };
+}
+
+/** Whether a screen has the same title and the same buttons around its content as another one, whose bars are known. */
+function isSameApp(a: Strip, b: Strip, bars: Bars): boolean {
+  if (a.rows !== b.rows || a.cols !== b.cols) return false;
+  const { cols, rows } = a;
+  let detail = 0;
+  let changed = 0;
+  for (const [from, to] of [[Math.ceil(rows * STATUS), bars.top], [rows - bars.bottom, Math.floor(rows * (1 - GESTURE))]]) {
+    for (let i = from * cols; i < to * cols - 1; i++) {
+      if (Math.abs(b.data[i + 1] - b.data[i]) <= 24) continue;
+      detail++;
+      if (Math.abs(a.data[i] - b.data[i]) > 24) changed++;
+    }
+  }
+  return detail > cols / 4 && changed < detail * 0.1;
 }
 
 /**

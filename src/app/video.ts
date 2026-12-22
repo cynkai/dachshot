@@ -78,12 +78,16 @@ async function* watch(film: Film, mayPlay: boolean, progress: (share: number) =>
     yield { time, strip };
     progress(time / film.end);
   }
+  // A busy phone records few pictures. What moved last may be on the very last one only.
+  yield { time: film.last, strip: await film.at(film.last) };
 }
 
 /** A recording that shows whichever frame is asked for. */
 class Film {
-  /** The last time at which there is something to see. */
+  /** A time shortly before the end, at which every browser has something to show. */
   end = 0;
+  /** The end itself. */
+  last = 0;
   /** Milliseconds that the latest jump took. */
   took = 0;
   /** Whether any frame was handed out while the recording was playing. */
@@ -117,7 +121,8 @@ class Film {
       video.currentTime = 1e9;
       await measured;
     }
-    this.end = Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.05) : 0;
+    this.last = Number.isFinite(video.duration) ? video.duration : 0;
+    this.end = Math.max(0, this.last - 0.05);
     [large.width, large.height] = [video.videoWidth, video.videoHeight];
     small.height = Math.round((SMALL * video.videoHeight) / video.videoWidth);
   }

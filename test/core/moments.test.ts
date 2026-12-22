@@ -138,6 +138,22 @@ describe('chooseMoments', () => {
     expect(ys.at(-1)).toBe(5500);
   });
 
+  it('keeps the place to which the page jumped, even if nothing is scrolled there', async () => {
+    const y = (t: number): number => (t < 2.5 ? path([1, 0], [2, 600])(t) : 5000);
+    // Half a second is enough. If it is where the recording ends, so is a single picture.
+    for (const end of [3, 2.52]) {
+      const { times, still } = await run(end, (t) => at(y(t)));
+      const ys = times.map(y);
+      expect([ys[0], ...ys.slice(-2), still]).toEqual([0, 600, 5000, 0]);
+    }
+    // The same is not true for another app, although the clock is the same everywhere.
+    const other = page(99, WIDTH, HEIGHT);
+    const row = WIDTH * 4;
+    other.data.set(at(0).data.subarray(0, 40 * row));
+    const { times, still } = await run(4, (t) => (t < 2.5 ? at(y(t)) : other));
+    expect([Math.max(...times) < 2.52, still]).toEqual([true, 1]);
+  });
+
   // By how many seconds the browser is wrong about the times of the pictures that it shows while playing.
   it.each([-0.4, -0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2, 0.4])('takes the right pictures when their times are off by %s', async (late) => {
     const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);

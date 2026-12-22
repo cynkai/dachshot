@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { page as makePage, screen } from '../pictures.ts';
-import { download, openSave, png, useBrowser } from './app.ts';
+import { download, openSave, png, size, useBrowser } from './app.ts';
 
 const { open, problems } = useBrowser();
 const [WIDTH, HEIGHT] = [390, 844];
@@ -18,14 +18,15 @@ const SECONDS = 4.1;
 
 /**
  * Records a page that is being scrolled, in real time, and gives the file to the app. Recordings that
- * a browser makes do not know how long they are, which is the hardest kind to read.
+ * a browser makes do not know how long they are, which is the hardest kind to read. After `busy`
+ * seconds, nothing new is recorded until the very end, as on a device that has too much to do.
  */
-async function record(page: Page, swipes: typeof SWIPES, seconds: number): Promise<void> {
+async function record(page: Page, swipes: typeof SWIPES, seconds: number, busy = seconds): Promise<void> {
   const long: Pixels = { width: WIDTH, height: HEIGHT + END, data: screen(content, 0, HEIGHT + END, chrome).data };
   long.data.set(content.data, chrome.top * WIDTH * 4);
   const source = `data:image/png;base64,${(await png(long, '')).buffer.toString('base64')}`;
   await page.evaluate(
-    async ({ source, swipes, seconds, size: [width, height], bars }) => {
+    async ({ source, swipes, seconds, busy, size: [width, height], bars }) => {
       const image = new Image();
       image.src = source;
       await image.decode();
@@ -53,12 +54,14 @@ async function record(page: Page, swipes: typeof SWIPES, seconds: number): Promi
       await new Promise<void>((resolve) => {
         const step = (): void => {
           const time = (performance.now() - started) / 1000;
-          draw(time);
+          if (time < busy || time >= seconds) draw(time);
           if (time < seconds) requestAnimationFrame(step);
           else resolve();
         };
         step();
       });
+      // The last picture is there for less than a tenth of a second.
+      await new Promise((resolve) => setTimeout(resolve, 40));
       recorder.stop();
       await stopped;
       const files = new DataTransfer();
@@ -67,7 +70,7 @@ async function record(page: Page, swipes: typeof SWIPES, seconds: number): Promi
       input.files = files.files;
       input.dispatchEvent(new Event('change'));
     },
-    { source, swipes, seconds, size: [WIDTH, HEIGHT], bars: chrome },
+    { source, swipes, seconds, busy, size: [WIDTH, HEIGHT], bars: chrome },
   );
 }
 
@@ -89,6 +92,15 @@ describe.skipIf(process.env.BROWSER === 'webkit')('a screen recording', () => {
       if (apart > 24) wrong++;
     }
     expect(wrong).toBeLessThan(content.height * 0.02);
+  });
+
+  it('loses nothing that is only on its last picture', async () => {
+    const page = await open();
+    await record(page, SWIPES, 3.6, 2.6);
+    await page.waitForSelector('body[data-stage=ready]');
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    const [, height] = await size(page);
+    expect(Math.abs(height - (chrome.top + END + VISIBLE + chrome.bottom))).toBeLessThanOrEqual(3);
   });
 
   it('is not used when nothing moves in it', async () => {
