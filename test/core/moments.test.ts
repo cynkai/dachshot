@@ -21,13 +21,13 @@ function path(...points: [number, number][]): (time: number) => number {
   };
 }
 
-/** `late` is how much newer the pictures of the first run are than the browser says. */
+/** `late` is how much newer the pictures of the first run are than the browser says, or older if it is negative. */
 async function run(duration: number, show: (time: number) => Pixels, step = 0.2, late = 0): Promise<Moments & { extra: number }> {
   let extra = 0;
   // Sixty frames per second, like a real recording.
   const strip = (time: number): Strip => toStrip(show(Math.floor(time * 60 + 0.01) / 60), 1);
   async function* frames(): AsyncGenerator<Frame> {
-    for (let time = 0; time < duration; time += step) yield { time, strip: strip(Math.min(duration, time + late)) };
+    for (let time = 0; time < duration; time += step) yield { time, strip: strip(Math.max(0, Math.min(duration, time + late))) };
     yield { time: duration, strip: strip(duration) };
   }
   const look = async (time: number): Promise<Strip> => {
@@ -140,10 +140,10 @@ describe('chooseMoments', () => {
 
   it('takes the right pictures even when the browser is wrong about their times', async () => {
     const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);
-    for (const late of [0, 0.05, 0.13, 0.2]) {
+    for (const late of [-0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2]) {
       const ys = (await run(4.5, (t) => at(y(t)), 0.2, late)).times.map(y);
-      expect(ys[0]).toBeLessThan(5);
-      expect(ys.at(-1)).toBeGreaterThan(2095);
+      // Close enough is good enough in the middle, but not where nothing else shows the rest.
+      expect([late, ys[0], ys.at(-1)]).toEqual([late, 0, 2100]);
       expect(holes(ys)).toBe(0);
     }
   });

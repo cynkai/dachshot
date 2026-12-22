@@ -12,7 +12,7 @@ const SAMPLES = 10;
 /** Seconds between two frames, and how many of them a browser can be wrong about the time of a picture. */
 const FRAME = 1 / 60;
 const FRAMES_OFF = 18;
-/** Part of the screen by which a picture may be off. Neighbours overlap by far more than that. */
+/** Part of the screen by which a picture may be off if it has neighbours on both sides. They overlap by far more than that. */
 const TOLERANCE = 0.05;
 
 /** The screen at one second of the recording. A small copy of it is enough. */
@@ -99,20 +99,29 @@ export async function chooseMoments(
     const chosen = choose(looks, bars);
     for (const [n, one] of chosen.entries()) {
       const share = (k + (n + 1) / chosen.length) / scrolled.length;
-      times.push(await find(one, bars, (time) => take(time, share)));
+      const isEnd = n === 0 || n === chosen.length - 1;
+      times.push(await find(one, bars, isEnd, (time) => take(time, share)));
     }
   }
   const still = scenes.filter(({ looks, samples }) => samples.length === 1 && looks[looks.length - 1].time - looks[0].time >= 1).length;
   return { times, still };
 }
 
-/** Takes the picture of a chosen look, if need be some frames later or earlier. */
-async function find(wanted: Look, bars: Bars, take: (time: number) => Promise<Strip>): Promise<number> {
+/**
+ * Takes the picture of a chosen look, if need be some frames later or earlier. At both ends of the
+ * page nothing else shows what is missing from it, so there it has to be at exactly the same place.
+ */
+async function find(wanted: Look, bars: Bars, isEnd: boolean, take: (time: number) => Promise<Strip>): Promise<number> {
+  let closest: { time: number; off: number } | undefined;
   for (let k = 0; k <= FRAMES_OFF * 2; k++) {
     const time = Math.max(0, wanted.time + FRAME * (k > FRAMES_OFF ? FRAMES_OFF - k : k));
-    if (isSamePlace(rowLight(await take(time)), wanted.light, bars)) return time;
+    const off = rowsOff(rowLight(await take(time)), wanted.light, bars);
+    if (off === null) continue;
+    if (off === 0 || !isEnd) return time;
+    if (!closest || off < closest.off) closest = { time, off };
   }
-  throw new Error('The recording did not show the same picture again');
+  if (!closest) throw new Error('The recording did not show the same picture again');
+  return closest.time;
 }
 
 function begin(time: number, strip: Strip): Scene {
@@ -174,20 +183,23 @@ function rowLight({ cols, rows, data }: Strip): Uint8Array {
   return light;
 }
 
-/** Whether two screens show about the same part of a page. */
-function isSamePlace(a: Uint8Array, b: Uint8Array, bars: Bars): boolean {
+/** By how many rows two screens are apart that show about the same part of a page, or `null` if they do not. */
+function rowsOff(a: Uint8Array, b: Uint8Array, bars: Bars): number | null {
   const reach = Math.round(b.length * TOLERANCE);
   const [from, to] = [bars.top + reach, b.length - bars.bottom - reach];
   let least = Infinity;
-  for (let shift = -reach; shift <= reach && least > 0; shift++) {
-    let apart = 0;
-    for (let y = from; y < to; y++) apart += Math.abs(a[y + shift] - b[y]);
-    least = Math.min(least, apart);
+  let off = 0;
+  for (let rows = 0; rows <= reach && least > 0; rows++) {
+    for (const shift of [rows, -rows]) {
+      let apart = 0;
+      for (let y = from; y < to; y++) apart += Math.abs(a[y + shift] - b[y]);
+      if (apart < least) [least, off] = [apart, rows];
+    }
   }
   // As a measure: what a movement by three rows would do to this screen.
   let threeRows = 0;
   for (let y = from; y < to - 3; y++) threeRows += Math.abs(b[y] - b[y + 3]);
-  return least <= threeRows * 0.6 + (to - from) * 0.5;
+  return least <= threeRows * 0.6 + (to - from) * 0.5 ? off : null;
 }
 
 function markedRows({ cols, rows, data }: Strip): Uint8Array {
