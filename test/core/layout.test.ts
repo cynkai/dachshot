@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { Aligner } from '../../src/core/layout.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { fill, page, screen } from '../pictures.ts';
+import { fill, numbered, page, screen } from '../pictures.ts';
 
 const content = page(31, 320, 6000);
 const chrome = { top: 60, bottom: 50 };
@@ -51,6 +51,34 @@ describe('arranging screenshots', () => {
     const layout = align([0, 380, 380, 760].map(shot)).arrange();
     expect(layout.duplicates).toHaveLength(1);
     expect(layout.joins.map((j) => j.offset)).toEqual([380, 380]);
+  });
+
+  test('leaves it out as well when there is nothing else to compare it with', () => {
+    // The clock went on in the meantime.
+    for (const shots of [
+      [shot(500), shot(500)],
+      [shot(500, 1), shot(500, 2), shot(500, 3)],
+    ]) {
+      const layout = align(shots).arrange();
+      expect(layout.order).toEqual([0]);
+      expect(layout.duplicates).toHaveLength(shots.length - 1);
+    }
+  });
+
+  test('keeps screens apart that look the same but for a small number', () => {
+    // Scrolled by whole entries, so that everything else on them is in the same place.
+    const list = numbered(390, 25);
+    for (const scrolls of [
+      [0, 360],
+      [0, 240, 600],
+      [0, 360, 720, 960, 1320],
+    ]) {
+      const layout = align(scrolls.map((y, k) => screen(list, y, 844, { top: 80, bottom: 60, clock: k }))).arrange();
+      expect(layout.duplicates).toEqual([]);
+      expect(layout.order).toEqual(scrolls.map((_, k) => k));
+      expect(layout.joins.map((j) => j.offset)).toEqual(scrolls.slice(1).map((y, k) => y - scrolls[k]));
+      expect(layout.joins.every((j) => j.confidence !== 'none')).toBe(true);
+    }
   });
 
   test('handles nothing at all and a single screenshot', () => {

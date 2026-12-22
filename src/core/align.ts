@@ -1,9 +1,7 @@
 import { fftOfSize } from './fft.ts';
-import { type Bars, comparedColumns, type Prepared, type Spectrum } from './signature.ts';
+import { type Bars, comparedColumns, type Prepared, REACH, type Spectrum } from './signature.ts';
 import type { Match, PairResult } from './types.ts';
 
-/** Vertical distance over which brightness is compared, in rows. */
-const REACH = 3;
 /** Brightness steps weaker than this are ignored as noise. */
 const NOISE = 10;
 /** Stronger steps count no more than this, so a few harsh edges cannot decide on their own. */
@@ -160,8 +158,7 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
   const { cols } = a.strip;
   const A = a.strip.data;
   const B = b.strip.data;
-  const FA = a.fixed;
-  const FB = b.fixed;
+  const [IA, IB] = [a.ignored, b.ignored];
   const [x0, x1] = comparedColumns(cols);
   const reach = REACH * cols;
   const from = Math.max(0, offset) + bars.top;
@@ -197,7 +194,7 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
       let ga = A[i + reach] - va;
       let gb = B[j + reach] - vb;
       if (ga <= NOISE && ga >= -NOISE && gb <= NOISE && gb >= -NOISE) continue;
-      if (FA[i] || FB[j]) continue;
+      if (IA[i] || IB[j]) continue;
       if (va - vb > 2 || vb - va > 2) differs++;
       if (ga > CLAMP) ga = CLAMP;
       else if (ga < -CLAMP) ga = -CLAMP;

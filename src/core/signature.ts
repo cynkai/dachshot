@@ -1,6 +1,8 @@
 import { fftOfSize, nextPowerOfTwo } from './fft.ts';
 import type { Strip } from './types.ts';
 
+/** Vertical distance over which brightness is compared, in rows. */
+export const REACH = 3;
 /** Luminance steps smaller than this are treated as blank. */
 export const EDGE = 12;
 const STEP = 8;
@@ -28,6 +30,8 @@ export interface Prepared {
   strip: Strip;
   /** 1 where the pixel stays put while the rest of the screen scrolls. */
   fixed: Uint8Array;
+  /** 1 where comparing with the row `REACH` further down would touch something fixed. */
+  ignored: Uint8Array;
   full: Spectrum;
   head: Spectrum;
   tail: Spectrum;
@@ -49,7 +53,10 @@ export function fixedMasks(strips: Strip[]): Uint8Array[] {
   const groups = new Map<number, number[]>();
   strips.forEach((s, i) => {
     const list = groups.get(s.rows);
-    if (list) list.push(i);
+    // The same screen twice has everything in the same place, which says nothing about what scrolls.
+    const twin = list?.find((other) => isSameScreen(strips[other], s));
+    if (twin !== undefined) masks[i] = masks[twin];
+    else if (list) list.push(i);
     else groups.set(s.rows, [i]);
   });
   for (const members of groups.values()) {
@@ -60,6 +67,24 @@ export function fixedMasks(strips: Strip[]): Uint8Array[] {
     if (members.length >= 3 && hasWallpaper(strips, members, masks)) markFixed(strips, members, 2, masks);
   }
   return masks;
+}
+
+/** True when nothing differs but the clock, and perhaps something as small as a blinking cursor. */
+function isSameScreen(a: Strip, b: Strip): boolean {
+  const { cols, rows } = a;
+  const [x0, x1] = comparedColumns(cols);
+  let [left, right, top] = [cols, 0, rows];
+  for (let y = Math.floor(rows * 0.07); y < rows; y++) {
+    for (let x = x0, i = y * cols + x0; x < x1; x++, i++) {
+      const d = a.data[i] - b.data[i];
+      if (d <= 40 && d >= -40) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      if (right - left > cols * 0.2 || y - top > rows * 0.05) return false;
+    }
+  }
+  return true;
 }
 
 const SAMPLE = 12;
@@ -230,6 +255,7 @@ export function prepare(strip: Strip, fixed: Uint8Array, maxRows: number): Prepa
   return {
     strip,
     fixed,
+    ignored: reachesFixed(fixed, strip.cols),
     full: spectrum(features, 0, rows, nextPowerOfTwo(maxRows * 2)),
     head: spectrum(features, 0, Math.min(end, rows), nextPowerOfTwo(end * 2)),
     tail: spectrum(features, Math.max(0, rows - end), rows, nextPowerOfTwo(end * 2)),
@@ -237,6 +263,12 @@ export function prepare(strip: Strip, fixed: Uint8Array, maxRows: number): Prepa
     periods: selfSimilarShifts(features, rows, nextPowerOfTwo(maxRows * 2)),
     repetition: 0,
   };
+}
+
+function reachesFixed(fixed: Uint8Array, cols: number): Uint8Array {
+  const ignored = fixed.slice();
+  for (let k = 1; k <= REACH; k++) for (let i = 0, j = k * cols; j < fixed.length; i++, j++) ignored[i] |= fixed[j];
+  return ignored;
 }
 
 /** Signed brightness steps between a row and the next one, summed per horizontal bin. */

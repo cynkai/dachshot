@@ -63,6 +63,17 @@ export function page(seed: number, width: number, height: number): Pixels {
   return image;
 }
 
+/** A list whose entries, 120 rows each, differ only by a small number. */
+export function numbered(width: number, entries: number): Pixels {
+  const image = blank(width, entries * 120);
+  for (let k = 0; k < entries; k++) {
+    line(image, random(7), 20, 20 + k * 120, 220);
+    line(image, random(8), 20, 50 + k * 120, 280);
+    line(image, random(100 + k), width - 60, 20 + k * 120, 40);
+  }
+  return image;
+}
+
 export interface Chrome {
   top?: number;
   bottom?: number;

@@ -33,11 +33,11 @@ Measured on test screens that played no part in the development:
 
 | | |
 |---|---|
-| Overlaps found, and joined to within a pixel or two | 385 of 392 |
-| The same after shuffling the screenshots | 383 of 392 |
-| Overlaps of a tenth of the screen or more | 349 of 351 |
+| Overlaps found, and joined to within a pixel or two | 384 of 392 |
+| The same after shuffling the screenshots | 378 of 392 |
+| Overlaps of a tenth of the screen or more | 348 of 351 |
 | Wrong joins that were called certain | **0** |
-| Joins that you would be asked to check | 63, of which 58 were right |
+| Joins that you would be asked to check | 60, of which 54 were right |
 | Identical profile pictures found after tapping one | 753 of 753 |
 | Identical names found after tapping one | 771 of 775 |
 | Other names hidden by mistake | 5 of 6,081 |
