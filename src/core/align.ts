@@ -302,7 +302,15 @@ export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose 
   }
   best(exact);
   const [first] = exact;
-  return { best: first ?? null, others: exact.slice(1), loose, ...(first && weigh(a, b, first, bars, loose)), repeated: first !== undefined && isRepeated(a, b, first, offsets) };
+  const result: PairResult = { best: first ?? null, others: exact.slice(1), loose };
+  if (first && isConvincing(first, even, a.strip.rows)) Object.assign(result, weigh(a, b, first, bars, loose), { repeated: isRepeated(a, b, first, offsets) });
+  return result;
+}
+
+/** Whether two screenshots agree so well at one offset that only a coincidence could explain it otherwise. `even` is the agreement that proves nothing. */
+export function isConvincing({ from, to, runPurity, runScore, stray }: Match, even: number, rows: number): boolean {
+  // One repeated message can match perfectly by accident, so it also takes some height.
+  return runPurity > even + (1 - even) * 0.6 && runScore > WORTH && stray < runScore * 0.1 && to - from >= rows * 0.05;
 }
 
 /** More empty rows than this part of the screen are between two different things. */
@@ -318,8 +326,7 @@ const LITTLE = 400;
  * What the stretch is worth in which two screenshots agree. The same photo or sticker can be there
  * twice, with something else below it each time. It has so much detail that this would hardly count.
  */
-function weigh(a: Prepared, b: Prepared, { offset, from, to, runScore }: Match, bars: Bars, loose: boolean): Pick<PairResult, 'isPicture' | 'worth'> {
-  if (runScore < WORTH) return {};
+function weigh(a: Prepared, b: Prepared, { offset, from, to }: Match, bars: Bars, loose: boolean): Pick<PairResult, 'isPicture' | 'worth'> {
   // This leaves behind what every row says.
   verify(a, b, offset, bars, 1, loose);
   const start = Math.max(0, offset) + bars.top;
@@ -353,7 +360,7 @@ function isRepeated(a: Prepared, b: Prepared, { offset, from, to, runScore }: Ma
   const fits = (other: number, start: number, end: number): boolean => {
     const [first, last] = [Math.max(0, other), Math.min(a.strip.rows, b.strip.rows + other) - REACH];
     const [top, bottom] = [Math.max(0, start - first), Math.max(0, last - end)];
-    return start < last && end > first && verify(a, b, other, { top, bottom, softTop: top, softBottom: bottom }).score > runScore * TWICE;
+    return start < last && end > first && verify(a, b, other, { top, bottom, softTop: top, softBottom: bottom }, 4).score > runScore * TWICE;
   };
   return offsets.some((other) => Math.abs(other - offset) > 3 && (fits(other, from, to) || fits(other, from - offset + other, to - offset + other)));
 }

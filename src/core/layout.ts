@@ -1,4 +1,4 @@
-import { affinity, breakEven, matchPair, measureRepetition, verify } from './align.ts';
+import { affinity, breakEven, isConvincing, matchPair, measureRepetition, verify } from './align.ts';
 import { columnsInPlace, hasRoomForColumns, NO_COLUMNS, type Still, stillSides } from './sides.ts';
 import { type Bars, comparedColumns, fixedMasks, hasWallpaper, isSameScreen, measureBars, ownBars, type Prepared, prepare, type Range } from './signature.ts';
 import { type Confidence, type Match, NO_MARGINS, type PairResult, type Strip } from './types.ts';
@@ -478,11 +478,10 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   const convincing = even + (1 - even) * 0.6;
   // The same message can be on the screen twice. Wherever that alone fits nearly as well, it proves nothing.
   const rival = Math.max(0, ...result.others.filter((o) => o.purity >= even || o.runPurity > convincing).map((o) => o.runScore));
-  // One repeated message can match perfectly by accident, so certainty also needs some height.
+  const certain = isConvincing(m, even, a.strip.rows) && m.stray < (result.worth ?? Infinity) * 0.15;
   const tall = m.to - m.from >= a.strip.rows * 0.06;
-  const certain = m.runPurity > convincing && m.runScore > 1200 && m.stray < Math.min(m.runScore * 0.1, (result.worth ?? Infinity) * 0.15);
   // Below a keyboard that only one of them shows, anything could be. So this is never called certain.
-  if (result.loose) return neighbours && certain && m.to - m.from >= a.strip.rows * 0.05 && rival < m.runScore * 0.5 ? 'check' : 'none';
+  if (result.loose) return neighbours && certain && rival < m.runScore * 0.5 ? 'check' : 'none';
   if (certain && tall && rival < m.runScore * 0.5 && !result.repeated && !result.isPicture) return 'exact';
   if (!neighbours) return 'none';
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
