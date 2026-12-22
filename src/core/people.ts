@@ -116,7 +116,7 @@ export class People {
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
           const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
-          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y });
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above, isFirst: k === 0 }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y });
           continue;
         }
         rect.y = Math.max(0, rect.y);
@@ -127,7 +127,7 @@ export class People {
         const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, at, spot: known?.spot ?? this.faces.length, beside, area, above, seen: { ...whole, y: first, h: bottom - first } });
+        this.faces.push({ image, ...piece, at, spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }

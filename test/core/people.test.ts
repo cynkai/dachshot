@@ -121,6 +121,25 @@ describe('finding the people in a chat', () => {
     expect(alone.map((p) => p.names.length)).toEqual([1, 1]);
   });
 
+  test('needs only one screenshot on which everybody speaks once', () => {
+    // The rows from 120 to 480: person 1, person 0 and person 2.
+    const part = (shot: Pixels): Pixels => ({ width: 400, height: 360, data: shot.data.slice(120 * 1600, 480 * 1600) });
+    const names = find([part(chat(21))]).map((p) => p.names);
+    expect(names.map((list) => list.length)).toEqual([1, 1, 1]);
+    expect(rows(names.flat())).toEqual([expect.closeTo(10, -1), expect.closeTo(140, -1), expect.closeTo(250, -1)]);
+    // Without names, the messages stand where the names would be.
+    expect(find([part(chat(21, { names: false }))]).flatMap((p) => p.names)).toEqual([]);
+  });
+
+  test('does not take two messages for a name that begin with the same word', () => {
+    const shot = runs(10, [[0, 1], [1, 2], [0, 1]]);
+    // Both messages of person 0 begin alike, and in another size than the names above them.
+    for (const y of [36, 216]) line(shot, random(3), 74, y + 10, 40, 16, [20, 20, 24]);
+    const names = find([shot]).map((p) => p.names);
+    expect(names.map((list) => list.length)).toEqual([2, 1]);
+    expect(names.flat().every(({ rect }) => rect.h < 19)).toBe(true);
+  });
+
   test('finds a name whose picture is below the bar', () => {
     const shots = [runs(4, [[0, 1], [1, 2], [0, 2], [1, 3]]), runs(5, [[1, 1], [0, 2]])];
     // The last picture of the first one starts at row 406.

@@ -13,15 +13,18 @@ const DEEPEST = { phone: 0.3, wide: 0.27 };
  */
 export function endOfBar({ width, height, data }: Pixels, phone: number): number {
   const step = Math.max(1, Math.round(width / 200));
+  let end = 0;
   for (let y = Math.round(phone * 0.1); y < Math.min(height - 1, phone * 0.36); y++) {
+    // Compression works in blocks, so its traces begin a few rows before the line does.
+    if (end > 0 && y > end + phone * 0.012) break;
     let [same, count] = [0, 0];
     for (let x = 0; x < width; x += step, count++) {
       const p = (y * width + x) * 4;
       if ([0, 1, 2].some((c) => Math.abs(data[p + width * 4 + c] - data[p + c]) > 3)) same++;
     }
-    if (same > count * 0.92) return y + 1;
+    if (same > count * 0.92) end = y + 1;
   }
-  return 0;
+  return end;
 }
 
 /**

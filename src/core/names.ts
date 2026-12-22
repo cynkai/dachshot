@@ -20,8 +20,9 @@ export interface Written {
 /** A line of text that may be a name. */
 export interface Line extends Written {
   area: Area;
-  /** Brightness of what is behind the letters. */
+  /** Brightness of what is behind the letters, and whether that is the page itself instead of a bubble. */
   ground: number;
+  isOnPage: boolean;
   style: Style;
   tone: [number, number, number];
 }
@@ -40,6 +41,8 @@ export interface Speaker {
    * of several messages in a row, and the name above the first one.
    */
   above: Line[];
+  /** Whether it is the first picture of its screenshot. Then `above` can begin in the middle of what somebody says. */
+  isFirst: boolean;
 }
 
 export interface Name extends Place {
@@ -99,7 +102,10 @@ function lineAt(area: Area, { rect: place, missing }: Written, pixels: Pixels): 
     const x = Math.max(0, rect.x - pad);
     Object.assign(rect, { x, w: Math.min(pixels.width, rect.x + rect.w + pad) - x, y: top, h: Math.max(1, end - top) });
   }
-  return { rect, missing, area, ground, style, tone: toneOf(pixels, rect) };
+  // The strip along the edge of the screen is empty in every chat.
+  const [r, g, b] = toneOf(pixels, { x: 2, y: rect.y, w: 6, h: rect.h });
+  const isOnPage = Math.abs((77 * r + 150 * g + 29 * b) / 256 - ground) < 8;
+  return { rect, missing, area, ground, isOnPage, style, tone: toneOf(pixels, rect) };
 }
 
 /** Moves the upper and the lower edge of a line to where its letters begin and end. Of small letters, only a part may have been recognised. */
@@ -203,7 +209,7 @@ export function findNames(people: Speaker[][], tails: Line[][], strangers: Speak
     found = found.map((one, k) => (one && !isRight(one) ? sameNames(people[k], others(k), side, usual!) : one));
   } else {
     for (side of ['beside', 'above'] as const) {
-      usual = Usual.guess(speakers, side);
+      usual = Usual.guess(people, side);
       if (usual) break;
     }
   }
@@ -277,18 +283,23 @@ function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual
   if (!best) return null;
   const { line: name, width, core } = best;
   const names = new Map<Speaker, Line>();
+  let share = 0;
   for (const speaker of speaking) {
     for (const line of linesOf(speaker)) {
       const { length, dx } = line === name ? { length: width, dx: 0 } : commonStart(name, line);
       if (length < core * 0.9) continue;
       // The first letters are not always a part of the line, and a speck in front of them can be one.
       // Whatever follows the part that is the same may still be a part of the name.
+      share += Math.min(1, width / line.rect.w);
       const [from, start] = [line.rect.x, line.rect.x + dx];
       const x = Math.min(from, start);
       names.set(speaker, { ...line, rect: { ...line.rect, x, w: Math.max(start + length, Math.min(start + width, from + line.rect.w)) - x } });
       break;
     }
   }
+  share /= Math.max(1, names.size);
+  // Two messages can begin with the same word, and then they go on.
+  if (share < 0.3 && bySpot([...names.keys()]).length < 3) return null;
   return { name, width, core, names };
 }
 
@@ -327,6 +338,10 @@ class Usual {
   private readonly contrast: number;
   /** Traits by which names and messages can be told apart, with what is usual for each of them. */
   private readonly traits: { trait: keyof Style; name: number; message: number }[];
+  /** Whether there were no messages to compare the names with. */
+  private readonly isAlone: boolean;
+  /** Whether what should be names is in bubbles, while everything else is not. */
+  private readonly isInside: boolean;
 
   private constructor(side: Side, names: [Speaker, Line][], speakers: Speaker[]) {
     this.side = side;
@@ -337,11 +352,20 @@ class Usual {
     this.contrast = middle(names.map(([, { style, ground }]) => Math.abs(style.ink * 60 - ground)));
     // Whatever is where a name could be may be one that nobody knows yet.
     const messages = speakers
-      .flatMap((s) => (side === 'above' ? [...s.above.slice(1), ...s.beside.filter((line) => line.rect.y !== s.above[0]?.rect.y)] : s.beside.filter((line) => this.down(s, line) > this.y + 0.2)))
-      .filter((line) => !line.missing);
-    this.traits = messages.length < 2 ? [] : TRAITS.map((trait) => ({ trait, name: middle(names.map(([, { style }]) => style[trait])), message: middle(messages.map(({ style }) => style[trait])) })).filter(({ trait, name, message }) => {
+      .flatMap((s) => {
+        if (side === 'above') return [...s.above.slice(1), ...s.beside.filter((line) => line.rect.y !== s.above[0]?.rect.y)];
+        // Between two pictures, there is what the first of the two has said.
+        return [...s.beside.filter((line) => this.down(s, line) > this.y + 0.2), ...s.above.filter((line) => this.down(s, line) < this.y - 0.5)];
+      })
+      // A single sign is no message, but for example a button below one.
+      .filter((line) => !line.missing && line.rect.w > line.rect.h);
+    this.isAlone = messages.length < 2;
+    // Messages can be in bubbles while names are not, but never the other way round.
+    const onPage = (lines: Line[]): number => lines.filter((line) => line.isOnPage).length / Math.max(1, lines.length);
+    this.isInside = onPage(names.map(([, line]) => line)) < 0.3 && onPage(messages) > 0.3;
+    this.traits = this.isAlone ? [] : TRAITS.map((trait) => ({ trait, name: middle(names.map(([, { style }]) => style[trait])), message: middle(messages.map(({ style }) => style[trait])) })).filter(({ trait, name, message }) => {
       const isName = ({ style }: Line): boolean => Math.abs(style[trait] - name) < Math.abs(style[trait] - message);
-      return Math.abs(name - message) >= 1 && names.filter(([, line]) => isName(line)).length >= names.length * 0.85 && messages.filter(isName).length <= messages.length * 0.15;
+      return Math.abs(name - message) >= 1 && names.filter(([, line]) => isName(line)).length >= names.length * 0.85 && messages.filter(isName).length <= messages.length * 0.25;
     });
   }
 
@@ -350,18 +374,34 @@ class Usual {
     return names.length > 0 ? new Usual(side, names, speakers) : null;
   }
 
-  /** The first lines may all be names, even if none of them was seen twice. That shows if they are written in another way than everything else. */
-  static guess(speakers: Speaker[], side: Side): Usual | null {
-    const names = speakers.flatMap((s): [Speaker, Line][] => (s[side].length > 0 && !s[side][0].missing ? [[s, s[side][0]]] : []));
-    if (names.length === 0) return null;
+  /**
+   * The first lines may all be names, even if none of them was seen twice. That shows if they are
+   * written in another way than everything else. Where there is nothing else, it is enough that
+   * several people have one in the same place, and not in a bubble.
+   */
+  static guess(people: Speaker[][], side: Side): Usual | null {
+    const speakers = people.flat();
+    const all = speakers.flatMap((s): [Speaker, Line][] => (s[side].length > 0 && !s[side][0].missing ? [[s, s[side][0]]] : []));
+    const later = all.filter(([speaker]) => side === 'beside' || !speaker.isFirst);
+    const first = later.length > 1 ? later : all;
+    if (first.length === 0) return null;
+    // Something behind the chat can look like a line. It is hardly ever in the place of the others.
+    const rough = new Usual(side, first, speakers);
+    const names = first.filter(([speaker, line]) => rough.isInPlace(speaker, line));
+    if (names.length < first.length * 0.6) return null;
     const usual = new Usual(side, names, speakers);
-    return usual.traits.length > 0 ? usual : null;
+    const isEnough = side === 'beside' && usual.isAlone && names.every(([, line]) => line.isOnPage) && people.filter((own) => names.some(([speaker]) => own.includes(speaker))).length > 1;
+    return !usual.isInside && (usual.traits.length > 0 || isEnough) ? usual : null;
   }
 
   /** Whether a line is written like a name. */
   isWritten(line: Line): boolean {
-    // Letters of some languages are half as tall again as those of others.
-    return (line.missing !== null || Math.max(line.rect.h, this.h) <= Math.min(line.rect.h, this.h) * 1.5) && this.isAlike(line);
+    return this.isAsTall(line) && this.isAlike(line);
+  }
+
+  /** Whether a line is about as tall as a name. Letters of some languages are half as tall again as those of others. */
+  private isAsTall({ rect: { h }, missing }: Line): boolean {
+    return missing !== null || Math.max(h, this.h) <= Math.min(h, this.h) * 1.5;
   }
 
   /** Whether a line is closer to the names than to the messages in all that makes them different. How tall it is counts only if all of it can be seen. */
@@ -379,10 +419,14 @@ class Usual {
 
   /** Whether a line is also where the name of somebody should be. */
   fits(speaker: Speaker, line: Line): boolean {
-    if (Math.abs(line.rect.x - speaker.rect.x - this.x) > this.h * 0.5) return false;
+    return this.isInPlace(speaker, line) && this.isAlike(line);
+  }
+
+  private isInPlace(speaker: Speaker, line: Line): boolean {
+    if (!this.isAsTall(line) || Math.abs(line.rect.x - speaker.rect.x - this.x) > this.h * 0.5) return false;
     // Above the messages, a drawing on the wallpaper can come first. That only matters if names have nothing of their own.
-    const isThere = this.side === 'above' ? this.traits.length > 0 || (line === speaker.above[0] && !line.missing) : Math.abs(this.down(speaker, line) - this.y) < (line.missing ? 0.25 : 0.14);
-    return isThere && this.isWritten(line);
+    if (this.side === 'above') return this.traits.length > 0 || (line === speaker.above[0] && !line.missing);
+    return Math.abs(this.down(speaker, line) - this.y) < (line.missing ? 0.25 : 0.14);
   }
 
   /** The name that goes with a picture, if there is one. It can be known how wide it is, or how wide it should be at least if a bar covers most of it. */
