@@ -1,0 +1,126 @@
+import type { App } from './app.ts';
+import { button, h, openDialog } from './dom.ts';
+import { t } from './language.ts';
+import { joinKey, openJoins } from './model.ts';
+
+/** Shows where two screenshots meet and lets the user move the lower one. */
+export function openJoinDialog(app: App, position: number): void {
+  const doc = app.doc!;
+  const original = doc.joins[position];
+  const { upper, lower } = original;
+  let join = original;
+  /** Offset while the picture is being moved, before the join is worked out again. */
+  let moving: number | null = null;
+  let turn = 0;
+  let checks = 0;
+
+  const picture = (id: number, name: string): HTMLImageElement => h('img', { src: app.shots.get(id)!.url, alt: '', class: name, draggable: 'false' });
+  const above = picture(upper, 'meet-upper');
+  const below = picture(lower, 'meet-lower');
+  const ghost = picture(lower, 'meet-ghost');
+  const view = h('div', { class: 'meet', tabindex: 0, role: 'group', 'aria-label': t.joinView }, above, ghost, h('div', { class: 'meet-below' }, below), h('div', { class: 'meet-line', 'aria-hidden': 'true' }));
+  const state = h('p', { class: 'join-state' });
+  const agreement = h('p', { class: 'join-agreement', 'aria-live': 'polite' });
+  const another = button(t.another, { onclick: () => void tryAnother() });
+  const apart = button(t.apart, { onclick: () => void place(null) });
+  const accept = button(t.looksRight, { class: 'primary', icon: 'check', onclick: () => void finish() });
+
+  const dialog = openDialog(t.joinTitle(position + 1, position + 2), t.close, [
+    state,
+    view,
+    h('div', { class: 'meet-tools' }, button(t.up, { icon: 'up', quiet: true, class: 'round', onclick: () => void nudge(-1) }), agreement, button(t.down, { icon: 'down', quiet: true, class: 'round', onclick: () => void nudge(1) })),
+    h('p', { class: 'hint' }, t.joinDrag),
+    h('footer', {}, another, apart, accept),
+  ]);
+  dialog.classList.add('join-dialog');
+
+  const offsets = [...new Set([...(original.confidence === 'none' ? [] : [original.offset]), ...original.alternatives])];
+  const limit = doc.rows[upper] - 1;
+
+  function draw(): void {
+    const scale = view.clientWidth / doc.width;
+    const middle = view.clientHeight / 2;
+    const offset = moving ?? join.offset;
+    const top = middle - join.seam * scale;
+    above.style.setProperty('transform', `translateY(${top}px)`);
+    below.style.setProperty('transform', `translateY(${top + offset * scale - middle}px)`);
+    ghost.style.setProperty('transform', `translateY(${top + offset * scale}px)`);
+    view.classList.toggle('moving', moving !== null);
+    view.classList.toggle('apart', moving === null && join.confidence === 'none');
+
+    const approved = doc.approved.includes(joinKey(join));
+    state.textContent = join.confidence === 'exact' ? t.joinExact : join.confidence === 'none' ? t.joinNone : approved ? t.joinApproved : t.joinCheck;
+    state.className = `join-state state-${join.confidence === 'check' && approved ? 'approved' : join.confidence}`;
+    another.disabled = offsets.filter((o) => o !== join.offset || join.confidence === 'none').length === 0;
+    apart.disabled = moving === null && join.confidence === 'none';
+    void showAgreement(offset, moving === null && join.confidence === 'none');
+  }
+
+  async function showAgreement(offset: number, isApart: boolean): Promise<void> {
+    const check = ++checks;
+    if (isApart) {
+      agreement.textContent = '';
+      return;
+    }
+    const share = await app.client.call('agreement', [upper, lower, offset]);
+    if (check === checks) agreement.textContent = t.agreement(Math.max(0, Math.round(share * 100)));
+  }
+
+  async function place(offset: number | null): Promise<void> {
+    [join] = await app.client.call('stitch', [[upper, lower], [offset]]);
+    moving = null;
+    draw();
+  }
+
+  async function nudge(by: number): Promise<void> {
+    await place(clamp(join.offset + by));
+  }
+
+  async function tryAnother(): Promise<void> {
+    const choices = offsets.filter((o) => join.confidence === 'none' || o !== join.offset);
+    if (choices.length > 0) await place(choices[turn++ % choices.length]);
+  }
+
+  async function finish(): Promise<void> {
+    accept.disabled = true;
+    await app.setJoin(position, join.confidence === 'none' ? null : join.offset);
+    dialog.close();
+    const next = openJoins(app.doc!)[0];
+    if (next !== undefined) app.showJoin(next);
+  }
+
+  function clamp(offset: number): number {
+    return Math.max(1, Math.min(limit, Math.round(offset)));
+  }
+
+  let grab: { y: number; offset: number } | null = null;
+  view.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    grab = { y: event.clientY, offset: join.offset };
+    view.setPointerCapture(event.pointerId);
+  });
+  view.addEventListener('pointermove', (event) => {
+    if (!grab) return;
+    moving = clamp(grab.offset + ((event.clientY - grab.y) * doc.width) / view.clientWidth);
+    draw();
+  });
+  const release = (): void => {
+    if (!grab) return;
+    grab = null;
+    if (moving === null) return;
+    // Close to a clear match, the picture jumps into place by itself.
+    const dropped = moving;
+    void app.client.call('snap', [upper, lower, dropped]).then(place);
+  };
+  view.addEventListener('pointerup', release);
+  view.addEventListener('pointercancel', release);
+  view.addEventListener('keydown', (event) => {
+    const by = { ArrowUp: -1, ArrowDown: 1, PageUp: -20, PageDown: 20 }[event.key];
+    if (by === undefined) return;
+    event.preventDefault();
+    void nudge(by);
+  });
+  const resize = new ResizeObserver(draw);
+  resize.observe(view);
+  dialog.addEventListener('close', () => resize.disconnect());
+}

@@ -1,8 +1,8 @@
-import type { Plan } from './plan.ts';
+import type { ByImage, Plan } from './plan.ts';
 import type { Strip } from './types.ts';
 
 /** How much would be damaged by cutting the result above each row: 0 for empty rows. */
-export function cutCosts(plan: Plan, strips: Strip[]): Float32Array {
+export function cutCosts(plan: Plan, strips: ByImage<Strip>): Float32Array {
   const costs = new Float32Array(plan.height);
   for (const { image, from, to, y } of plan.slices) {
     const { cols, data } = strips[image];

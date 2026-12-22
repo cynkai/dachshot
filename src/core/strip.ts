@@ -30,3 +30,10 @@ export function toStrip(image: Pixels, group = columnGroup(image.width)): Strip 
   }
   return { cols, rows: height, data: out };
 }
+
+/** The width most images have. Of several equally common ones, the largest. */
+export function commonWidth(widths: number[]): number {
+  const counts = new Map<number, number>();
+  for (const w of widths) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+}

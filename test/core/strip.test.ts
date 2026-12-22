@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { columnGroup, toStrip } from '../../src/core/strip.ts';
+import { columnGroup, commonWidth, toStrip } from '../../src/core/strip.ts';
 import { blank, fill } from '../pictures.ts';
 
 test('keeps every row and averages columns down to about 360', () => {
@@ -25,4 +25,10 @@ test('averages the columns of a group and ignores leftovers', () => {
   const strip = toStrip(image, 2);
   expect(strip.cols).toBe(2);
   expect([...strip.data]).toEqual([100, 0, 100, 0]);
+});
+
+test('goes with the width most images have, and with the larger one in doubt', () => {
+  expect(commonWidth([1080, 720, 1080])).toBe(1080);
+  expect(commonWidth([720, 1080])).toBe(1080);
+  expect(commonWidth([1440, 720, 720])).toBe(720);
 });

@@ -1,4 +1,6 @@
-import type { Plan, Rect } from './plan.ts';
+import type { Join } from './layout.ts';
+import { type ByImage, type Place, type Plan, type Rect, sameSpot } from './plan.ts';
+import type { Bars } from './signature.ts';
 
 export type CoverStyle = 'mosaic' | 'solid';
 
@@ -10,6 +12,51 @@ export interface Cover extends Rect {
   style: CoverStyle;
   /** Average colour of what is hidden. Nothing else about it is kept. */
   tone: [number, number, number];
+}
+
+/** One thing that was hidden, everywhere it was found. */
+export interface Hidden {
+  group: number;
+  style: CoverStyle;
+  tone: [number, number, number];
+  places: Place[];
+}
+
+export interface Arrangement {
+  order: number[];
+  joins: Join[];
+  rows: ByImage<number>;
+  bars: Bars;
+}
+
+/**
+ * Everything that has to be painted over. Neighbouring screenshots overlap, so a spot that is hidden
+ * on one of them is hidden on the others too, whichever of them ends up being shown.
+ */
+export function coversFor(hidden: Hidden[], { order, joins, rows, bars }: Arrangement): Cover[] {
+  const covers: Cover[] = [];
+  for (const { group, style, tone, places } of hidden) {
+    const own: Cover[] = [];
+    for (const place of places) {
+      for (const { image, rect } of sameSpot(place, order, joins, rows, bars)) {
+        if (!own.some((c) => c.image === image && sameRect(c, rect))) own.push({ image, ...rect, group, style, tone });
+      }
+    }
+    covers.push(...own);
+  }
+  return covers;
+}
+
+/** Takes a screenshot out without losing what was hidden by way of it. */
+export function withoutImage(hidden: Hidden[], image: number, { order, joins, rows, bars }: Arrangement): Hidden[] {
+  return hidden.map((h) => {
+    const moved = h.places.filter((p) => p.image === image).flatMap((p) => sameSpot(p, order, joins, rows, bars));
+    return { ...h, places: [...h.places, ...moved].filter((p) => p.image !== image) };
+  });
+}
+
+function sameRect(a: Rect, b: Rect): boolean {
+  return Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
 }
 
 /** Side of one mosaic tile. */

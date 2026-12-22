@@ -25,6 +25,9 @@ export interface Layout {
   duplicates: number[];
 }
 
+/** Distance between two neighbours. `null` keeps them apart, `'auto'` looks for the overlap. */
+export type Offset = number | null | 'auto';
+
 /** Pairs further apart than this in the given order are only compared when few images were added. */
 const WINDOW = 6;
 const COMPARE_ALL_UP_TO = 16;
@@ -34,12 +37,16 @@ export class Aligner {
   readonly bars: Bars;
   private readonly cache = new Map<string, PairResult>();
 
-  constructor(strips: Strip[]) {
+  constructor(strips: Strip[], progress: (share: number) => void = () => {}) {
     const masks = fixedMasks(strips);
     this.bars = measureBars(strips, masks);
     const maxRows = Math.max(...strips.map((s) => s.rows));
-    this.images = strips.map((s, i) => prepare(s, masks[i], maxRows));
-    for (const image of this.images) image.repetition = measureRepetition(image, this.bars);
+    this.images = strips.map((s, i) => {
+      progress(i / strips.length);
+      const image = prepare(s, masks[i], maxRows);
+      image.repetition = measureRepetition(image, this.bars);
+      return image;
+    });
   }
 
   match(a: number, b: number): PairResult {
@@ -54,7 +61,7 @@ export class Aligner {
   }
 
   /** Works out order, positions and seams without any help from the user. */
-  arrange(): Layout {
+  arrange(progress: (share: number) => void = () => {}): Layout {
     const n = this.images.length;
     if (n === 0) return { order: [], joins: [], bars: this.bars, duplicates: [] };
     const links: Link[] = [];
@@ -63,10 +70,14 @@ export class Aligner {
       const confidence = grade(result, this.images[a], this.images[b], b - a === 1);
       if (result.best && confidence !== 'none') links.push({ a, b, match: result.best, confidence });
     };
-    for (let i = 0; i + 1 < n; i++) add(i, i + 1);
+    for (let i = 0; i + 1 < n; i++) {
+      add(i, i + 1);
+      progress((i + 1) / n / 2);
+    }
     if (links.length < n - 1 || links.some((l) => l.confidence !== 'exact')) {
       for (let i = 0; i < n; i++) {
         for (let j = i + 2; j < n; j++) if (n <= COMPARE_ALL_UP_TO || j - i <= WINDOW) add(i, j);
+        progress(0.5 + (i + 1) / n / 2);
       }
     }
     const sections = connect(n, links, (a, b, offset) => this.contradicts(a, b, offset));
@@ -83,17 +94,25 @@ export class Aligner {
     return { order, joins: this.stitch(order, offsets), bars: this.bars, duplicates };
   }
 
-  /** Works out the joins for a given order and offsets. `null` keeps two neighbours apart. */
-  stitch(order: number[], offsets: (number | null)[]): Join[] {
+  /** Works out the joins for a given order. */
+  stitch(order: number[], offsets: Offset[]): Join[] {
     const joins: Join[] = [];
     let entered = 0;
     for (let k = 0; k + 1 < order.length; k++) {
-      const offset = offsets[k];
+      const wanted = offsets[k];
+      const offset = wanted === 'auto' ? this.guess(order[k], order[k + 1]) : wanted;
       const join = offset === null ? this.apart(order[k], order[k + 1]) : this.join(order[k], order[k + 1], offset, entered);
       joins.push(join);
       entered = join.seam - join.offset;
     }
     return joins;
+  }
+
+  /** The offset at which two images seem to belong together, or `null`. */
+  private guess(upper: number, lower: number): number | null {
+    const result = this.match(upper, lower);
+    const known = result.best && result.best.offset > 0 && grade(result, this.images[upper], this.images[lower], true) !== 'none';
+    return known ? result.best!.offset : null;
   }
 
   /**

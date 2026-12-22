@@ -73,6 +73,14 @@ describe('joining by hand', () => {
     expect(aligner.join(0, 1, 300).alternatives[0]).toBe(380);
   });
 
+  test('looks up the offset of new neighbours', () => {
+    expect(aligner.stitch([0, 1], ['auto'])).toMatchObject([{ upper: 0, lower: 1, offset: 380, confidence: 'exact' }]);
+    // The first and the third screenshot do not overlap, and the second is not above the first.
+    expect(aligner.stitch([0, 2], ['auto'])[0].confidence).toBe('none');
+    expect(aligner.stitch([1, 0], ['auto'])[0].confidence).toBe('none');
+    expect(aligner.stitch([0, 1, 2], [380, null]).map((j) => j.confidence)).toEqual(['exact', 'none']);
+  });
+
   test('keeping two images apart shows both of them completely', () => {
     const { top, bottom } = aligner.bars;
     const join = aligner.apart(0, 2);

@@ -53,7 +53,7 @@ describe('planning the result', () => {
 describe('finding a spot on neighbouring screenshots', () => {
   const joins = [join(0, 300, 450), join(1, 200, 400), join(2, 530, 590, 'none')];
   const rows = [640, 640, 640, 640];
-  const spots = (image: number, y: number) => sameSpot(image, { x: 5, y, w: 20, h: 30 }, [0, 1, 2, 3], joins, rows, bars).map((s) => [s.image, s.rect.y]);
+  const spots = (image: number, y: number) => sameSpot({ image, rect: { x: 5, y, w: 20, h: 30 } }, [0, 1, 2, 3], joins, rows, bars).map((s) => [s.image, s.rect.y]);
 
   test('follows the overlap in both directions', () => {
     expect(spots(0, 500)).toEqual([[0, 500], [1, 200]]);

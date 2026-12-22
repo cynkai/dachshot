@@ -1,0 +1,478 @@
+import type { Cover } from '../core/cover.ts';
+import { withoutImage } from '../core/cover.ts';
+import type { Offset } from '../core/layout.ts';
+import type { Place } from '../core/plan.ts';
+import { Client } from './client.ts';
+import { dog, stretch } from './dog.ts';
+import { button, h, icon } from './dom.ts';
+import { inNaturalOrder } from './files.ts';
+import { openJoinDialog } from './join-dialog.ts';
+import { t } from './language.ts';
+import { coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaled, scaledPlace, type Shot } from './model.ts';
+import { openOrderDialog } from './order-dialog.ts';
+import { Preview } from './preview.ts';
+import { openSaveDialog } from './save-dialog.ts';
+import { drawSample } from './sample.ts';
+import { clearToast, toast } from './toast.ts';
+import { framesOf } from './video.ts';
+
+interface Work {
+  text: string;
+  progress: number;
+  controller: AbortController;
+}
+
+/** Holds everything together: the pictures, their arrangement and the page that shows them. */
+export class App {
+  readonly client = new Client();
+  readonly shots = new Map<number, Shot>();
+  readonly element = h('main', {});
+  private readonly history = new History();
+  private readonly listeners = new Set<() => void>();
+  private readonly preview: Preview;
+  private readonly picker: HTMLInputElement;
+  private readonly words = h('section', { class: 'words' });
+  private readonly stage = h('section', { class: 'stage' });
+  private work: Work | null = null;
+  private hiding = false;
+  private style: Cover['style'] = 'mosaic';
+  private nextShot = 1;
+  private nextGroup = 1;
+  /** The pictures the worker currently compares. */
+  private known: number[] = [];
+  private last: Promise<void> = Promise.resolve();
+
+  constructor() {
+    this.preview = new Preview({
+      openJoin: (k) => openJoinDialog(this, k),
+      tapCover: (cover) => this.offerToShow(cover.group),
+      tapSpot: (place) => void this.hideAt(place),
+      select: (places) => void this.hideArea(places),
+    });
+    this.picker = h('input', {
+      type: 'file',
+      accept: 'image/*,video/*',
+      multiple: true,
+      hidden: true,
+      onchange: () => {
+        void this.addFiles([...(this.picker.files ?? [])]);
+        this.picker.value = '';
+      },
+    });
+    this.element.append(this.words, this.stage, this.picker);
+    this.render();
+  }
+
+  get doc(): Doc | null {
+    return this.history.current;
+  }
+
+  on(listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  off(listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  /** Runs changes one after the other. Quick taps would otherwise start from a state that is already outdated. */
+  private inTurn(change: () => Promise<void>): Promise<void> {
+    this.last = this.last.then(change).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      console.error(error);
+      toast(t.failed);
+    });
+    return this.last;
+  }
+
+  /** A change that needs no work from the worker. */
+  private change(edit: (doc: Doc) => Doc | null): Promise<void> {
+    return this.inTurn(async () => {
+      if (this.doc) this.commit(edit(this.doc));
+    });
+  }
+
+  // ---- Adding pictures
+
+  addFiles(files: File[]): Promise<void> {
+    const usable = files.filter((f) => /^(image|video)\//.test(f.type) || f.type === '');
+    if (usable.length === 0) return Promise.resolve();
+    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
+    return this.inTurn(() => this.working((work) => this.read(inNaturalOrder(usable), work)));
+  }
+
+  private async read(files: File[], work: Work): Promise<void> {
+    const { signal } = work.controller;
+    const pictures: Blob[] = [];
+    for (const file of files) {
+      if (!file.type.startsWith('video/')) {
+        pictures.push(file);
+        continue;
+      }
+      this.report(work, t.recordingProgress, 0);
+      const frames = await framesOf(file, signal, (value) => this.report(work, t.recordingProgress, value * 0.6));
+      if (frames.length === 0) toast(t.noFrames);
+      pictures.push(...frames);
+    }
+    const added: number[] = [];
+    let unreadable = 0;
+    try {
+      for (const [k, blob] of pictures.entries()) {
+        this.report(work, t.reading(k + 1, pictures.length), (k / pictures.length) * 0.7);
+        const id = this.nextShot++;
+        this.shots.set(id, { id, blob, url: URL.createObjectURL(blob) });
+        added.push(id);
+        try {
+          await this.client.call('add', [id, blob], { signal });
+        } catch (error) {
+          signal.throwIfAborted();
+          console.warn('Skipped a file', error);
+          this.forget([added.pop()!]);
+          unreadable++;
+        }
+      }
+      // What was taken out before stays out, and the order on the screen is the one to start from.
+      if (added.length > 0) await this.arrange([...(this.doc ? [...this.doc.order, ...this.doc.duplicates] : []), ...added], added, work);
+    } catch (error) {
+      this.forget(added);
+      throw error;
+    }
+    if (unreadable > 0) toast(t.unreadable(unreadable));
+  }
+
+  private forget(ids: number[]): void {
+    for (const id of ids) {
+      URL.revokeObjectURL(this.shots.get(id)!.url);
+      this.shots.delete(id);
+    }
+    void this.client.call('remove', [ids]);
+  }
+
+  async addSample(): Promise<void> {
+    await this.addFiles(await drawSample());
+  }
+
+  private async arrange(ids: number[], added: number[], work: Work, before = this.doc): Promise<void> {
+    this.report(work, t.arranging, 0.7);
+    const signal = work.controller.signal;
+    this.known = [];
+    const found = await this.client.call('arrange', [ids], { signal, progress: (value) => this.report(work, t.arranging, 0.7 + value * 0.3) });
+    this.known = ids;
+    const next: Doc = { ...found, ids, hidden: [], approved: before?.approved ?? [], options: before?.options ?? { topBar: true, bottomBar: true, marks: true } };
+    if (before) {
+      // What the user placed by hand stays where it is.
+      const offsets = next.joins.map((join): Offset => {
+        const old = before.joins.find((j) => j.upper === join.upper && j.lower === join.lower);
+        if (old && before.width === next.width && before.approved.includes(joinKey(old))) return old.confidence === 'none' ? null : old.offset;
+        return join.confidence === 'none' ? null : join.offset;
+      });
+      next.joins = await this.client.call('stitch', [next.order, offsets], { signal });
+      // Something that is hidden everywhere has to be hidden on the new pictures too.
+      for (const item of scaled(before.hidden, next.width / before.width)) {
+        const more = item.everywhere ? await this.client.call('search', [item.origin, added], { signal }) : null;
+        next.hidden.push({ ...item, places: [...item.places, ...(more?.places.slice(1) ?? [])] });
+      }
+    }
+    this.commit(next);
+  }
+
+  // ---- Changing the arrangement
+
+  setJoin(position: number, offset: number | null): Promise<void> {
+    return this.inTurn(async () => {
+      const doc = this.doc!;
+      const offsets = offsetsFor(doc.order, doc);
+      offsets[position] = offset;
+      const joins = await this.client.call('stitch', [doc.order, offsets]);
+      this.commit({ ...doc, joins, approved: [...new Set([...doc.approved, joinKey(joins[position])])] });
+    });
+  }
+
+  move(id: number, by: number): Promise<void> {
+    return this.inTurn(async () => {
+      const doc = this.doc!;
+      const order = [...doc.order];
+      const at = order.indexOf(id);
+      if (at + by < 0 || at + by >= order.length) return;
+      order.splice(at, 1);
+      order.splice(at + by, 0, id);
+      await this.reorder(doc, order);
+    });
+  }
+
+  remove(id: number): Promise<void> {
+    return this.inTurn(async () => {
+      const doc = this.doc!;
+      const order = doc.order.filter((other) => other !== id);
+      if (order.length === doc.order.length) return;
+      const hidden = withoutImage(doc.hidden, id, doc) as HiddenItem[];
+      // Something may have been left out only because this picture showed it too.
+      if (doc.duplicates.length > 0) await this.working((work) => this.arrange([...order, ...doc.duplicates], [], work, { ...doc, hidden }));
+      else await this.reorder({ ...doc, hidden }, order);
+    });
+  }
+
+  putBack(id: number): Promise<void> {
+    return this.inTurn(async () => {
+      const doc = this.doc!;
+      const order = [...doc.order];
+      const at = order.findIndex((other) => other > id);
+      order.splice(at < 0 ? order.length : at, 0, id);
+      await this.reorder({ ...doc, duplicates: doc.duplicates.filter((other) => other !== id) }, order);
+    });
+  }
+
+  private async reorder(doc: Doc, order: number[]): Promise<void> {
+    if (order.length === 0) {
+      this.commit(null);
+      return;
+    }
+    const joins = await this.client.call('stitch', [order, offsetsFor(order, doc)]);
+    this.commit({ ...doc, order, joins });
+  }
+
+  setOption(key: keyof Doc['options'], value: boolean): Promise<void> {
+    return this.change((doc) => ({ ...doc, options: { ...doc.options, [key]: value } }));
+  }
+
+  showJoin(position: number): void {
+    this.setHiding(false);
+    this.preview.joinElement(position)?.scrollIntoView({ block: 'center' });
+    openJoinDialog(this, position);
+  }
+
+  // ---- Hiding
+
+  setHiding(on: boolean): void {
+    if (this.hiding === on) return;
+    this.hiding = on;
+    clearToast();
+    this.render();
+  }
+
+  private hideAt({ image, rect }: Place): Promise<void> {
+    return this.inTurn(async () => {
+      const spot = await this.client.call('pick', [image, rect.x, rect.y]);
+      if (!spot) toast(t.nothingHere);
+      else await this.hide([{ image, rect: spot }], true);
+    });
+  }
+
+  private async hideArea(places: Place[]): Promise<void> {
+    if (places.length > 0) await this.inTurn(() => this.hide(places, places.length === 1));
+  }
+
+  private async hide(places: Place[], everywhere: boolean): Promise<void> {
+    const group = this.nextGroup++;
+    const [origin] = places;
+    const { tone } = await this.client.call('search', [origin, []]);
+    const doc = this.doc!;
+    this.commit({ ...doc, hidden: [...doc.hidden, { group, style: this.style, tone, places, origin, everywhere }] });
+    // The spot itself is covered at once. Looking for more of the same takes longer, and nobody has to wait for it.
+    if (everywhere) void this.hideTheRest(group, origin, doc);
+    else this.offerToShow(group);
+  }
+
+  private async hideTheRest(group: number, origin: Place, { ids, width }: Doc): Promise<void> {
+    toast(t.searching, [], true);
+    try {
+      const { places } = await this.client.call('search', [origin, ids]);
+      const more = (doc: Doc, item: HiddenItem): HiddenItem => ({ ...item, places: [...item.places, ...places.slice(1).map((p) => scaledPlace(p, doc.width / width))] });
+      // Every state in the history gets the full list, so that undoing something else cannot uncover it.
+      this.history.rewrite((doc) => ({ ...doc, hidden: doc.hidden.map((item) => (item.group === group && item.everywhere ? more(doc, item) : item)) }));
+      this.changed();
+      this.offerToShow(group);
+    } catch (error) {
+      console.error(error);
+      toast(t.failed);
+    }
+  }
+
+  /** Says how much is hidden, and lets the user take it back. */
+  private offerToShow(group: number): void {
+    const { doc } = this;
+    const item = doc?.hidden.find((i) => i.group === group);
+    if (!doc || !item) return;
+    const shown = planOf(doc).slices;
+    const count = coversOf({ ...doc, hidden: [item] }).filter((c) => shown.some((s) => s.image === c.image && c.y < s.to && c.y + c.h > s.from)).length;
+    const replace = (next: HiddenItem[]): Promise<void> => this.change((d) => ({ ...d, hidden: d.hidden.flatMap((i) => (i.group === group ? next : [i])) }));
+    const actions = [
+      {
+        label: t.showAgain,
+        run: () => {
+          void replace([]);
+          toast(t.shown(count), [{ label: t.undo, run: () => void this.undo() }]);
+        },
+      },
+    ];
+    if (count > 1 && item.everywhere) actions.push({ label: t.onlyHere, run: () => void replace([{ ...item, everywhere: false, places: [item.origin] }]) });
+    toast(t.hidden(Math.max(1, count)), actions);
+  }
+
+  // ---- History
+
+  undo(): Promise<void> {
+    return this.inTurn(() => this.jump(() => this.history.undo()));
+  }
+
+  redo(): Promise<void> {
+    return this.inTurn(() => this.jump(() => this.history.redo()));
+  }
+
+  private async jump(change: () => void): Promise<void> {
+    change();
+    clearToast();
+    this.changed();
+    await this.sync();
+  }
+
+  /** The worker compares one set of pictures at a time. This makes sure that it is the one on the screen. */
+  private async sync(): Promise<void> {
+    const ids = this.doc?.ids;
+    if (!ids || ids.join() === this.known.join()) return;
+    await this.client.call('arrange', [ids]);
+    this.known = ids;
+  }
+
+  private commit(doc: Doc | null): void {
+    this.history.commit(doc);
+    this.changed();
+  }
+
+  private changed(): void {
+    if (!this.doc) this.hiding = false;
+    this.render();
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  private restart(): void {
+    void this.change(() => null);
+    toast(t.restarted, [{ label: t.undo, run: () => void this.undo() }]);
+  }
+
+  // ---- The page
+
+  /** Runs something that takes a while and shows its progress in the dog. */
+  private async working(run: (work: Work) => Promise<void>): Promise<void> {
+    const work: Work = { text: t.arranging, progress: 0, controller: new AbortController() };
+    this.work = work;
+    this.hiding = false;
+    clearToast();
+    this.render();
+    try {
+      await run(work);
+    } finally {
+      this.work = null;
+      this.render();
+      // After a cancelled attempt the worker may be left with something else than what is shown.
+      await this.sync();
+    }
+  }
+
+  private report(work: Work, text: string, progress: number): void {
+    work.text = text;
+    work.progress = progress;
+    const label = this.stage.querySelector('.work-text');
+    if (label) label.textContent = text;
+    this.stage.querySelector<HTMLElement>('.work')?.style.setProperty('--progress', String(progress));
+  }
+
+  render(): void {
+    const { doc, work } = this;
+    document.body.dataset.stage = work ? 'working' : doc ? 'ready' : 'empty';
+    document.body.classList.toggle('hiding', this.hiding);
+    this.words.replaceChildren(...(work ? this.workWords() : doc ? this.readyWords(doc) : this.emptyWords()));
+    let body: HTMLElement;
+    if (work) body = this.workBody(work);
+    else if (doc) {
+      this.preview.update(doc, planOf(doc), coversOf(doc), this.shots, this.hiding);
+      body = this.preview.element;
+    } else body = this.emptyBody();
+    if (this.stage.querySelector('.dog-body > :last-child') === body) return;
+    const before = this.stage.offsetHeight;
+    const next = dog(body);
+    this.stage.replaceChildren(next);
+    if (doc && !work && before > 0) stretch(next, before);
+  }
+
+  private emptyWords(): Node[] {
+    return [
+      h('h1', {}, t.title),
+      h('p', { class: 'intro' }, t.intro),
+      h('p', { class: 'privacy' }, icon('lock'), h('span', {}, t.privacy)),
+      h('p', { class: 'privacy' }, icon('home'), h('span', {}, t.free)),
+    ];
+  }
+
+  private emptyBody(): HTMLElement {
+    return h(
+      'div',
+      { class: 'drop' },
+      button(t.choose, { icon: 'add', class: 'primary big', onclick: () => this.picker.click() }),
+      h('p', { class: 'drop-hint' }, t.dropHint),
+      h('p', { class: 'drop-now', 'aria-hidden': 'true' }, t.dropNow),
+      h('p', { class: 'hint' }, t.recording),
+      button(t.sample, { class: 'link', onclick: () => void this.addSample() }),
+    );
+  }
+
+  private workWords(): Node[] {
+    return [h('h1', { class: 'small' }, t.arranging)];
+  }
+
+  private workBody(work: Work): HTMLElement {
+    const node = h('div', { class: 'work', role: 'status' }, h('p', { class: 'work-text' }, work.text), button(t.cancel, { onclick: () => work.controller.abort() }));
+    node.style.setProperty('--progress', String(work.progress));
+    return node;
+  }
+
+  private readyWords(doc: Doc): Node[] {
+    const plan = planOf(doc);
+    const open = openJoins(doc);
+    const gaps = open.filter((k) => doc.joins[k].confidence === 'none').length;
+    const checks = open.length - gaps;
+    const next = (): void => this.showJoin(open[0]);
+    const facts: Node[] = [];
+    if (doc.order.length === 1) facts.push(h('p', {}, t.addMore));
+    else if (open.length === 0) facts.push(h('p', { class: 'fact fact-good' }, icon('check'), t.allCertain));
+    if (checks > 0) facts.push(h('button', { type: 'button', class: 'fact fact-check', onclick: next }, icon('question'), h('span', {}, t.toCheck(checks))));
+    if (gaps > 0) facts.push(h('button', { type: 'button', class: 'fact fact-gap', onclick: () => this.showJoin(open.find((k) => doc.joins[k].confidence === 'none')!) }, icon('gap'), h('span', {}, t.missing(gaps))));
+    if (doc.duplicates.length > 0) facts.push(h('p', { class: 'hint' }, t.duplicates(doc.duplicates.length)));
+
+    return [
+      h('h1', { class: 'small' }, t.joined(doc.order.length)),
+      h('p', { class: 'measure' }, t.size(plan.width, plan.height)),
+      h('div', { class: 'facts' }, ...facts),
+      this.hiding
+        ? this.hideTools()
+        : h(
+            'nav',
+            { class: 'actions' },
+            button(t.add, { icon: 'add', onclick: () => this.picker.click() }),
+            button(t.order, { icon: 'order', onclick: () => openOrderDialog(this) }),
+            button(t.hide, { icon: 'hide', onclick: () => this.setHiding(true) }),
+            button(t.save, { icon: 'save', class: 'primary', onclick: () => openSaveDialog(this) }),
+          ),
+      h(
+        'div',
+        { class: 'history' },
+        button(t.undo, { icon: 'undo', quiet: true, class: 'round', disabled: !this.history.canUndo, onclick: () => void this.undo() }),
+        button(t.redo, { icon: 'redo', quiet: true, class: 'round', disabled: !this.history.canRedo, onclick: () => void this.redo() }),
+        button(t.restart, { icon: 'restart', class: 'link', onclick: () => this.restart() }),
+      ),
+    ];
+  }
+
+  private hideTools(): HTMLElement {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const styles = (['mosaic', 'solid'] as const).map((style) =>
+      h('label', {}, h('input', { type: 'radio', name: 'cover-style', value: style, checked: this.style === style, onchange: () => (this.style = style) }), h('span', {}, t[style])),
+    );
+    return h(
+      'div',
+      { class: 'hide-tools' },
+      h('p', {}, touch ? t.hideHint : t.hideHintMouse),
+      h('div', { class: 'row' }, h('fieldset', { class: 'choices choices-style' }, ...styles), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setHiding(false) })),
+    );
+  }
+}

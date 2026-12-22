@@ -34,7 +34,10 @@ export interface PlanOptions {
   marks: boolean;
 }
 
-export function buildPlan(width: number, rows: number[], order: number[], joins: Join[], bars: Bars, options: PlanOptions): Plan {
+/** Anything that is looked up by image number. */
+export type ByImage<T> = Record<number, T>;
+
+export function buildPlan(width: number, rows: ByImage<number>, order: number[], joins: Join[], bars: Bars, options: PlanOptions): Plan {
   const slices: Slice[] = [];
   const breaks: Break[] = [];
   const mark = Math.max(12, Math.round(width * 0.05));
@@ -65,6 +68,12 @@ export interface Rect {
   h: number;
 }
 
+/** A spot on one of the screenshots. */
+export interface Place {
+  image: number;
+  rect: Rect;
+}
+
 /** The slice that is shown at a row of the result, or undefined inside a gap mark. */
 export function sliceAt(plan: Plan, y: number): Slice | undefined {
   return plan.slices.find((s) => y >= s.y && y < s.y + s.to - s.from);
@@ -74,7 +83,7 @@ export function sliceAt(plan: Plan, y: number): Slice | undefined {
  * Finds the same spot on every screenshot that shows it. Neighbours overlap, so something hidden on
  * one of them would come back as soon as a seam moves.
  */
-export function sameSpot(image: number, rect: Rect, order: number[], joins: Join[], rows: number[], bars: Bars): { image: number; rect: Rect }[] {
+export function sameSpot({ image, rect }: Place, order: number[], joins: Join[], rows: ByImage<number>, bars: Bars): Place[] {
   const at = order.indexOf(image);
   const found = [{ image, rect }];
   if (at < 0) return found;
