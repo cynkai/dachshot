@@ -30,7 +30,10 @@ export function coversFor(hidden: Hidden[], full: number, { order, joins, rows, 
     const own: Cover[] = [];
     for (const place of places) {
       for (const { image, rect } of sameSpot(place, full, order, joins, rows, bars)) {
-        if (!own.some((c) => c.image === image && sameRect(c, rect))) own.push({ image, ...rect, group, style, tone });
+        // What was found on two screenshots that share it can be a little larger on one of them.
+        const known = own.find((c) => c.image === image && isSameSpot(c, rect));
+        if (known) Object.assign(known, around(known, rect));
+        else own.push({ image, ...rect, group, style, tone });
       }
     }
     covers.push(...own);
@@ -46,8 +49,17 @@ export function withoutImage(hidden: Hidden[], image: number, full: number, { or
   });
 }
 
-function sameRect(a: Rect, b: Rect): boolean {
-  return Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+/** Whether one of two rectangles is for the most part within the other one. */
+function isSameSpot(a: Rect, b: Rect): boolean {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 && w * h > Math.min(a.w * a.h, b.w * b.h) * 0.8;
+}
+
+/** The smallest rectangle around two others. */
+function around(a: Rect, b: Rect): Rect {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
 /** Side of one mosaic tile. */

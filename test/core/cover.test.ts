@@ -37,6 +37,11 @@ describe('coversFor', () => {
   it('does not cover one spot twice', () => {
     const twice: Hidden = { ...hidden(1, 800), places: [...hidden(1, 800).places, ...hidden(2, 500).places] };
     expect(coversFor([twice], 100, arrangement)).toHaveLength(3);
+    // On the second screenshot, a little more of it was recognised.
+    const more: Hidden = { ...hidden(1, 800), places: [...hidden(1, 800).places, { image: 2, rect: { x: 18, y: 497, w: 66, h: 46 } }] };
+    const covers = coversFor([more], 100, arrangement);
+    expect(spots(covers)).toEqual([[1, 797], [2, 497], [3, 197]]);
+    expect(covers.every(({ x, w, h }) => x === 18 && w === 66 && h === 46)).toBe(true);
   });
 });
 

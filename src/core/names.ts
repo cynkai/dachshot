@@ -1,0 +1,418 @@
+import type { Place, Rect } from './plan.ts';
+import type { Pixels } from './types.ts';
+
+/** How bright a part of a screenshot is. Every row is mixed with its neighbours: a picture that was scaled can put the same text between two rows. */
+interface Area {
+  image: number;
+  rect: Rect;
+  light: Uint8Array;
+}
+
+/** A line of text that may be a name. */
+export interface Line {
+  rect: Rect;
+  area: Area;
+  /** Brightness of what is behind the letters. */
+  ground: number;
+  style: Style;
+  tone: [number, number, number];
+}
+
+/** A profile picture, and what is written where the name that goes with it may be. */
+export interface Speaker {
+  image: number;
+  rect: Rect;
+  /** Lines next to its upper half, from top to bottom, and everything else that is there. */
+  beside: Line[];
+  area: Area | null;
+  /**
+   * The first lines since the picture before. Some apps show the picture of somebody beside the last
+   * of several messages in a row, and the name above the first one.
+   */
+  above: Line[];
+}
+
+export interface Name extends Place {
+  tone: [number, number, number];
+}
+
+type Side = 'beside' | 'above';
+
+/** How many of the lines have to go on in the same way for that to be a part of the name. Compression spoils a letter now and then. */
+const AGREE = 0.4;
+/** So many pictures of one person, or of all others, are compared. More would only take longer. */
+const ENOUGH = 8;
+/** Pixels that are kept above and below a line, in case something else begins a little earlier. */
+const MARGIN = 8;
+
+/** Keeps the lines at some places of a screenshot, but none of its colours. That takes a fifth of the memory. */
+export function readLines(image: number, pixels: Pixels, places: Rect[], wide: number, more?: Rect): { lines: Line[]; area: Area | null } {
+  const rects = places.map((rect) => ({ ...rect, w: Math.min(rect.w, wide, pixels.width - rect.x) }));
+  const all = more ? [...rects, more] : rects;
+  if (all.length === 0) return { lines: [], area: null };
+  const x = Math.max(0, Math.min(...all.map((r) => r.x)) - MARGIN);
+  const y = Math.max(0, Math.round(Math.min(...all.map((r) => r.y))) - MARGIN);
+  const right = Math.min(pixels.width, Math.round(Math.max(...all.map((r) => r.x + r.w))) + MARGIN);
+  const bottom = Math.min(pixels.height, Math.round(Math.max(...all.map((r) => r.y + r.h))) + MARGIN);
+  const area: Area = { image, rect: { x, y, w: right - x, h: bottom - y }, light: new Uint8Array((right - x) * (bottom - y)) };
+  const { width, height, data } = pixels;
+  const bright = (p: number): number => 77 * data[p] + 150 * data[p + 1] + 29 * data[p + 2];
+  for (let row = y, i = 0; row < bottom; row++) {
+    const [above, below] = [row > 0 ? -width * 4 : 0, row < height - 1 ? width * 4 : 0];
+    for (let p = (row * width + x) * 4, end = p + area.rect.w * 4; p < end; p += 4, i++) area.light[i] = (bright(p + above) + 2 * bright(p) + bright(p + below) + 512) >> 10;
+  }
+  return { area, lines: rects.map((rect) => lineAt(area, rect, pixels)) };
+}
+
+function lineAt(area: Area, place: Rect, pixels: Pixels): Line {
+  const ground = groundOf(area, place);
+  const rect = fitted(area, place, ground);
+  return { rect, area, ground, style: styleOf(area, rect, ground, pixels), tone: toneOf(pixels, rect) };
+}
+
+/** Moves the upper and the lower edge of a line to where its letters begin and end. Of small letters, only a part may have been recognised. */
+function fitted(area: Area, rect: Rect, ground: number): Rect {
+  const most = strongest(area, rect, ground);
+  const rows = Math.round(rect.h) + 2 * MARGIN;
+  const ink = new Uint32Array(rows);
+  const top = Math.round(rect.y) - MARGIN;
+  each(area, { ...rect, y: top, h: rows }, (i) => {
+    if (Math.abs(area.light[i] - ground) > most * 0.45) ink[area.rect.y + Math.floor(i / area.rect.w) - top]++;
+  });
+  // The next line can be close. So this begins within the line, and does not go far.
+  const inside = ink.subarray(MARGIN, rows - MARGIN);
+  const start = MARGIN + inside.indexOf(Math.max(...inside));
+  const reach = Math.min(MARGIN, Math.round(rect.h * 0.5));
+  const gap = Math.round(rect.h * 0.12);
+  const edge = (step: 1 | -1): number => {
+    let last = start;
+    for (let row = start; row >= MARGIN - reach && row < rows - MARGIN + reach && Math.abs(row - last) <= gap + 1; row += step) if (ink[row] > 0) last = row;
+    return last;
+  };
+  const [first, last] = [edge(-1), edge(1)];
+  const pad = Math.max(1, Math.round((last - first) * 0.15));
+  return { ...rect, y: top + first - pad, h: last - first + 1 + 2 * pad };
+}
+
+/** The strongest contrast to the background within a rectangle. */
+function strongest(area: Area, rect: Rect, ground: number): number {
+  let most = 0;
+  each(area, rect, (i) => {
+    most = Math.max(most, Math.abs(area.light[i] - ground));
+  });
+  return most;
+}
+
+/** The most common brightness in and around a rectangle. */
+function groundOf(area: Area, { x, y, w, h }: Rect): number {
+  const counts = new Uint32Array(256);
+  const side = Math.round(h * 0.5);
+  each(area, { x: x - side, y: y - 4, w: w + 2 * side, h: h + 8 }, (i) => counts[area.light[i]]++);
+  return counts.indexOf(Math.max(...counts));
+}
+
+function each({ rect, light }: Area, { x, y, w, h }: Rect, visit: (i: number, column: number) => void): void {
+  const [x0, x1] = [Math.max(0, Math.round(x - rect.x)), Math.min(rect.w, Math.round(x + w - rect.x))];
+  const [y0, y1] = [Math.max(0, Math.round(y - rect.y)), Math.min(light.length / rect.w, Math.round(y + h - rect.y))];
+  for (let row = y0; row < y1; row++) for (let col = x0; col < x1; col++) visit(row * rect.w + col, col - x0);
+}
+
+/** The average colour of a part of a screenshot. */
+export function toneOf({ width, height, data }: Pixels, { x, y, w, h }: Rect): [number, number, number] {
+  const sum = [0, 0, 0];
+  const [x0, x1, y0, y1] = [Math.max(0, Math.round(x)), Math.min(width, Math.round(x + w)), Math.max(0, Math.round(y)), Math.min(height, Math.round(y + h))];
+  for (let row = y0; row < y1; row++) for (let col = x0; col < x1; col++) for (let c = 0; c < 3; c++) sum[c] += data[(row * width + col) * 4 + c];
+  return sum.map((v) => Math.round(v / Math.max(1, (x1 - x0) * (y1 - y0)))) as [number, number, number];
+}
+
+/** In what a line of text can differ from another one, each as a multiple of a difference that anybody would notice. */
+interface Style {
+  size: number;
+  /** Brightness of the letters and of what is behind them, and how colourful the letters are. */
+  ink: number;
+  ground: number;
+  colour: number;
+}
+const TRAITS = ['size', 'ink', 'ground', 'colour'] as const;
+
+function styleOf(area: Area, rect: Rect, ground: number, { width, data }: Pixels): Style {
+  const most = strongest(area, rect, ground);
+  const sum = [0, 0, 0];
+  let count = 0;
+  each(area, rect, (i) => {
+    if (Math.abs(area.light[i] - ground) < most * 0.7) return;
+    count++;
+    const p = ((area.rect.y + Math.floor(i / area.rect.w)) * width + area.rect.x + (i % area.rect.w)) * 4;
+    for (let c = 0; c < 3; c++) sum[c] += data[p + c];
+  });
+  const [r, g, b] = sum.map((v) => v / Math.max(1, count));
+  return { size: Math.log(rect.h) / Math.log(1.2), ink: (r + 2 * g + b) / 4 / 60, ground: ground / 10, colour: (Math.max(r, g, b) - Math.min(r, g, b)) / 40 };
+}
+
+/**
+ * Finds the names of every person in a chat. A name is the same every time, while messages are not,
+ * and it is in the same place for everybody. Where nobody speaks twice, it can still be told by the
+ * way it is written. `tails` are the lines below the last picture of every screenshot. The picture
+ * that goes with them may be below the bar.
+ */
+export function findNames(people: Speaker[][], tails: Line[][]): Name[][] {
+  const others = (k: number): Speaker[][] => people.filter((_, n) => n !== k);
+  const [beside, above] = (['beside', 'above'] as const).map((side) => people.map((all, k) => sameNames(all, others(k), side)));
+  const count = (list: (Known | null)[]): number => list.reduce((n, one) => n + (one?.names.size ?? 0), 0);
+  // The name above a single message is beside the picture as well. So where it is beside, both ways find the same ones.
+  let side: Side = count(above) > count(beside) ? 'above' : 'beside';
+  let found = side === 'above' ? above : beside;
+  const speakers = people.flat();
+  let usual = Usual.from(speakers, found.flatMap((one) => (one ? [...one.names] : [])), side);
+  if (usual) {
+    // Whoever says the same twice has something else in common. It is not written like the names of the others.
+    const isRight = (one: Known): boolean => [...one.names].filter(([speaker, name]) => usual!.fits(speaker, name)).length >= one.names.size / 2;
+    found = found.map((one, k) => (one && !isRight(one) ? sameNames(people[k], others(k), side, usual!) : one));
+  } else {
+    for (side of ['beside', 'above'] as const) {
+      usual = Usual.guess(speakers, side);
+      if (usual) break;
+    }
+  }
+  if (!usual) return people.map(() => []);
+  const names = people.map((all, k) =>
+    all.flatMap((speaker): Name[] => {
+      const one = found[k];
+      const sure = one?.names.get(speaker);
+      if (sure) return [nameIn(sure)];
+      const line = speaker[side].find((l) => usual!.fits(speaker, l));
+      if (line) return [nameIn(one ? shortened(line, one.width) : line)];
+      const rect = usual!.placeOf(speaker, one?.width ?? null);
+      return rect ? [{ image: speaker.image, rect, tone: usual!.tone }] : [];
+    }),
+  );
+  for (const lines of tails) {
+    for (const line of lines) {
+      const k = found.findIndex((one) => one && commonStart(one.name, line).length >= one.core * 0.9);
+      // Names above the messages are written in their own way, and only the first line can be one. Whose it is does not matter then.
+      if (k < 0 && (side !== 'above' || line !== lines[0] || !usual.isWritten(line))) continue;
+      names[Math.max(0, k)].push(nameIn(k < 0 ? line : shortened(line, found[k]!.width)));
+      break;
+    }
+  }
+  return names;
+}
+
+const nameIn = ({ area, rect, tone }: Line): Name => ({ image: area.image, rect, tone });
+
+/** The name of a person, and where it was found, always looking the same. */
+interface Known {
+  name: Line;
+  /** How wide the whole name is, and the part of it that nearly all lines have in common. After it, there may be a time that some of them share. */
+  width: number;
+  core: number;
+  names: Map<Speaker, Line>;
+}
+
+/**
+ * What the lines that go with one person's pictures have in common at their start. That is the name,
+ * perhaps followed by a time that is different every time. Lines that share nothing are messages.
+ */
+function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual | null = null): Known | null {
+  const linesOf = (speaker: Speaker): Line[] => speaker[side].filter((line) => !usual || usual.fits(speaker, line));
+  const speaking = all.filter((s) => linesOf(s).length > 0);
+  const some = sample(speaking, ENOUGH);
+  const candidates: { line: Line; width: number; core: number; votes: number }[] = [];
+  // The first one may be the odd one, for example because something covers half of it.
+  for (const speaker of some.slice(0, 4)) {
+    for (const line of linesOf(speaker)) {
+      const lengths = some.filter((s) => s !== speaker).map((other) => Math.max(...linesOf(other).map((one) => commonStart(line, one).length))).sort((a, b) => b - a);
+      const width = lengths.find((l) => lengths.filter((other) => other >= l * 0.95).length >= Math.max(1, lengths.length * AGREE)) ?? 0;
+      const voters = lengths.filter((other) => other >= width * 0.5);
+      const votes = 1 + voters.length;
+      if (width > 0 && votes >= some.length * 0.5) candidates.push({ line, width, core: voters[Math.floor((voters.length - 1) * 0.85)], votes });
+    }
+  }
+  // What is written beside everybody is no name, but for example a row of buttons. One other person
+  // is not everybody: if something touches a picture, somebody can look like two.
+  const strangers = sample(others.map((list) => sample(list.filter((s) => s[side].length > 0), 3)).filter((list) => list.length > 0), ENOUGH);
+  const isCommon = ({ line, width }: (typeof candidates)[number]): boolean => {
+    const alike = strangers.filter((list) => list.filter((other) => other[side].some((one) => commonStart(line, one).length >= width * 0.95)).length > list.length / 2);
+    return alike.length >= Math.max(2, strangers.length / 2) || (strangers.length === 1 && alike.length === 1 && alike[0].length > 2);
+  };
+  const best = candidates.sort((a, b) => b.votes - a.votes || b.width - a.width).find((one) => !isCommon(one));
+  if (!best) return null;
+  const { line: name, width, core } = best;
+  const names = new Map<Speaker, Line>();
+  for (const speaker of speaking) {
+    for (const line of linesOf(speaker)) {
+      const { length, dx } = line === name ? { length: width, dx: 0 } : commonStart(name, line);
+      if (length < core * 0.9) continue;
+      // The first letters are not always a part of the line. Whatever follows the part that is the same may still be a part of the name.
+      const x = line.rect.x + Math.min(0, dx);
+      names.set(speaker, { ...line, rect: { ...line.rect, x, w: Math.max(length, Math.min(width, line.rect.x + line.rect.w - x)) } });
+      break;
+    }
+  }
+  return { name, width, core, names };
+}
+
+/** Some of a list, spread evenly over all of it. */
+function sample<T>(list: T[], most: number): T[] {
+  return list.filter((_, k) => k % Math.ceil(list.length / most) === 0);
+}
+
+/** A line, but only as much of it as a name takes that begins in the same place. */
+function shortened(line: Line, width: number): Line {
+  return { ...line, rect: { ...line.rect, w: Math.min(line.rect.w, width + MARGIN) } };
+}
+
+const middle = (list: number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
+
+/** Where names stand in a chat, and how they are written. */
+class Usual {
+  readonly tone: [number, number, number];
+  private readonly side: Side;
+  /** Where a name begins, measured from the picture, and how far down its middle is, as a part of the height of the picture. */
+  private readonly x: number;
+  private readonly y: number;
+  private readonly h: number;
+  private readonly contrast: number;
+  /** Traits by which names and messages can be told apart, with what is usual for each of them. */
+  private readonly traits: { trait: keyof Style; name: number; message: number }[];
+
+  private constructor(side: Side, names: [Speaker, Line][], speakers: Speaker[]) {
+    this.side = side;
+    this.tone = names[0][1].tone;
+    this.x = middle(names.map(([speaker, { rect }]) => rect.x - speaker.rect.x));
+    this.y = middle(names.map(([speaker, name]) => down(speaker, name)));
+    this.h = middle(names.map(([, { rect }]) => rect.h));
+    this.contrast = middle(names.map(([, { style, ground }]) => Math.abs(style.ink * 60 - ground)));
+    // Whatever is where a name could be may be one that nobody knows yet.
+    const messages = speakers.flatMap((s) => (side === 'above' ? [...s.above.slice(1), ...s.beside.filter((line) => line.rect.y !== s.above[0]?.rect.y)] : s.beside.filter((line) => down(s, line) > this.y + 0.2)));
+    this.traits = messages.length < 2 ? [] : TRAITS.map((trait) => ({ trait, name: middle(names.map(([, { style }]) => style[trait])), message: middle(messages.map(({ style }) => style[trait])) })).filter(({ trait, name, message }) => {
+      const isName = ({ style }: Line): boolean => Math.abs(style[trait] - name) < Math.abs(style[trait] - message);
+      return Math.abs(name - message) >= 1 && names.filter(([, line]) => isName(line)).length >= names.length * 0.85 && messages.filter(isName).length <= messages.length * 0.15;
+    });
+  }
+
+  /** Learns from names that are known. */
+  static from(speakers: Speaker[], names: [Speaker, Line][], side: Side): Usual | null {
+    return names.length > 0 ? new Usual(side, names, speakers) : null;
+  }
+
+  /** The first lines may all be names, even if none of them was seen twice. That shows if they are written in another way than everything else. */
+  static guess(speakers: Speaker[], side: Side): Usual | null {
+    const names = speakers.flatMap((s): [Speaker, Line][] => (s[side].length > 0 ? [[s, s[side][0]]] : []));
+    if (names.length === 0) return null;
+    const usual = new Usual(side, names, speakers);
+    return usual.traits.length > 0 ? usual : null;
+  }
+
+  /** Whether a line is written like a name. */
+  isWritten(line: Line): boolean {
+    return Math.abs(line.rect.h - this.h) <= this.h * 0.35 && this.isAlike(line);
+  }
+
+  /** Whether a line is closer to the names than to the messages in all that makes them different. */
+  private isAlike({ style }: Line): boolean {
+    const away = (from: 'name' | 'message'): number => this.traits.reduce((sum, one) => sum + Math.abs(style[one.trait] - one[from]), 0);
+    return this.traits.length === 0 || away('name') < away('message');
+  }
+
+  /** Whether a line is also where the name of somebody should be. */
+  fits(speaker: Speaker, line: Line): boolean {
+    if (Math.abs(line.rect.x - speaker.rect.x - this.x) > this.h * 0.5) return false;
+    // Above the messages, a drawing on the wallpaper can come first. That only matters if names have nothing of their own.
+    const isThere = this.side === 'above' ? this.traits.length > 0 || line === speaker.above[0] : Math.abs(down(speaker, line) - this.y) < 0.14;
+    return isThere && this.isWritten(line);
+  }
+
+  /**
+   * Where the name must be, although no line was recognised there. Above the messages, a drawing on
+   * the wallpaper can be a part of the first line. Beside a picture, the name goes on for as long as
+   * something is written, unless it is known how wide it is.
+   */
+  placeOf({ rect: picture, area, above }: Speaker, width: number | null): Rect | null {
+    if (this.side === 'above') return above.find((line) => this.traits.length > 0 && line.rect.h < this.h * 2.2 && this.isAlike(line))?.rect ?? null;
+    if (!area) return null;
+    const place = { x: picture.x + this.x, y: Math.round(picture.y + this.y * picture.h - this.h / 2), w: area.rect.x + area.rect.w - picture.x - this.x, h: this.h };
+    const start = { ...place, w: Math.min(place.w, this.h * 4) };
+    const ground = groundOf(area, start);
+    const { y, h } = fitted(area, start, ground);
+    const rect = { ...place, y, h };
+    const written = new Uint8Array(Math.max(0, rect.w));
+    each(area, rect, (i, column) => {
+      if (Math.abs(area.light[i] - ground) > this.contrast * 0.4) written[column] = 1;
+    });
+    let end = 0;
+    for (let x = 0; x < written.length && x - end <= this.h; x++) if (written[x]) end = x + 1;
+    return end < this.h * 0.5 || h < this.h * 0.5 ? null : { ...rect, w: Math.min(rect.w, (width ?? end) + 2) };
+  }
+}
+
+/** How far down beside a picture the middle of a line is. */
+function down({ rect: picture }: Speaker, { rect }: Line): number {
+  return (rect.y + rect.h / 2 - picture.y) / picture.h;
+}
+
+/** Width of the words with which two lines begin alike, or 0, and by how much the second one begins later than its box. */
+function commonStart(a: Line, b: Line): { length: number; dx: number } {
+  const [p, q] = [a.area.rect, b.area.rect];
+  const h = Math.round(Math.min(a.rect.h, b.rect.h));
+  if (Math.abs(a.rect.h - b.rect.h) > h * 0.35) return { length: 0, dx: 0 };
+  const most = Math.round(Math.min(a.rect.w, b.rect.w) + h * 0.4);
+  const [ax, ay, bx, by] = [a.rect.x - p.x, a.rect.y - p.y, b.rect.x - q.x, b.rect.y - q.y].map(Math.round);
+  const [rowsA, rowsB] = [a.area.light.length / p.w, b.area.light.length / q.w];
+  /** For every column: how much the two differ, and how much is written there. */
+  const columns = (dx: number, dy: number, count: number, step = 1): { apart: Float64Array; ink: Float64Array } => {
+    const apart = new Float64Array(count);
+    const ink = new Float64Array(count);
+    for (let x = 0; x < count; x += step) {
+      for (let y = 0; y < h; y += step) {
+        const [px, py, qx, qy] = [ax + x, ay + y, bx + x + dx, by + y + dy];
+        if (px >= p.w || py >= rowsA || qx < 0 || qy < 0 || qx >= q.w || qy >= rowsB) continue;
+        const [u, v] = [a.area.light[py * p.w + px] - a.ground, b.area.light[qy * q.w + qx] - b.ground];
+        apart[x] += (u - v) ** 2;
+        ink[x] += Math.max(u * u, v * v);
+      }
+    }
+    return { apart, ink };
+  };
+  // Specks beside the first letter make a line start earlier than another one. The first letters are
+  // enough to find out how far apart the two are: roughly at first, and then to the pixel.
+  let [sx, sy] = [0, 0];
+  const align = (reach: number, by: number, step: number): void => {
+    const [x0, y0] = [sx, sy];
+    let least = Infinity;
+    for (let dy = y0 - reach; dy <= y0 + reach; dy += by) {
+      for (let dx = x0 - reach; dx <= x0 + reach; dx += by) {
+        const difference = columns(dx, dy, Math.min(most, Math.round(h * 1.5)), step).apart.reduce((sum, v) => sum + v, 0);
+        if (difference < least) [least, sx, sy] = [difference, dx, dy];
+      }
+    }
+  };
+  const coarse = Math.max(1, Math.round(h / 16));
+  align(coarse * 3, coarse, coarse);
+  if (coarse > 1) align(coarse - 1, 1, Math.ceil(coarse / 2));
+  const { apart, ink } = columns(sx, sy, most);
+  return { length: alikeUntil(apart, ink, h), dx: sx };
+}
+
+/** Goes through the columns of two lines and returns where the last word ends that is the same in both. */
+function alikeUntil(apart: Float64Array, ink: Float64Array, h: number): number {
+  const letter = Math.max(4, Math.round(h * 0.8));
+  const faint = h * 12 * 12;
+  let end = 0;
+  let written = 0;
+  let empty = 0;
+  let difference = 0;
+  let amount = 0;
+  for (let x = 0; x < apart.length; x++) {
+    // Only looks back, for about one letter. What follows a name is something else every time.
+    difference += apart[x] - (x >= letter ? apart[x - letter] : 0);
+    amount += ink[x] - (x >= letter ? ink[x - letter] : 0);
+    if (amount > faint * letter * 0.15 && difference > amount * 0.4) break;
+    if (ink[x] > faint) {
+      written = x + 1;
+      empty = 0;
+    } else if (++empty >= h * 0.2 && written > 0) end = written;
+  }
+  // A single letter or two could be chance. The last stroke of a letter may be too faint to be seen here, and there is room for it.
+  return end >= h * 0.9 ? end + Math.max(1, Math.round(h * 0.1)) : 0;
+}

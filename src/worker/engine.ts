@@ -150,14 +150,20 @@ export class Engine {
       const width = full - left - right;
       return { width, height, data: columns(picture.read(0, height), { left, width, full }) };
     };
+    const between = (k: number, { height }: { height: number }): [number, number] => {
+      const [top, bottom] = this.turned ? [beside.left, beside.right] : [bars[k].top, bars[k].bottom];
+      return [top, height - bottom];
+    };
     // A few screenshots are enough to learn where the pictures stand.
-    const some = ids.filter((_, k) => k % Math.ceil(ids.length / 8) === 0);
+    const some = [...ids.keys()].filter((k) => k % Math.ceil(ids.length / 8) === 0);
     const people = new People(await this.phoneWidth(ids[0]));
-    for (const id of some) people.look(await pixels(id));
+    for (const k of some) {
+      const own = await pixels(ids[k]);
+      people.look(own, ...between(k, own));
+    }
     for (const [k, id] of ids.entries()) {
       const own = await pixels(id);
-      const [top, bottom] = this.turned ? [beside.left, beside.right] : [bars[k].top, bars[k].bottom];
-      people.add(id, own, top, own.height - bottom);
+      people.add(id, own, ...between(k, own));
       task.progress((k + 1) / ids.length);
       await pause();
       check(task);

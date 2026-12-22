@@ -36,9 +36,33 @@ function chat(seed: number, { names = true, time = false, own = false }: Look = 
   return image;
 }
 
+/**
+ * The same for an app that shows the picture beside the last of several messages in a row, and the
+ * name above the first one. Every entry is a person and how many messages they send.
+ */
+function runs(seed: number, list: [who: number, messages: number][], top = 20, height = 740): Pixels {
+  const image = blank(400, height, [250, 250, 250]);
+  const rand = random(seed);
+  let y = top;
+  for (const [who, messages] of list) {
+    // Wide enough for more than one word.
+    line(image, random(500 + who), 74, y, 84, 11, [130, 130, 136]);
+    y += 16;
+    for (let k = 0; k < messages; k++, y += 40) {
+      const w = 120 + rand() * 120;
+      fill(image, 60, y, w, 36, [226, 226, 230]);
+      line(image, rand, 74, y + 10, w - 28, 16, [20, 20, 24]);
+    }
+    fill(image, 12, y - 40, 36, 36, COLORS[who]);
+    line(image, random(900 + who), 23, y - 31, 22, 15, [255, 255, 255]);
+    y += 14;
+  }
+  return image;
+}
+
 function find(shots: Pixels[], from?: number, to?: number): Found[] {
   const people = new People(shots[0].width);
-  for (const shot of shots) people.look(shot);
+  for (const shot of shots) people.look(shot, from, to);
   shots.forEach((shot, k) => people.add(k, shot, from, to));
   return people.groups();
 }
@@ -76,6 +100,44 @@ describe('finding the people in a chat', () => {
       expect(rect.x + rect.w).toBeGreaterThanOrEqual(104);
       expect(rect.x + rect.w).toBeLessThan(126);
     }
+  });
+
+  test('finds names above the first of several messages', () => {
+    const found = find([runs(1, [[0, 1], [1, 3], [2, 2], [0, 2], [1, 1]]), runs(2, [[2, 3], [0, 1], [1, 2], [2, 1]])]);
+    expect(found.map((p) => [p.faces.length, p.names.length])).toEqual([[3, 3], [3, 3], [3, 3]]);
+    for (const { rect } of found.flatMap((p) => p.names)) {
+      // All words, and nothing of the message below them.
+      expect(rect.x).toBeLessThanOrEqual(74);
+      expect(rect.x + rect.w).toBeGreaterThanOrEqual(147);
+      expect(rect.x + rect.w).toBeLessThan(170);
+      expect(rect.h).toBeLessThan(19);
+    }
+  });
+
+  test('knows names by the way they are written if nobody speaks twice', () => {
+    const found = find([runs(3, [[0, 2], [1, 1], [2, 3]])]);
+    expect(found.map((p) => p.names.length)).toEqual([1, 1, 1]);
+    const alone = find([chat(3)].map((shot) => ({ ...shot, height: 250, data: shot.data.slice(0, 250 * 400 * 4) })));
+    expect(alone.map((p) => p.names.length)).toEqual([1, 1]);
+  });
+
+  test('finds a name whose picture is below the bar', () => {
+    const shots = [runs(4, [[0, 1], [1, 2], [0, 2], [1, 3]]), runs(5, [[1, 1], [0, 2]])];
+    // The last picture of the first one starts at row 406.
+    const second = find(shots, 0, 400)[1];
+    expect(second.faces.filter(({ image }) => image === 0)).toHaveLength(1);
+    expect(rows(second.names.filter(({ image }) => image === 0))).toEqual([expect.closeTo(90, -1), expect.closeTo(310, -1)]);
+  });
+
+  test('is not misled by a picture in the title bar', () => {
+    const shots = [chat(12), chat(13), chat(14)];
+    for (const shot of shots) {
+      fill(shot, 0, 0, 400, 100, [250, 250, 250]);
+      fill(shot, 40, 50, 40, 40, [30, 140, 160]);
+    }
+    const found = find(shots, 100, 740);
+    expect(found.flatMap((p) => p.faces).every(({ rect }) => rect.x < 20 && rect.y > 100)).toBe(true);
+    expect(found.reduce((n, p) => n + p.names.length, 0)).toBe(15);
   });
 
   test('finds the picture of the owner at the right edge', () => {
