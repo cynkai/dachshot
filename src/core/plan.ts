@@ -11,18 +11,25 @@ export interface Slice {
   y: number;
 }
 
-/** A visible mark where two neighbouring screenshots do not overlap. */
+/** A visible mark where something is missing. */
 export interface Break {
   y: number;
   height: number;
+  /** Number of the cut that it stands for. Without one, two screenshots do not overlap here. */
+  cut?: number;
 }
 
 /** What goes where in the finished picture. */
 export interface Plan {
   width: number;
   height: number;
+  /** Columns that are cut off at the left of every screenshot, and how wide those are as a whole. */
+  left: number;
+  full: number;
   slices: Slice[];
   breaks: Break[];
+  /** Row of the result at which each join is, or `null` where it was cut away. */
+  seams: (number | null)[];
 }
 
 export interface PlanOptions {
@@ -37,28 +44,141 @@ export interface PlanOptions {
 /** Anything that is looked up by image number. */
 export type ByImage<T> = Record<number, T>;
 
-export function buildPlan(width: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions): Plan {
-  const slices: Slice[] = [];
-  const breaks: Break[] = [];
-  const mark = Math.max(12, Math.round(width * 0.05));
-  let y = 0;
-  let from = options.topBar || order.length === 0 ? 0 : bars[order[0]].top;
-  order.forEach((image, k) => {
-    const join = joins[k];
-    const last = k === order.length - 1;
-    const to = last ? rows[image] - (options.bottomBar ? 0 : bars[image].bottom) : join.seam;
-    if (to > from) {
-      slices.push({ image, from, to, y });
-      y += to - from;
+/** The line above one row of a screenshot. */
+export interface Edge {
+  image: number;
+  row: number;
+}
+
+/**
+ * A part that was taken out. Both ends are fixed to a screenshot, even at the start and at the end of
+ * the picture. Otherwise, screenshots that are added there later would vanish without a word.
+ */
+export interface Cut {
+  from: Edge;
+  to: Edge;
+}
+
+/** What was cut away: rows anywhere, and columns at both sides. */
+export interface Trim {
+  cuts: Cut[];
+  left: number;
+  right: number;
+}
+
+export const UNCUT: Trim = { cuts: [], left: 0, right: 0 };
+
+/** Everything that decides where each row of each screenshot ends up. */
+export interface Arrangement {
+  order: number[];
+  joins: Join[];
+  rows: ByImage<number>;
+  bars: ByImage<Bars>;
+}
+
+/** For every screenshot, the row of the whole picture at which it starts. Nothing is cut away yet. */
+export function startsOf({ order, joins }: Pick<Arrangement, 'order' | 'joins'>): number[] {
+  const starts = [0];
+  for (let k = 1; k < order.length; k++) starts.push(starts[k - 1] + joins[k - 1].offset);
+  return starts;
+}
+
+/** The first and the last line of the content, between the bars at both ends. */
+export function endsOf({ order, rows, bars }: Arrangement): [Edge, Edge] {
+  const last = order[order.length - 1];
+  return [
+    { image: order[0], row: bars[order[0]].top },
+    { image: last, row: rows[last] - bars[last].bottom },
+  ];
+}
+
+/** The rows of the whole picture that a cut takes out, or `null` if there are none. */
+function rangeOf(cut: Cut, arrangement: Arrangement, starts: number[]): [number, number] | null {
+  const { order } = arrangement;
+  const at = ({ image, row }: Edge): number => starts[order.indexOf(image)] + row;
+  const [first, end] = endsOf(arrangement).map(at);
+  // Bars are measured again when screenshots are added. That must not leave a few rows at one end.
+  const crumb = arrangement.rows[order[0]] * 0.015;
+  const [from, to] = [at(cut.from), at(cut.to)];
+  const range: [number, number] = [from < first + crumb ? first : from, to > end - crumb ? end : to];
+  return range[0] < range[1] ? range : null;
+}
+
+/** Adds a cut to the others. Those that it touches become part of it. */
+export function withCut(cuts: Cut[], added: Cut, stack: Arrangement): Cut[] {
+  const starts = startsOf(stack);
+  let cut = added;
+  let range = rangeOf(cut, stack, starts);
+  if (!range) return cuts;
+  const others: Cut[] = [];
+  for (const other of cuts) {
+    const old = rangeOf(other, stack, starts);
+    if (!old) continue;
+    if (old[1] < range[0] || old[0] > range[1]) {
+      others.push(other);
+      continue;
     }
-    if (last) return;
-    if (join.confidence === 'none' && options.marks) {
-      breaks.push({ y, height: mark });
-      y += mark;
-    }
-    from = join.seam - join.offset;
+    cut = { from: old[0] < range[0] ? other.from : cut.from, to: old[1] > range[1] ? other.to : cut.to };
+    range = [Math.min(old[0], range[0]), Math.max(old[1], range[1])];
+  }
+  return [...others, cut];
+}
+
+export function buildPlan(full: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions, trim: Trim = UNCUT): Plan {
+  const width = full - trim.left - trim.right;
+  const plan: Plan = { width, height: 0, left: trim.left, full, slices: [], breaks: [], seams: joins.map(() => null) };
+  if (order.length === 0) return plan;
+  const last = order.length - 1;
+  const starts = startsOf({ order, joins });
+  const seams = joins.map((join, k) => starts[k] + join.seam);
+  const arrangement = { order, joins, rows, bars };
+  const end = starts[last] + rows[order[last]];
+  const [top, bottom] = [bars[order[0]].top, end - bars[order[last]].bottom];
+
+  // The rows that stay: the content between the cuts, and the bars at both ends if they are wanted.
+  const cuts = trim.cuts.flatMap((cut, index) => {
+    const range = rangeOf(cut, arrangement, starts);
+    return range ? [{ index, from: range[0], to: range[1] }] : [];
   });
-  return { width, height: y, slices, breaks };
+  cuts.sort((a, b) => a.from - b.from);
+  const kept: { from: number; to: number; cut?: number }[] = [];
+  let at = top;
+  for (const cut of [...cuts, { index: undefined, from: bottom, to: bottom }]) {
+    if (cut.from > at) kept.push({ from: at, to: cut.from, cut: cut.index });
+    else if (kept.length > 0) kept[kept.length - 1].cut ??= cut.index;
+    at = Math.max(at, cut.to);
+  }
+  if (at >= bottom && kept.length > 0) kept[kept.length - 1].cut = undefined;
+  if (options.topBar && top > 0) kept.unshift({ from: 0, to: top });
+  if (options.bottomBar && bottom < end) kept.push({ from: bottom, to: end });
+
+  const height = Math.max(12, Math.round(width * 0.05));
+  const mark = (cut?: number): void => {
+    if (!options.marks) return;
+    plan.breaks.push({ y: plan.height, height, ...(cut === undefined ? {} : { cut }) });
+    plan.height += height;
+  };
+  const show = (from: number, to: number): void => {
+    for (let k = 0; k <= last; k++) {
+      const [start, stop] = [Math.max(from, k > 0 ? seams[k - 1] : 0), Math.min(to, seams[k] ?? end)];
+      if (stop > start) {
+        const slice = { image: order[k], from: start - starts[k], to: stop - starts[k], y: plan.height };
+        const before = plan.slices[plan.slices.length - 1];
+        if (before?.image === slice.image && before.to === slice.from && before.y + before.to - before.from === slice.y) before.to = slice.to;
+        else plan.slices.push(slice);
+        plan.height += stop - start;
+      }
+      if (k < last && seams[k] > from && seams[k] < to) {
+        plan.seams[k] = plan.height;
+        if (joins[k].confidence === 'none') mark();
+      }
+    }
+  };
+  for (const part of kept) {
+    show(part.from, part.to);
+    if (part.cut !== undefined) mark(part.cut);
+  }
+  return plan;
 }
 
 export interface Rect {
@@ -74,8 +194,25 @@ export interface Place {
   rect: Rect;
 }
 
+/** The row of the result at which a line is, or the closest one if it was cut away. */
+export function locate({ image, row }: Edge, plan: Plan, arrangement: Arrangement): number {
+  const starts = startsOf(arrangement);
+  const start = (id: number): number => starts[arrangement.order.indexOf(id)];
+  const wanted = start(image) + row;
+  let best = 0;
+  let distance = Infinity;
+  for (const slice of plan.slices) {
+    const [from, to] = [start(slice.image) + slice.from, start(slice.image) + slice.to];
+    const there = Math.max(from, Math.min(to, wanted));
+    if (Math.abs(there - wanted) >= distance) continue;
+    distance = Math.abs(there - wanted);
+    best = slice.y + there - from;
+  }
+  return best;
+}
+
 /** The slice that is shown at a row of the result, or undefined inside a gap mark. */
-export function sliceAt(plan: Plan, y: number): Slice | undefined {
+export function sliceAt(plan: Pick<Plan, 'slices'>, y: number): Slice | undefined {
   return plan.slices.find((s) => y >= s.y && y < s.y + s.to - s.from);
 }
 

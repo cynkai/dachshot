@@ -57,6 +57,8 @@ export interface Api {
   /** Moves an offset to the best match close by, if there is a clear one. */
   snap(upper: number, lower: number, offset: number): Promise<number>;
   pick(id: number, x: number, y: number): Promise<Rect | null>;
+  /** The row between two lines of text that is closest to a row of the result. */
+  between(plan: Plan, y: number): Promise<number>;
   /** Finds everything on the given images that looks like one spot, including the spot itself. */
   search(place: Place, images: number[]): Promise<Found>;
   save(request: SaveRequest): Promise<Saved>;

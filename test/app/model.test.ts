@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaledPlace } from '../../src/app/model.ts';
+import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaledPlace, scaledTrim, trimWithout } from '../../src/app/model.ts';
 import { placesIn } from '../../src/app/preview.ts';
 import type { Join } from '../../src/core/layout.ts';
+import { UNCUT } from '../../src/core/plan.ts';
 
 const join = (upper: number, lower: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset: 600, seam: 800, confidence, alternatives: [] });
 
@@ -13,11 +14,12 @@ function makeDoc(joins: Join[], more: Partial<Doc> = {}): Doc {
     rows: Object.fromEntries(order.map((id) => [id, 1000])),
     order,
     joins,
-    bars: Object.fromEntries([1, 2, 3].map((id) => [id, { top: 100, bottom: 50, softTop: 0, softBottom: 0 }])),
+    bars: Object.fromEntries(order.map((id) => [id, { top: 100, bottom: 50, softTop: 0, softBottom: 0 }])),
     duplicates: [],
     hidden: [],
     approved: [],
     options: { topBar: true, bottomBar: true, marks: true },
+    trim: UNCUT,
     ...more,
   };
 }
@@ -27,6 +29,12 @@ describe('openJoins', () => {
     const joins = [join(1, 2), join(2, 3, 'check'), join(3, 4, 'none'), join(4, 5, 'check')];
     expect(openJoins(makeDoc(joins))).toEqual([1, 2, 3]);
     expect(openJoins(makeDoc(joins, { approved: [joinKey(joins[1]), joinKey(joins[2])] }))).toEqual([3]);
+  });
+
+  it('does not ask about joins that were cut away', () => {
+    const joins = [join(1, 2, 'check'), join(2, 3, 'check')];
+    const trim = { ...UNCUT, cuts: [{ from: { image: 1, row: 700 }, to: { image: 2, row: 300 } }] };
+    expect(openJoins(makeDoc(joins, { trim }))).toEqual([1]);
   });
 
   it('asks again once an approved join has moved', () => {
@@ -41,6 +49,27 @@ describe('offsetsFor', () => {
     expect(offsetsFor([1, 2, 3, 4], doc)).toEqual([600, null, 600]);
     expect(offsetsFor([1, 3, 4], doc)).toEqual(['auto', 600]);
     expect(offsetsFor([2, 1], doc)).toEqual(['auto']);
+  });
+});
+
+describe('cuts', () => {
+  const trim = { cuts: [{ from: { image: 1, row: 500 }, to: { image: 2, row: 300 } }], left: 20, right: 10 };
+
+  it('stay where they are when a screenshot is taken out', () => {
+    // Every screenshot starts 600 rows after the one before.
+    const doc = makeDoc([join(1, 2), join(2, 3)], { trim });
+    expect(trimWithout(2, doc).cuts).toEqual([{ from: { image: 1, row: 500 }, to: { image: 3, row: -300 } }]);
+    expect(trimWithout(1, doc).cuts).toEqual([{ from: { image: 2, row: -100 }, to: { image: 2, row: 300 } }]);
+    expect(trimWithout(3, doc).cuts).toEqual(trim.cuts);
+  });
+
+  it('grow and shrink with the screenshots', () => {
+    expect(scaledTrim(trim, 0.5)).toEqual({ cuts: [{ from: { image: 1, row: 250 }, to: { image: 2, row: 150 } }], left: 10, right: 5 });
+  });
+
+  it('are counted in when something is hidden', () => {
+    const plan = planOf(makeDoc([join(1, 2)], { trim }));
+    expect(placesIn(plan, { x: 5, y: 100, w: 50, h: 20 })).toEqual([{ image: 1, rect: { x: 25, y: 100, w: 50, h: 20 } }]);
   });
 });
 

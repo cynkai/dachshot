@@ -22,7 +22,8 @@ export function useBrowser(): { open: (options?: BrowserContextOptions, path?: s
   });
   afterAll(() => browser.close());
   const open = async (options: BrowserContextOptions = {}, path = '?lang=en'): Promise<Page> => {
-    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, ...options });
+    // While the dog still grows, its lower end cannot be clicked.
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce', ...options });
     context.on('weberror', (error) => problems.push(error.error().message));
     context.on('console', (message) => {
       if (message.type() === 'error') problems.push(message.text());
@@ -47,7 +48,7 @@ export async function add(page: Page, files: Upload[]): Promise<void> {
 }
 
 /** Presses one of the buttons below the headline. */
-export const press = (page: Page, name: string): Promise<void> => page.locator('.actions, .hide-tools').getByRole('button', { name }).click();
+export const press = (page: Page, name: string): Promise<void> => page.locator('.actions, .tools').getByRole('button', { name }).click();
 
 export async function openSave(page: Page, format?: 'PNG' | 'JPEG' | 'PDF'): Promise<void> {
   await press(page, 'Save');

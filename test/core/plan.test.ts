@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { NO_BARS } from '../../src/core/align.ts';
-import { cutCosts, pages, quietRow, split } from '../../src/core/cuts.ts';
+import { betweenLines, cutCosts, pages, quietRow, split } from '../../src/core/cuts.ts';
 import type { Join } from '../../src/core/layout.ts';
-import { buildPlan, sameSpot, sliceAt } from '../../src/core/plan.ts';
+import { buildPlan, type Cut, endsOf, locate, sameSpot, sliceAt, withCut } from '../../src/core/plan.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import { blank, fill } from '../pictures.ts';
 
@@ -51,6 +51,75 @@ describe('planning the result', () => {
   });
 });
 
+describe('cutting something away', () => {
+  // Three screens of 640 rows that start at 0, 300 and 500 of the page. Its content goes from 60 to 1090.
+  const joins = [join(0, 300, 450), join(1, 200, 400)];
+  const page = { order: [0, 1, 2], joins, rows: [640, 640, 640], bars };
+  const [start, end] = endsOf(page);
+  const plan = (cuts: Cut[], options = all, sides = { left: 0, right: 0 }) => buildPlan(320, page.rows, page.order, joins, bars, options, { cuts, ...sides });
+  const noBars = { ...all, topBar: false, bottomBar: false };
+
+  test('shortens the picture at both ends without a mark', () => {
+    const result = plan([{ from: start, to: { image: 0, row: 200 } }, { from: { image: 2, row: 300 }, to: end }], noBars);
+    expect(result.slices).toEqual([
+      { image: 0, from: 200, to: 450, y: 0 },
+      { image: 1, from: 150, to: 400, y: 250 },
+      { image: 2, from: 200, to: 300, y: 500 },
+    ]);
+    expect(result.breaks).toEqual([]);
+    expect(result.seams).toEqual([250, 500]);
+    expect(result.height).toBe(600);
+  });
+
+  test('can keep the bars at the ends', () => {
+    const result = plan([{ from: start, to: { image: 0, row: 200 } }]);
+    expect(result.slices.slice(0, 2)).toEqual([
+      { image: 0, from: 0, to: 60, y: 0 },
+      { image: 0, from: 200, to: 450, y: 60 },
+    ]);
+    expect(result.breaks).toEqual([]);
+  });
+
+  test('marks what is missing in the middle, and forgets the joins in it', () => {
+    // The same line can be given on either of two screenshots.
+    const result = plan([{ from: { image: 0, row: 400 }, to: { image: 1, row: 300 } }]);
+    expect(result.slices).toEqual([
+      { image: 0, from: 0, to: 400, y: 0 },
+      { image: 1, from: 300, to: 400, y: 416 },
+      { image: 2, from: 200, to: 640, y: 516 },
+    ]);
+    expect(result.breaks).toEqual([{ y: 400, height: 16, cut: 0 }]);
+    expect(result.seams).toEqual([null, 516]);
+    expect(plan([{ from: { image: 0, row: 400 }, to: { image: 1, row: 300 } }], { ...all, marks: false }).height).toBe(result.height - 16);
+  });
+
+  test('cuts off the sides', () => {
+    expect(plan([], all, { left: 40, right: 30 })).toMatchObject({ width: 250, left: 40, full: 320 });
+  });
+
+  test('leaves no crumbs when the bars turn out a little different', () => {
+    const cut = { from: { image: 0, row: 66 }, to: { image: 0, row: 200 } };
+    expect(plan([cut], noBars).slices[0]).toEqual({ image: 0, from: 200, to: 450, y: 0 });
+  });
+
+  test('joins cuts that touch each other', () => {
+    const at = (row: number) => ({ image: 0, row });
+    const cuts = withCut([{ from: at(100), to: at(150) }, { from: at(300), to: at(350) }], { from: at(140), to: at(200) }, page);
+    expect(cuts).toEqual([{ from: at(300), to: at(350) }, { from: at(100), to: at(200) }]);
+    // One that is empty changes nothing, and a large one swallows all others.
+    expect(withCut(cuts, { from: at(250), to: at(250) }, page)).toBe(cuts);
+    expect(withCut(cuts, { from: start, to: end }, page)).toEqual([{ from: start, to: end }]);
+  });
+
+  test('finds lines again, or what is left next to them', () => {
+    const result = plan([{ from: { image: 0, row: 400 }, to: { image: 1, row: 300 } }]);
+    expect(locate({ image: 0, row: 200 }, result, page)).toBe(200);
+    expect(locate({ image: 1, row: 350 }, result, page)).toBe(466);
+    expect(locate({ image: 2, row: 150 }, result, page)).toBe(466);
+    expect(locate({ image: 0, row: 420 }, result, page)).toBe(400);
+  });
+});
+
 describe('finding a spot on neighbouring screenshots', () => {
   const joins = [join(0, 300, 450), join(1, 200, 400), join(2, 530, 590, 'none')];
   const rows = [640, 640, 640, 640];
@@ -76,6 +145,15 @@ describe('cutting the result', () => {
 
   test('never cuts through a line of text', () => {
     for (const ideal of [130, 333, 500, 747]) expect(empty(quietRow(costs, ideal, ideal - 40, ideal + 40))).toBe(true);
+  });
+
+  test('a cut leaves the same space on both sides', () => {
+    // Lines of text are 24 rows high and 16 rows apart.
+    for (const y of [130, 333, 500, 747]) {
+      const row = betweenLines(costs, y, 36);
+      expect(empty(row)).toBe(true);
+      expect(Math.abs(((row - 20) % 40) - 32)).toBeLessThanOrEqual(1);
+    }
   });
 
   test('pages are no taller than asked and end between lines', () => {

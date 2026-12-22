@@ -1,5 +1,5 @@
 import { average, type Cover, paintCovers } from '../core/cover.ts';
-import { cutCosts, pages, split } from '../core/cuts.ts';
+import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
 import { Aligner, type Join, type Offset } from '../core/layout.ts';
 import { paintMark } from '../core/mark.ts';
 import { findSame, makePatch, pick, searchable } from '../core/patch.ts';
@@ -153,10 +153,18 @@ export class Engine {
     return { places, tone: average(inside) };
   }
 
-  async save(task: Task, { plan, covers, format, parts, paper, name }: SaveRequest): Promise<Saved> {
+  between(_: Task, plan: Plan, y: number): number {
+    return betweenLines(this.costs(plan), Math.round(y), Math.round(this.width * 0.12));
+  }
+
+  private costs(plan: Plan): Float32Array {
     const strips: ByImage<Strip> = {};
     for (const { image } of plan.slices) strips[image] = this.source(image).strip!;
-    const costs = cutCosts(plan, strips);
+    return cutCosts(plan, strips);
+  }
+
+  async save(task: Task, { plan, covers, format, parts, paper, name }: SaveRequest): Promise<Saved> {
+    const costs = this.costs(plan);
     const { width, height } = plan;
     const files: SavedFile[] = [];
     if (format === 'pdf') {
@@ -211,7 +219,7 @@ export class Engine {
         const rows = Math.min(BAND, to - row);
         const rgba = picture.read(row, row + rows);
         paintCovers(rgba, plan, covers, piece.y + row - from, rows);
-        await emit(rgba, piece.y + row - from);
+        await emit(columns(rgba, plan), piece.y + row - from);
       }
     }
   }
@@ -270,6 +278,15 @@ function makeStrip(picture: Picture): Strip {
     data.set(toStrip({ width, height: rows, data: picture.read(y, y + rows) }, group).data, y * cols);
   }
   return { cols, rows: height, data };
+}
+
+/** Leaves out what was cut off at both sides. */
+function columns(rgba: Uint8ClampedArray, { left, width, full }: Plan): Uint8ClampedArray {
+  if (width === full) return rgba;
+  const rows = rgba.length / (full * 4);
+  const out = new Uint8ClampedArray(rows * width * 4);
+  for (let row = 0; row < rows; row++) out.set(rgba.subarray((row * full + left) * 4, (row * full + left + width) * 4), row * width * 4);
+  return out;
 }
 
 function overlaps(a: Rect, b: Rect): boolean {

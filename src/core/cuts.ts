@@ -35,6 +35,15 @@ export function quietRow(costs: Float32Array, ideal: number, lo: number, hi: num
   return best;
 }
 
+/** The middle of the empty stretch closest to a row, so that a cut there leaves the same space on both sides. */
+export function betweenLines(costs: Float32Array, y: number, reach: number): number {
+  const best = quietRow(costs, y, y - reach, y + reach);
+  let [from, to] = [best, best];
+  while (from > 1 && best - from < reach && costs[from - 1] <= costs[best]) from--;
+  while (to < costs.length - 1 && to - best < reach && costs[to + 1] <= costs[best]) to++;
+  return Math.round((from + to) / 2);
+}
+
 /** Cuts the result into pieces that are at most `most` rows high. Returns the start of every piece. */
 export function pages(costs: Float32Array, most: number): number[] {
   const starts = [0];

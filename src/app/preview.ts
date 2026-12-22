@@ -1,17 +1,25 @@
 import type { Cover } from '../core/cover.ts';
 import { SOLID, tileColor, tileSize } from '../core/cover.ts';
 import { paintMark } from '../core/mark.ts';
-import { type Place, type Plan, type Rect, sliceAt } from '../core/plan.ts';
+import { type Edge, locate, type Place, type Plan, type Rect, sliceAt } from '../core/plan.ts';
+import { type CutEvents, cutLayer } from './cut-layer.ts';
 import { h, icon } from './dom.ts';
 import { t } from './language.ts';
 import { type Doc, joinKey, type Shot } from './model.ts';
 
-interface PreviewEvents {
+interface PreviewEvents extends CutEvents {
   openJoin(position: number): void;
+  /** Somebody wants to know about a part that was taken out. */
+  openCut(cut: number): void;
   tapCover(cover: Cover): void;
   tapSpot(place: Place, x: number, y: number): void;
   select(places: Place[]): void;
+  /** A row was pointed at while cutting. */
+  cutAt(y: number): void;
 }
+
+/** What a tap on the picture does: nothing, hiding something, or placing a line at which it is cut. */
+export type Mode = 'look' | 'hide' | 'cut';
 
 /** Distance a finger or mouse may move and still count as a tap. */
 const TAP = 7;
@@ -21,11 +29,13 @@ const percent = (part: number, whole: number): string => `${(part / whole) * 100
 /** Shows the finished picture. The browser draws the original files, only shifted and clipped. */
 export class Preview {
   readonly element = h('div', { class: 'strip' });
-  private readonly slices = new Map<number, HTMLElement>();
+  /** One element for every run of rows. Cutting out something in the middle makes two runs of one screenshot. */
+  private readonly slices = new Map<string, HTMLElement>();
   private readonly events: PreviewEvents;
+  private doc: Doc | null = null;
   private plan: Plan | null = null;
   private covers: Cover[] = [];
-  private hiding = false;
+  private mode: Mode = 'look';
   private start: { x: number; y: number; id: number } | null = null;
   private selection: HTMLElement | null = null;
 
@@ -39,27 +49,28 @@ export class Preview {
     element.addEventListener('dragstart', (e) => e.preventDefault());
   }
 
-  update(doc: Doc, plan: Plan, covers: Cover[], shots: Map<number, Shot>, hiding: boolean): void {
+  update(doc: Doc, plan: Plan, covers: Cover[], shots: Map<number, Shot>, mode: Mode, lines: Edge[]): void {
+    const hold = this.hold();
+    this.doc = doc;
     this.plan = plan;
     this.covers = covers;
-    this.hiding = hiding;
+    this.mode = mode;
     const { element } = this;
-    element.classList.toggle('hiding', hiding);
+    element.dataset.mode = mode;
     element.setAttribute('role', 'group');
     element.setAttribute('aria-label', t.result);
     element.style.setProperty('aspect-ratio', `${plan.width} / ${plan.height}`);
 
-    for (const [id, slice] of this.slices) {
-      if (plan.slices.some((s) => s.image === id)) continue;
-      slice.remove();
-      this.slices.delete(id);
-    }
+    const used = new Set<string>();
     const parts: { y: number; node: HTMLElement }[] = plan.slices.map(({ image, from, to, y }, k) => {
-      let slice = this.slices.get(image);
+      let key = `${image}`;
+      while (used.has(key)) key += '+';
+      used.add(key);
+      let slice = this.slices.get(key);
       if (!slice) {
         const lazy = plan.slices.length > 12;
         slice = h('div', { class: 'slice' }, h('img', { src: shots.get(image)!.url, alt: '', draggable: 'false', decoding: 'async', loading: lazy ? 'lazy' : 'eager', width: doc.width, height: doc.rows[image] }));
-        this.slices.set(image, slice);
+        this.slices.set(key, slice);
       }
       // Two extra rows hide the hairline that rounding would leave above the next piece.
       const extra = k < plan.slices.length - 1 ? 2 : 0;
@@ -67,12 +78,13 @@ export class Preview {
       slice.style.setProperty('top', percent(y, plan.height));
       slice.style.setProperty('height', percent(shown, plan.height));
       const [picture, ...old] = [...slice.children] as HTMLElement[];
-      picture.style.setProperty('transform', `translateY(-${percent(from, doc.rows[image])})`);
+      picture.style.setProperty('width', percent(plan.full, plan.width));
+      picture.style.setProperty('transform', `translate(-${percent(plan.left, plan.full)}, -${percent(from, doc.rows[image])})`);
       old.forEach((node) => node.remove());
       for (const cover of covers) {
         if (cover.image !== image || cover.y >= to + extra || cover.y + cover.h <= from) continue;
         const node = coverElement(cover);
-        node.style.setProperty('left', percent(cover.x, plan.width));
+        node.style.setProperty('left', percent(cover.x - plan.left, plan.width));
         node.style.setProperty('width', percent(cover.w, plan.width));
         node.style.setProperty('top', percent(cover.y - from, shown));
         node.style.setProperty('height', percent(cover.h, shown));
@@ -86,8 +98,39 @@ export class Preview {
       canvas.style.setProperty('height', percent(mark.height, plan.height));
       parts.push({ y: mark.y, node: canvas });
     }
+    for (const key of this.slices.keys()) if (!used.has(key)) this.slices.delete(key);
     parts.sort((a, b) => a.y - b.y);
-    element.replaceChildren(...parts.map((p) => p.node), ...this.joinButtons(doc, plan));
+    const layer = mode === 'cut' ? cutLayer(element, plan, doc.trim, lines.map((edge) => locate(edge, plan, doc)), this.events) : [...this.joinButtons(doc, plan), ...this.cutButtons(plan)];
+    const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.side : undefined;
+    element.replaceChildren(...parts.map((p) => p.node), ...layer);
+    if (focused) element.querySelector<HTMLElement>(`[data-side="${focused}"]`)?.focus({ preventScroll: true });
+    hold();
+  }
+
+  /** Remembers what is in the middle of the screen. The function that comes back puts it there again. */
+  private hold(): () => void {
+    const { doc, plan, element } = this;
+    const middle = innerHeight / 2;
+    const box = element.getBoundingClientRect();
+    if (!doc || !plan || !element.isConnected || box.top > middle || box.bottom < middle) return () => {};
+    const y = ((middle - box.top) / box.height) * plan.height;
+    const slice = sliceAt(plan, y) ?? plan.slices[0];
+    const edge = { image: slice.image, row: y - slice.y + slice.from };
+    return () => {
+      if (!this.doc!.order.includes(edge.image)) return;
+      const now = element.getBoundingClientRect();
+      const at = now.top + (locate(edge, this.plan!, this.doc!) / this.plan!.height) * now.height;
+      if (Math.abs(at - middle) > 1) scrollBy({ top: at - middle, behavior: 'instant' });
+    };
+  }
+
+  private cutButtons(plan: Plan): HTMLElement[] {
+    return plan.breaks.flatMap(({ y, height, cut }) => {
+      if (cut === undefined) return [];
+      const node = h('button', { type: 'button', class: 'join join-cut', 'aria-label': t.cutHere, title: t.cutHere, onclick: () => this.events.openCut(cut) }, icon('cut'));
+      node.style.setProperty('top', percent(y + height / 2, plan.height));
+      return [node];
+    });
   }
 
   /** Where a join is on the page, for scrolling to it. */
@@ -96,21 +139,20 @@ export class Preview {
   }
 
   private joinButtons(doc: Doc, plan: Plan): HTMLElement[] {
-    return doc.joins.map((join, k) => {
-      const gap = plan.breaks.find((b) => {
-        const upper = plan.slices.find((s) => s.image === join.upper);
-        return upper !== undefined && b.y === upper.y + upper.to - upper.from;
-      });
-      const lower = plan.slices.find((s) => s.image === join.lower);
-      const y = join.confidence === 'none' && gap ? gap.y + gap.height / 2 : (lower?.y ?? 0);
+    return doc.joins.flatMap((join, k) => {
+      const seam = plan.seams[k];
+      if (seam === null) return [];
+      const gap = plan.breaks.find((b) => b.cut === undefined && b.y === seam);
+      const y = join.confidence === 'none' && gap ? gap.y + gap.height / 2 : seam;
       const state = join.confidence === 'exact' ? 'exact' : doc.approved.includes(joinKey(join)) ? 'approved' : join.confidence;
       const label = t.openJoin(k + 1, k + 2);
       const node = h('button', { type: 'button', class: `join join-${state}`, 'data-join': k, 'aria-label': label, title: label, onclick: () => this.events.openJoin(k) }, state === 'exact' ? null : icon(state === 'approved' ? 'check' : state === 'none' ? 'gap' : 'question'));
       node.style.setProperty('top', percent(y, plan.height));
-      return node;
+      return [node];
     });
   }
 
+  /** The place in the finished picture at which an event happened. */
   private at(event: PointerEvent): { x: number; y: number } {
     const box = this.element.getBoundingClientRect();
     const plan = this.plan!;
@@ -122,13 +164,13 @@ export class Preview {
   }
 
   private down(event: PointerEvent): void {
-    if (!this.hiding || event.button !== 0 || (event.target as Element).closest('button')) return;
+    if (this.mode === 'look' || event.button !== 0 || (event.target as Element).closest('button, .cut-line, .side-grip')) return;
     this.start = { x: event.clientX, y: event.clientY, id: event.pointerId };
   }
 
   private move(event: PointerEvent): void {
     const { start, element } = this;
-    if (!start || event.pointerId !== start.id) return;
+    if (!start || event.pointerId !== start.id || this.mode !== 'hide') return;
     if (!this.selection) {
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP) return;
       this.selection = h('div', { class: 'selection' });
@@ -151,13 +193,17 @@ export class Preview {
     const drawn = this.selection !== null;
     this.reset();
     const end = this.at(event);
+    if (this.mode === 'cut') {
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP) this.events.cutAt(end.y);
+      return;
+    }
     if (!drawn) {
       const slice = sliceAt(plan, end.y);
       if (!slice) return;
-      const y = end.y - slice.y + slice.from;
-      const cover = this.covers.find((c) => c.image === slice.image && end.x >= c.x && end.x < c.x + c.w && y >= c.y && y < c.y + c.h);
+      const [x, y] = [end.x + plan.left, end.y - slice.y + slice.from];
+      const cover = this.covers.find((c) => c.image === slice.image && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
       if (cover) this.events.tapCover(cover);
-      else this.events.tapSpot({ image: slice.image, rect: { x: end.x, y, w: 0, h: 0 } }, event.clientX, event.clientY);
+      else this.events.tapSpot({ image: slice.image, rect: { x, y, w: 0, h: 0 } }, event.clientX, event.clientY);
       return;
     }
     const from = this.at({ clientX: start.x, clientY: start.y } as PointerEvent);
@@ -178,7 +224,7 @@ export function placesIn(plan: Plan, area: Rect): Place[] {
     const top = Math.max(area.y, y);
     const bottom = Math.min(area.y + area.h, y + to - from);
     if (bottom - top < 1 || area.w < 1) return [];
-    return [{ image, rect: { x: Math.round(area.x), y: Math.round(top - y + from), w: Math.round(area.w), h: Math.round(bottom - top) } }];
+    return [{ image, rect: { x: Math.round(area.x + plan.left), y: Math.round(top - y + from), w: Math.round(area.w), h: Math.round(bottom - top) } }];
   });
 }
 

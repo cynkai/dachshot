@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Arrangement, coversFor, type Hidden, paintCovers, SOLID, withoutImage } from '../../src/core/cover.ts';
+import { coversFor, type Hidden, paintCovers, SOLID, withoutImage } from '../../src/core/cover.ts';
 import type { Join } from '../../src/core/layout.ts';
 import { paintMark } from '../../src/core/mark.ts';
-import { buildPlan } from '../../src/core/plan.ts';
+import { type Arrangement, buildPlan } from '../../src/core/plan.ts';
 
 const join = (upper: number, lower: number, offset: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset, seam: offset + 200, confidence, alternatives: [] });
 

@@ -1,7 +1,6 @@
-import type { Arrangement, Cover, Hidden } from '../core/cover.ts';
-import { coversFor } from '../core/cover.ts';
+import { type Cover, coversFor, type Hidden } from '../core/cover.ts';
 import type { Join, Offset } from '../core/layout.ts';
-import { buildPlan, type Place, type Plan, type PlanOptions } from '../core/plan.ts';
+import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, startsOf, type Trim } from '../core/plan.ts';
 
 /** A picture the user added. */
 export interface Shot {
@@ -26,10 +25,13 @@ export interface Doc extends Arrangement {
   /** Joins that a person has looked at and accepted. */
   approved: string[];
   options: PlanOptions;
+  trim: Trim;
 }
 
-export function planOf(doc: Doc): Plan {
-  return buildPlan(doc.width, doc.rows, doc.order, doc.joins, doc.bars, doc.options);
+/** With `whole`, both sides are shown although they are cut off, so that they can be moved. */
+export function planOf(doc: Doc, whole = false): Plan {
+  const trim = whole ? { ...doc.trim, left: 0, right: 0 } : doc.trim;
+  return buildPlan(doc.width, doc.rows, doc.order, doc.joins, doc.bars, doc.options, trim);
 }
 
 export function coversOf(doc: Doc): Cover[] {
@@ -40,9 +42,26 @@ export function joinKey(join: Join): string {
   return `${join.upper}:${join.lower}:${join.confidence === 'none' ? 'apart' : join.offset}`;
 }
 
-/** Positions of the joins a person should still look at. */
+/** Positions of the joins a person should still look at. Those that were cut away do not matter any more. */
 export function openJoins(doc: Doc): number[] {
-  return doc.joins.flatMap((join, k) => (join.confidence === 'exact' || doc.approved.includes(joinKey(join)) ? [] : [k]));
+  const { seams } = planOf(doc);
+  return doc.joins.flatMap((join, k) => (join.confidence === 'exact' || seams[k] === null || doc.approved.includes(joinKey(join)) ? [] : [k]));
+}
+
+/** Keeps every cut where it is when the screenshot that it was made on is taken out. */
+export function trimWithout(image: number, doc: Doc): Trim {
+  const at = doc.order.indexOf(image);
+  const next = doc.order[at + 1] === undefined ? at - 1 : at + 1;
+  if (at < 0 || next < 0) return doc.trim;
+  const starts = startsOf(doc);
+  const moved = (edge: Edge): Edge => (edge.image === image ? { image: doc.order[next], row: edge.row + starts[at] - starts[next] } : edge);
+  return { ...doc.trim, cuts: doc.trim.cuts.map(({ from, to }) => ({ from: moved(from), to: moved(to) })) };
+}
+
+/** Adapts what was cut away to screenshots that are now shown at another size. */
+export function scaledTrim({ cuts, left, right }: Trim, factor: number): Trim {
+  const scale = (edge: Edge): Edge => ({ ...edge, row: Math.round(edge.row * factor) });
+  return { cuts: cuts.map(({ from, to }) => ({ from: scale(from), to: scale(to) })), left: Math.round(left * factor), right: Math.round(right * factor) };
 }
 
 /** Offsets for a new order: neighbours that stay neighbours keep theirs, new ones are looked up. */

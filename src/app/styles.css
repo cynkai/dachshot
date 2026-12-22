@@ -444,6 +444,7 @@ body[data-stage='empty'] .dog {
   position: relative;
   border-radius: 6px;
   background: var(--paper);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .slice {
@@ -479,12 +480,16 @@ body[data-stage='empty'] .dog {
   image-rendering: pixelated;
 }
 
-.hiding .strip {
+[data-mode='hide'] .strip {
   cursor: crosshair;
   touch-action: pan-y;
 }
 
-.hiding .cover {
+[data-mode='hide'] .cover {
+  cursor: pointer;
+}
+
+[data-mode='cut'] .strip {
   cursor: pointer;
 }
 
@@ -549,8 +554,107 @@ body[data-stage='empty'] .dog {
   color: var(--gap-ink);
 }
 
-.hiding .join {
+.join-cut .icon {
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border: 2px solid var(--ground);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--soft);
+}
+
+[data-mode='hide'] .join {
   display: none;
+}
+
+/* Cutting: lines across the picture, and handles at its sides that stay on the screen. */
+
+.cut-range {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  width: 100%;
+  background: rgb(11 99 206 / 0.2);
+  pointer-events: none;
+}
+
+.cut-line {
+  position: absolute;
+  z-index: 5;
+  left: -8px;
+  right: -8px;
+  height: 44px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.cut-line::before {
+  content: '';
+  position: absolute;
+  top: 21px;
+  left: 0;
+  right: 0;
+  border-top: 2.5px dashed var(--collar);
+}
+
+.cut-grip {
+  position: absolute;
+  top: 4px;
+  left: -14px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--collar);
+  color: #fff;
+  box-shadow: 0 1px 6px rgb(12 20 28 / 0.4);
+}
+
+.side {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  background: rgb(12 20 28 / 0.55);
+}
+
+.side-left {
+  left: 0;
+}
+
+.side-right {
+  right: 0;
+}
+
+.side-grip {
+  position: sticky;
+  top: calc(50dvh - 32px);
+  width: 40px;
+  height: 64px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.side-left .side-grip {
+  margin-left: 100%;
+  transform: translateX(-50%);
+}
+
+.side-right .side-grip {
+  transform: translateX(-50%);
+}
+
+.side-grip::before {
+  content: '';
+  position: absolute;
+  inset: 4px 12px;
+  border: 2px solid #fff;
+  border-radius: 9px;
+  background: var(--collar);
+  box-shadow: 0 1px 6px rgb(12 20 28 / 0.4);
 }
 
 /* What was found, and what to do */
@@ -596,7 +700,7 @@ body[data-stage='empty'] .dog {
   gap: 8px;
 }
 
-.hide-tools {
+.tools {
   display: grid;
   gap: 12px;
 }
@@ -607,6 +711,10 @@ body[data-stage='empty'] .dog {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.tools .primary {
+  margin-left: auto;
 }
 
 /* Choices */
@@ -1050,7 +1158,7 @@ progress {
   }
 
   body[data-stage='ready'] .actions,
-  .hide-tools {
+  .tools {
     position: fixed;
     z-index: 10;
     right: 0;
@@ -1062,7 +1170,8 @@ progress {
   }
 
   .actions {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
   }
 
   .actions button {
@@ -1073,7 +1182,7 @@ progress {
     font-size: 0.86rem;
   }
 
-  .hide-tools {
+  .tools {
     padding-inline: 18px;
   }
 
@@ -1091,11 +1200,11 @@ progress {
     bottom: calc(92px + env(safe-area-inset-bottom));
   }
 
-  body.hiding .page {
+  body:not([data-mode='look']) .page {
     padding-bottom: calc(200px + env(safe-area-inset-bottom));
   }
 
-  body.hiding .toasts {
+  body:not([data-mode='look']) .toasts {
     top: calc(12px + env(safe-area-inset-top));
     bottom: auto;
   }
@@ -1141,7 +1250,7 @@ progress {
   }
 
   .actions {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     max-width: 24rem;
   }
 }

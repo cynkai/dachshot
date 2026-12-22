@@ -1,6 +1,4 @@
-import type { Join } from './layout.ts';
-import { type ByImage, type Place, type Plan, type Rect, sameSpot } from './plan.ts';
-import type { Bars } from './signature.ts';
+import { type Arrangement, type Place, type Plan, type Rect, sameSpot } from './plan.ts';
 
 export type CoverStyle = 'mosaic' | 'solid';
 
@@ -20,13 +18,6 @@ export interface Hidden {
   style: CoverStyle;
   tone: [number, number, number];
   places: Place[];
-}
-
-export interface Arrangement {
-  order: number[];
-  joins: Join[];
-  rows: ByImage<number>;
-  bars: ByImage<Bars>;
 }
 
 /**
@@ -82,9 +73,9 @@ export function tileColor(cover: Cover, column: number, row: number): [number, n
 
 export const SOLID: [number, number, number] = [28, 28, 30];
 
-/** Paints covers over rows `y0..y0 + rows` of the finished picture. */
+/** Paints covers over rows `y0..y0 + rows` of the finished picture, at the full width of the screenshots. */
 export function paintCovers(rgba: Uint8ClampedArray, plan: Plan, covers: Cover[], y0: number, rows: number): void {
-  const { width } = plan;
+  const width = plan.full;
   for (const slice of plan.slices) {
     if (slice.y >= y0 + rows || slice.y + slice.to - slice.from <= y0) continue;
     for (const cover of covers) {

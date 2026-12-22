@@ -1,16 +1,16 @@
 import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Offset } from '../core/layout.ts';
-import type { Place } from '../core/plan.ts';
+import { type Cut, type Edge, endsOf, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
 import { inNaturalOrder } from './files.ts';
 import { openJoinDialog } from './join-dialog.ts';
 import { t } from './language.ts';
-import { coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaled, scaledPlace, type Shot } from './model.ts';
+import { coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaled, scaledPlace, scaledTrim, type Shot, trimWithout } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
-import { Preview } from './preview.ts';
+import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
 import { drawSample } from './sample.ts';
 import { clearToast, toast } from './toast.ts';
@@ -34,7 +34,9 @@ export class App {
   private readonly words = h('section', { class: 'words' });
   private readonly stage = h('section', { class: 'stage' });
   private work: Work | null = null;
-  private hiding = false;
+  private mode: Mode = 'look';
+  /** Where the picture is about to be cut. Two lines select what is in between. */
+  private lines: Edge[] = [];
   private style: Cover['style'] = 'mosaic';
   private nextShot = 1;
   private nextGroup = 1;
@@ -48,6 +50,16 @@ export class App {
       tapCover: (cover) => this.offerToShow(cover.group),
       tapSpot: (place) => void this.hideAt(place),
       select: (places) => void this.hideArea(places),
+      openCut: (cut) => toast(t.cutHere, [{ label: t.putBack, run: () => void this.change((doc) => ({ ...doc, trim: { ...doc.trim, cuts: doc.trim.cuts.filter((_, k) => k !== cut) } })) }]),
+      cutAt: (y) => void this.addLine(y),
+      moveLine: (line, y) => {
+        this.lines[line] = this.edgeAt(y);
+      },
+      removeLine: (line) => {
+        this.lines.splice(line, 1);
+        this.render();
+      },
+      setSides: (left, right) => void this.change((doc) => ({ ...doc, trim: { ...doc.trim, left, right } })),
     });
     this.picker = h('input', {
       type: 'file',
@@ -88,7 +100,9 @@ export class App {
   /** A change that needs no work from the worker. */
   private change(edit: (doc: Doc) => Doc | null): Promise<void> {
     return this.inTurn(async () => {
-      if (this.doc) this.commit(edit(this.doc));
+      if (!this.doc) return;
+      const next = edit(this.doc);
+      if (next !== this.doc) this.commit(next);
     });
   }
 
@@ -167,7 +181,7 @@ export class App {
     this.known = [];
     const found = await this.client.call('arrange', [ids], { signal, progress: (value) => this.report(work, t.arranging, 0.7 + value * 0.3) });
     this.known = ids;
-    const next: Doc = { ...found, ids, hidden: [], approved: before?.approved ?? [], options: before?.options ?? { topBar: true, bottomBar: true, marks: true } };
+    const next: Doc = { ...found, ids, hidden: [], approved: before?.approved ?? [], options: before?.options ?? { topBar: true, bottomBar: true, marks: true }, trim: before ? scaledTrim(before.trim, found.width / before.width) : UNCUT };
     if (before) {
       // What the user placed by hand stays where it is.
       const offsets = next.joins.map((join): Offset => {
@@ -214,10 +228,10 @@ export class App {
       const doc = this.doc!;
       const order = doc.order.filter((other) => other !== id);
       if (order.length === doc.order.length) return;
-      const hidden = withoutImage(doc.hidden, id, doc) as HiddenItem[];
+      const rest = { ...doc, hidden: withoutImage(doc.hidden, id, doc) as HiddenItem[], trim: trimWithout(id, doc) };
       // Something may have been left out only because this picture showed it too.
-      if (doc.duplicates.length > 0) await this.working((work) => this.arrange([...order, ...doc.duplicates], [], work, { ...doc, hidden }));
-      else await this.reorder({ ...doc, hidden }, order);
+      if (doc.duplicates.length > 0) await this.working((work) => this.arrange([...order, ...doc.duplicates], [], work, rest));
+      else await this.reorder(rest, order);
     });
   }
 
@@ -245,19 +259,63 @@ export class App {
   }
 
   showJoin(position: number): void {
-    this.setHiding(false);
+    this.setMode('look');
     this.preview.joinElement(position)?.scrollIntoView({ block: 'center' });
     openJoinDialog(this, position);
   }
 
-  // ---- Hiding
-
-  setHiding(on: boolean): void {
-    if (this.hiding === on) return;
-    this.hiding = on;
+  setMode(mode: Mode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.lines = [];
     clearToast();
     this.render();
   }
+
+  // ---- Cutting
+
+  /** The line above a row of the finished picture, as it is shown while cutting. */
+  private edgeAt(y: number): Edge {
+    const doc = this.doc!;
+    const { slices } = planOf(doc, true);
+    const slice = sliceAt({ slices }, y) ?? slices.findLast((s) => s.y <= y) ?? slices[0];
+    return { image: slice.image, row: Math.min(slice.to, Math.round(y - slice.y + slice.from)) };
+  }
+
+  private async addLine(y: number): Promise<void> {
+    await this.inTurn(async () => {
+      const row = await this.client.call('between', [planOf(this.doc!, true), y]);
+      if (this.mode !== 'cut') return;
+      // A third line starts all over.
+      if (this.lines.length === 2) this.lines = [];
+      this.lines.push(this.edgeAt(row));
+      this.render();
+    });
+  }
+
+  /** Takes parts out, given as lines from top to bottom. */
+  private cutAway(parts: (doc: Doc, start: Edge, end: Edge) => Cut[], bars: Partial<Doc['options']>): void {
+    const kept = this.doc!;
+    void this.change((doc) => {
+      const cuts = parts(doc, ...endsOf(doc)).reduce((all, cut) => withCut(all, cut, doc), doc.trim.cuts);
+      const next = { ...doc, trim: { ...doc.trim, cuts }, options: { ...doc.options, ...bars } };
+      if (planOf(next).slices.length === 0) {
+        toast(t.nothingLeft);
+        return doc;
+      }
+      this.lines = [];
+      const actions = [{ label: t.undo, run: () => void this.undo() }];
+      if (bars.topBar === false && kept.options.topBar && doc.bars[doc.order[0]].top > 0) actions.push({ label: t.keepTopBar, run: () => void this.setOption('topBar', true) });
+      toast(t.cutDone, actions);
+      return next;
+    });
+  }
+
+  private restoreCuts(): void {
+    void this.change((doc) => ({ ...doc, trim: UNCUT, options: { ...doc.options, topBar: true, bottomBar: true } }));
+  }
+
+  // ---- Hiding
 
   private hideAt({ image, rect }: Place): Promise<void> {
     return this.inTurn(async () => {
@@ -349,7 +407,9 @@ export class App {
   }
 
   private changed(): void {
-    if (!this.doc) this.hiding = false;
+    if (!this.doc) this.mode = 'look';
+    // Undo can take away what a line was drawn on.
+    if (this.lines.some(({ image }) => !this.doc?.order.includes(image))) this.lines = [];
     this.render();
     for (const listener of [...this.listeners]) listener();
   }
@@ -365,7 +425,8 @@ export class App {
   private async working(run: (work: Work) => Promise<void>): Promise<void> {
     const work: Work = { text: t.arranging, progress: 0, controller: new AbortController() };
     this.work = work;
-    this.hiding = false;
+    this.mode = 'look';
+    this.lines = [];
     clearToast();
     this.render();
     try {
@@ -389,12 +450,12 @@ export class App {
   render(): void {
     const { doc, work } = this;
     document.body.dataset.stage = work ? 'working' : doc ? 'ready' : 'empty';
-    document.body.classList.toggle('hiding', this.hiding);
+    document.body.dataset.mode = this.mode;
     this.words.replaceChildren(...(work ? this.workWords() : doc ? this.readyWords(doc) : this.emptyWords()));
     let body: HTMLElement;
     if (work) body = this.workBody(work);
     else if (doc) {
-      this.preview.update(doc, planOf(doc), coversOf(doc), this.shots, this.hiding);
+      this.preview.update(doc, planOf(doc, this.mode === 'cut'), coversOf(doc), this.shots, this.mode, this.lines);
       body = this.preview.element;
     } else body = this.emptyBody();
     if (this.stage.querySelector('.dog-body > :last-child') === body) return;
@@ -452,14 +513,17 @@ export class App {
       h('h1', { class: 'small' }, t.joined(doc.order.length)),
       h('p', { class: 'measure' }, t.size(plan.width, plan.height)),
       h('div', { class: 'facts' }, ...facts),
-      this.hiding
+      this.mode === 'hide'
         ? this.hideTools()
-        : h(
+        : this.mode === 'cut'
+          ? this.cutTools(doc)
+          : h(
             'nav',
             { class: 'actions' },
             button(t.add, { icon: 'add', onclick: () => this.picker.click() }),
             button(t.order, { icon: 'order', onclick: () => openOrderDialog(this) }),
-            button(t.hide, { icon: 'hide', onclick: () => this.setHiding(true) }),
+            button(t.cut, { icon: 'cut', onclick: () => this.setMode('cut') }),
+            button(t.hide, { icon: 'hide', onclick: () => this.setMode('hide') }),
             button(t.save, { icon: 'save', class: 'primary', onclick: () => openSaveDialog(this) }),
           ),
       h(
@@ -479,9 +543,61 @@ export class App {
     );
     return h(
       'div',
-      { class: 'hide-tools' },
+      { class: 'tools' },
       h('p', {}, touch ? t.hideHint : t.hideHintMouse),
-      h('div', { class: 'row' }, h('fieldset', { class: 'choices choices-style' }, ...styles), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setHiding(false) })),
+      h('div', { class: 'row' }, h('fieldset', { class: 'choices choices-style' }, ...styles), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })),
+    );
+  }
+
+  private cutTools(doc: Doc): HTMLElement {
+    const { lines } = this;
+    /** The lines from top to bottom, wherever they have been moved in the meantime. */
+    const sorted = (now: Doc): Edge[] => {
+      const plan = planOf(now, true);
+      return [...lines].sort((a, b) => locate(a, plan, now) - locate(b, plan, now));
+    };
+    const cutBars = { topBar: false, bottomBar: false };
+    const choices =
+      lines.length === 1
+        ? [
+            button(t.cutAbove, { onclick: () => this.cutAway((now, start) => [{ from: start, to: sorted(now)[0] }], { topBar: false }) }),
+            button(t.cutBelow, { onclick: () => this.cutAway((now, _, end) => [{ from: sorted(now)[0], to: end }], { bottomBar: false }) }),
+          ]
+        : [
+            button(t.cutOut, {
+              onclick: () =>
+                this.cutAway((now) => {
+                  const [from, to] = sorted(now);
+                  return [{ from, to }];
+                }, {}),
+            }),
+            button(t.cutKeep, {
+              onclick: () =>
+                this.cutAway((now, start, end) => {
+                  const [from, to] = sorted(now);
+                  return [
+                    { from: start, to: from },
+                    { from: to, to: end },
+                  ];
+                }, cutBars),
+            }),
+          ];
+    const trimmed = doc.trim.cuts.length > 0 || doc.trim.left > 0 || doc.trim.right > 0;
+    const clear = (): void => {
+      this.lines = [];
+      this.render();
+    };
+    return h(
+      'div',
+      { class: 'tools' },
+      h('p', {}, [t.cutHint, t.cutOne, t.cutTwo][lines.length]),
+      h(
+        'div',
+        { class: 'row' },
+        ...(lines.length > 0
+          ? [...choices, button(t.cancel, { icon: 'close', quiet: true, class: 'round', onclick: clear })]
+          : [trimmed && button(t.uncut, { onclick: () => this.restoreCuts() }), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
+      ),
     );
   }
 }

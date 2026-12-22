@@ -87,7 +87,7 @@ async function features(language: string, folder: string): Promise<void> {
   const actions = page.locator('.actions button');
   const shot = (name: string): Promise<Buffer> => page.screenshot({ path: join(folder, `${name}.png`) });
 
-  await actions.nth(2).tap();
+  await actions.nth(3).tap();
   await page.evaluate(() => scrollTo(0, 300));
   const box = (await page.locator('.strip').boundingBox())!;
   // Picture and name of the first two people, as shares of the width. The second name depends on the length of the first message.
@@ -97,7 +97,7 @@ async function features(language: string, folder: string): Promise<void> {
     await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''));
   }
   await shot('hide');
-  await page.locator('.hide-tools .primary').tap();
+  await page.locator('.tools .primary').tap();
 
   await actions.nth(1).tap();
   // The sample overlaps generously. Without the three in the middle, something is missing.
@@ -111,7 +111,7 @@ async function features(language: string, folder: string): Promise<void> {
   await shot('gap');
 
   await page.evaluate(() => scrollTo(0, 0));
-  await actions.nth(3).tap();
+  await actions.nth(4).tap();
   await page.waitForSelector('.save-dialog footer button.primary:not(:disabled)');
   // The button that was tapped keeps its highlight for a moment.
   await page.waitForTimeout(600);

@@ -81,7 +81,7 @@ function acceptDrops(app: App): void {
   });
   addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return;
-    if (event.key === 'Escape') app.setHiding(false);
+    if (event.key === 'Escape') app.setMode('look');
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || event.target instanceof HTMLInputElement) return;
     event.preventDefault();
     void (event.shiftKey ? app.redo() : app.undo());

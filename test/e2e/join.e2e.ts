@@ -262,7 +262,7 @@ describe('hiding', () => {
         const page = await open({}, `?lang=${language}`);
         await page.click('.drop .link');
         await page.waitForSelector('body[data-stage=ready]');
-        await page.locator('.actions button').nth(2).click();
+        await page.locator('.actions button').nth(3).click();
         const width = Number.parseInt(await page.locator('.strip').evaluate((e) => (e as HTMLElement).style.aspectRatio));
         await clickPicture(page, width * 0.084, width * 0.361);
         await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
