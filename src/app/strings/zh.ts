@@ -50,10 +50,10 @@ export const zh: Strings = {
 
   joinTitle: (upper, lower) => `第 ${upper} 张与第 ${lower} 张之间`,
   joinExact: '这两张完全吻合。',
-  joinCheck: '应该是对的，请看一眼确认。',
+  joinCheck: '这处拼接不太确定，请看一下。',
   joinNone: '没有找到重叠部分。两张之间可能缺少内容。',
   joinApproved: '你已确认过这处接缝。',
-  joinDrag: '拖动下面的图片，直到文字自然衔接。',
+  joinDrag: '如果文字出现重影，请拖动下面的图片，直到看得清楚。',
   joinView: '两张截图相接的地方。可用方向键移动下面的图片。',
   agreement: (percent) => `吻合度 ${percent}%`,
   up: '上移一个像素',

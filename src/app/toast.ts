@@ -18,19 +18,24 @@ export function toast(text: string, actions: ToastAction[] = [], stay = false): 
       'div',
       { class: 'toast' },
       h('p', {}, text),
-      ...actions.map(({ label, run }) =>
+      actions.length > 0 &&
         h(
-          'button',
-          {
-            type: 'button',
-            onclick: () => {
-              area.replaceChildren();
-              run();
-            },
-          },
-          label,
+          'div',
+          { class: 'toast-actions' },
+          ...actions.map(({ label, run }) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                onclick: () => {
+                  area.replaceChildren();
+                  run();
+                },
+              },
+              label,
+            ),
+          ),
         ),
-      ),
     ),
   );
   if (!stay) timer = window.setTimeout(() => area.replaceChildren(), actions.length ? 9000 : 4500);

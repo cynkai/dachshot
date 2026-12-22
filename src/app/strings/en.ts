@@ -51,10 +51,10 @@ export const en = {
 
   joinTitle: (upper: number, lower: number) => `Between ${upper} and ${lower}`,
   joinExact: 'These two fit exactly.',
-  joinCheck: 'This is probably right. Please take a look.',
+  joinCheck: 'This one is not certain. Please take a look.',
   joinNone: 'No overlap was found. Something may be missing between these two.',
   joinApproved: 'You have checked this one.',
-  joinDrag: 'Drag the lower picture until the text continues.',
+  joinDrag: 'If the text looks doubled, drag the lower picture until it is clear.',
   joinView: 'The two screenshots where they meet. Use the arrow keys to move the lower one.',
   agreement: (percent: number) => `${percent}% match`,
   up: 'Up one pixel',

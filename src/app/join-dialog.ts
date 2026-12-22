@@ -21,8 +21,9 @@ export function openJoinDialog(app: App, position: number): void {
   const picture = (id: number, name: string): HTMLImageElement => h('img', { src: app.shots.get(id)!.url, alt: '', class: name, draggable: 'false' });
   const above = picture(upper, 'meet-upper');
   const below = picture(lower, 'meet-lower');
-  const ghost = picture(lower, 'meet-ghost');
-  const view = h('div', { class: 'meet', tabindex: 0, role: 'group', 'aria-label': t.joinView }, above, ghost, h('div', { class: 'meet-below' }, below), h('div', { class: 'meet-line', 'aria-hidden': 'true' }));
+  // Laid half transparent over the upper picture. Where the two do not fit, everything looks doubled.
+  const shared = picture(lower, 'meet-shared');
+  const view = h('div', { class: 'meet', tabindex: 0, role: 'group', 'aria-label': t.joinView }, above, shared, below, h('div', { class: 'meet-line', 'aria-hidden': 'true' }));
   const state = h('p', { class: 'join-state' });
   const agreement = h('p', { class: 'join-agreement', 'aria-live': 'polite' });
   const another = button(t.another, { onclick: () => void tryAnother() });
@@ -43,21 +44,28 @@ export function openJoinDialog(app: App, position: number): void {
 
   function draw(): void {
     const scale = view.clientWidth / doc.width;
-    const middle = view.clientHeight / 2;
     const offset = moving ?? join.offset;
-    const top = middle - join.seam * scale;
-    above.style.setProperty('transform', `translateY(${top}px)`);
-    below.style.setProperty('transform', `translateY(${top + offset * scale - middle}px)`);
-    ghost.style.setProperty('transform', `translateY(${top + offset * scale}px)`);
-    view.classList.toggle('moving', moving !== null);
-    view.classList.toggle('apart', moving === null && join.confidence === 'none');
+    const isApart = moving === null && join.confidence === 'none';
+    const top = view.clientHeight / 2 - join.seam * scale;
+    /** Shows rows `from` up to `to` of one picture, with its first row at `y` of the upper one. */
+    const show = (image: HTMLElement, rows: number, y: number, from: number, to: number): void => {
+      image.style.setProperty('transform', `translateY(${top + y * scale}px)`);
+      image.style.setProperty('clip-path', `inset(${from * scale}px 0 ${Math.max(0, rows - Math.max(from, to)) * scale}px)`);
+    };
+    // Bars would only be in the way of each other's content.
+    const end = isApart ? join.seam : doc.rows[upper] - doc.bars.bottom;
+    const alone = isApart ? join.seam - join.offset : Math.max(doc.bars.top, end - offset);
+    show(above, doc.rows[upper], 0, 0, end);
+    show(shared, doc.rows[lower], offset, doc.bars.top, alone);
+    show(below, doc.rows[lower], offset, alone, doc.rows[lower]);
+    view.classList.toggle('apart', isApart);
 
     const approved = doc.approved.includes(joinKey(join));
     state.textContent = join.confidence === 'exact' ? t.joinExact : join.confidence === 'none' ? t.joinNone : approved ? t.joinApproved : t.joinCheck;
     state.className = `join-state state-${join.confidence === 'check' && approved ? 'approved' : join.confidence}`;
     another.disabled = offsets.filter((o) => o !== join.offset || join.confidence === 'none').length === 0;
-    apart.disabled = moving === null && join.confidence === 'none';
-    void showAgreement(offset, moving === null && join.confidence === 'none');
+    apart.disabled = isApart;
+    void showAgreement(offset, isApart);
   }
 
   async function showAgreement(offset: number, isApart: boolean): Promise<void> {

@@ -827,23 +827,8 @@ dialog > footer {
   pointer-events: none;
 }
 
-.meet-below {
-  position: absolute;
-  inset: 50% 0 0;
-  overflow: hidden;
-  background: var(--ground);
-}
-
-.meet-ghost {
-  opacity: 0;
-}
-
-.moving .meet-ghost {
+.meet-shared {
   opacity: 0.5;
-}
-
-.moving .meet-below {
-  opacity: 0.72;
 }
 
 .meet-line {
@@ -852,7 +837,7 @@ dialog > footer {
   left: 0;
   right: 0;
   border-top: 2px dashed var(--collar);
-  opacity: 0.75;
+  opacity: 0.6;
 }
 
 .apart .meet-line {
@@ -1008,6 +993,11 @@ progress {
   box-shadow: var(--shadow);
   font-weight: 600;
   pointer-events: auto;
+}
+
+.toast-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .toast button {

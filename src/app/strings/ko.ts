@@ -50,10 +50,10 @@ export const ko: Strings = {
 
   joinTitle: (upper, lower) => `${upper}번과 ${lower}번 사이`,
   joinExact: '두 사진이 정확히 맞습니다.',
-  joinCheck: '맞는 것 같지만 한번 봐 주세요.',
+  joinCheck: '확실하지 않은 이음새입니다. 한번 봐 주세요.',
   joinNone: '겹치는 부분을 찾지 못했습니다. 두 사진 사이에 빠진 내용이 있을 수 있습니다.',
   joinApproved: '직접 확인한 이음새입니다.',
-  joinDrag: '글자가 자연스럽게 이어질 때까지 아래 사진을 끌어 보세요.',
+  joinDrag: '글자가 두 겹으로 보이면, 또렷해질 때까지 아래 사진을 끌어 주세요.',
   joinView: '두 스크린샷이 만나는 곳입니다. 화살표 키로 아래 사진을 움직일 수 있습니다.',
   agreement: (percent) => `${percent}% 일치`,
   up: '한 픽셀 위로',

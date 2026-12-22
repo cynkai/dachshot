@@ -50,10 +50,10 @@ export const ja: Strings = {
 
   joinTitle: (upper, lower) => `${upper}番と${lower}番の間`,
   joinExact: '2枚はぴったり合っています。',
-  joinCheck: 'おそらく合っていますが、ご確認ください。',
+  joinCheck: 'このつなぎ目は確実ではありません。確認してください。',
   joinNone: '重なりが見つかりませんでした。間に抜けている部分があるかもしれません。',
   joinApproved: '確認済みのつなぎ目です。',
-  joinDrag: '文字が自然につながるまで、下の画像をドラッグしてください。',
+  joinDrag: '文字が二重に見えるときは、はっきり見えるまで下の画像をドラッグしてください。',
   joinView: '2枚のスクリーンショットがつながる場所です。矢印キーで下の画像を動かせます。',
   agreement: (percent) => `一致度 ${percent}%`,
   up: '1ピクセル上へ',
