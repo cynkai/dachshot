@@ -46,6 +46,8 @@ export const pt: Strings = {
 
   hideHint: 'Toque em um nome, uma foto ou uma linha de texto para ocultar em todos os lugares. Deslize para o lado para ocultar uma área.',
   hideHintMouse: 'Clique em um nome, uma foto ou uma linha de texto para ocultar em todos os lugares. Arraste para ocultar uma área.',
+  aimHide: 'Mova com as setas e pressione Enter para ocultar o que está ali. Com Shift você seleciona uma área.',
+  aimCut: 'Mova com as setas e pressione Enter onde a imagem deve ser cortada.',
   hidePeople: 'Todas as fotos de perfil e nomes',
   peopleHidden: (people, places) => `${many(people, 'pessoa oculta', 'pessoas ocultas')} em ${many(places, 'lugar', 'lugares')}.`,
   peopleHiddenAlready: 'Todas já estão ocultas.',

@@ -12,12 +12,14 @@ interface PreviewEvents extends CutEvents {
   /** Somebody wants to know about a part that was taken out. */
   openCut(cut: number): void;
   tapCover(cover: Cover): void;
-  tapSpot(place: Place, x: number, y: number): void;
+  tapSpot(place: Place): void;
   /** There was nothing at all in that place. */
   tapNothing(): void;
   select(places: Place[]): void;
   /** A row was pointed at while cutting. */
   cutAt(y: number): void;
+  /** Somebody begins to point at the picture with the keyboard. */
+  aim(): void;
 }
 
 /** What a tap on the picture does: nothing, hiding something, or placing a line at which it is cut. */
@@ -25,6 +27,8 @@ export type Mode = 'look' | 'hide' | 'cut';
 
 /** Distance a finger or mouse may move and still count as a tap. */
 const TAP = 7;
+/** Distance that an arrow key moves what it points at. */
+const STEP = 8;
 
 const percent = (part: number, whole: number): string => `${(part / whole) * 100}%`;
 
@@ -53,6 +57,8 @@ export class Preview {
   private mode: Mode = 'look';
   private start: { x: number; y: number; id: number } | null = null;
   private selection: HTMLElement | null = null;
+  /** Where the keyboard points at in the finished picture, and where an area begins that is being selected with it. */
+  private aim: { x: number; y: number; from: { x: number; y: number } | null } | null = null;
 
   constructor(events: PreviewEvents) {
     this.events = events;
@@ -62,6 +68,9 @@ export class Preview {
     element.addEventListener('pointerup', (e) => this.up(e));
     element.addEventListener('pointercancel', () => this.reset());
     element.addEventListener('dragstart', (e) => e.preventDefault());
+    element.addEventListener('keydown', (e) => this.key(e));
+    element.addEventListener('focus', () => element.matches(':focus-visible') && this.startAim());
+    element.addEventListener('blur', () => this.stopAim());
   }
 
   update(doc: Doc, plan: Plan, covers: Cover[], shots: Map<number, Shot>, mode: Mode, lines: Edge[]): void {
@@ -107,7 +116,11 @@ export class Preview {
     const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.side : undefined;
     element.replaceChildren(...parts.map((p) => p.node), ...patches, ...layer);
     if (focused) element.querySelector<HTMLElement>(`[data-side="${focused}"]`)?.focus({ preventScroll: true });
+    if (mode === 'look') element.removeAttribute('tabindex');
+    else element.tabIndex = 0;
     hold();
+    if (mode === 'look') this.stopAim();
+    else this.drawAim();
   }
 
   /** Pieces of columns that do not scroll, which are drawn over the slices. */
@@ -180,7 +193,7 @@ export class Preview {
   }
 
   /** The place in the finished picture at which an event happened. */
-  private at(event: PointerEvent): { x: number; y: number } {
+  private at(event: { clientX: number; clientY: number }): { x: number; y: number } {
     const box = this.element.getBoundingClientRect();
     const plan = this.plan!;
     const clamp = (v: number, most: number): number => Math.max(0, Math.min(most, v));
@@ -190,6 +203,7 @@ export class Preview {
   }
 
   private down(event: PointerEvent): void {
+    this.stopAim();
     if (this.mode === 'look' || event.button !== 0 || (event.target as Element).closest('button, .cut-line, .side-grip')) return;
     this.start = { x: event.clientX, y: event.clientY, id: event.pointerId };
   }
@@ -223,23 +237,87 @@ export class Preview {
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP) this.events.cutAt(end.y);
       return;
     }
-    if (!drawn) {
-      const patch = patchAt(plan, end.x, end.y);
-      if (patch?.empty) {
-        this.events.tapNothing();
-        return;
-      }
-      const piece = patch ?? sliceAt(plan, end.y);
-      if (!piece) return;
-      const [x, y] = [end.x + plan.left, end.y - piece.y + piece.from];
-      const cover = this.covers.find((c) => c.image === piece.image && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
-      if (cover) this.events.tapCover(cover);
-      else this.events.tapSpot({ image: piece.image, rect: { x, y, w: 0, h: 0 } }, event.clientX, event.clientY);
+    if (drawn) this.events.select(placesIn(plan, between(this.at({ clientX: start.x, clientY: start.y }), end)));
+    else this.tap(end);
+  }
+
+  /** Hides what is in a place, or offers to show it again. */
+  private tap(at: { x: number; y: number }): void {
+    const plan = this.plan!;
+    const patch = patchAt(plan, at.x, at.y);
+    if (patch?.empty) {
+      this.events.tapNothing();
       return;
     }
-    const from = this.at({ clientX: start.x, clientY: start.y } as PointerEvent);
-    const rect = { x: Math.min(from.x, end.x), y: Math.min(from.y, end.y), w: Math.abs(from.x - end.x), h: Math.abs(from.y - end.y) };
-    this.events.select(placesIn(plan, rect));
+    const piece = patch ?? sliceAt(plan, at.y);
+    if (!piece) return;
+    const [x, y] = [at.x + plan.left, at.y - piece.y + piece.from];
+    const cover = this.covers.find((c) => c.image === piece.image && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
+    if (cover) this.events.tapCover(cover);
+    else this.events.tapSpot({ image: piece.image, rect: { x, y, w: 0, h: 0 } });
+  }
+
+  // ---- The same with the keyboard
+
+  /** Points at the middle of what can be seen of the picture. From there, the arrow keys go on. */
+  startAim(): void {
+    if (this.aim || this.mode === 'look') return;
+    const box = this.element.getBoundingClientRect();
+    const middle = (from: number, to: number, end: number): number => (Math.max(0, from) + Math.min(end, to)) / 2;
+    this.aim = { ...this.at({ clientX: middle(box.left, box.right, innerWidth), clientY: middle(box.top, box.bottom, innerHeight) }), from: null };
+    this.element.focus({ preventScroll: true });
+    this.drawAim();
+    this.events.aim();
+  }
+
+  private stopAim(): void {
+    this.aim = null;
+    this.drawAim();
+  }
+
+  private drawAim(): void {
+    const { aim, plan, element } = this;
+    element.querySelectorAll('.aim').forEach((node) => node.remove());
+    if (!aim || !plan) return;
+    [aim.x, aim.y] = [Math.min(aim.x, plan.width - 1), Math.min(aim.y, plan.height - 1)];
+    const point = h('div', { class: 'aim' });
+    // A cut goes from one side to the other.
+    put(point, this.mode === 'cut' ? { y: aim.y, h: 0 } : { x: aim.x, y: aim.y, w: 0, h: 0 }, plan);
+    if (aim.from) {
+      const area = h('div', { class: 'aim selection' });
+      put(area, between(aim.from, aim), plan);
+      element.append(area);
+    }
+    element.append(point);
+  }
+
+  private key(event: KeyboardEvent): void {
+    const { aim, plan, element, mode } = this;
+    if (!aim || !plan || event.target !== element || event.ctrlKey || event.metaKey || event.altKey) return;
+    const page = innerHeight * 0.6;
+    const by = ({ ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP], PageUp: [0, -page], PageDown: [0, page] } as Record<string, [number, number]>)[event.key];
+    if (by) {
+      const box = element.getBoundingClientRect();
+      const [right, down] = [by[0] / box.width, by[1] / box.height];
+      const [across, along] = plan.turned ? [down, right] : [right, down];
+      aim.from = event.shiftKey && mode === 'hide' ? (aim.from ?? { x: aim.x, y: aim.y }) : null;
+      aim.x = Math.max(0, Math.min(plan.width - 1, aim.x + across * plan.width));
+      aim.y = Math.max(0, Math.min(plan.height - 1, aim.y + along * plan.height));
+      this.drawAim();
+      element.querySelector('.aim:last-child')!.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      const { from } = aim;
+      aim.from = null;
+      this.drawAim();
+      if (mode === 'cut') this.events.cutAt(aim.y);
+      else if (from) this.events.select(placesIn(plan, between(from, aim)));
+      else this.tap(aim);
+    } else if (event.key === 'Escape' && aim.from) {
+      aim.from = null;
+      this.drawAim();
+      event.stopPropagation();
+    } else return;
+    event.preventDefault();
   }
 
   private reset(): void {
@@ -247,6 +325,11 @@ export class Preview {
     this.selection?.remove();
     this.selection = null;
   }
+}
+
+/** The area between two corners. */
+function between(a: { x: number; y: number }, b: { x: number; y: number }): Rect {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
 }
 
 /** Translates an area of the finished picture into areas of the screenshots it is made of. */

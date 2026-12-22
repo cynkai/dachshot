@@ -46,6 +46,8 @@ export const fr: Strings = {
 
   hideHint: 'Touchez un nom, une photo ou une ligne de texte pour les masquer partout. Glissez sur le côté pour masquer une zone.',
   hideHintMouse: 'Cliquez sur un nom, une photo ou une ligne de texte pour les masquer partout. Faites glisser pour masquer une zone.',
+  aimHide: 'Déplacez-vous avec les flèches et appuyez sur Entrée pour masquer ce qui s’y trouve. Avec Maj, vous sélectionnez une zone.',
+  aimCut: 'Déplacez-vous avec les flèches et appuyez sur Entrée là où l’image doit être coupée.',
   hidePeople: 'Tous les profils et noms',
   peopleHidden: (people, places) => `${many(people, 'personne masquée', 'personnes masquées')} à ${many(places, 'endroit', 'endroits')}.`,
   peopleHiddenAlready: 'Elles sont déjà toutes masquées.',

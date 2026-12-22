@@ -44,6 +44,8 @@ export const ja: Strings = {
 
   hideHint: '名前、写真、1行の文をタップすると、同じものもすべて隠します。横にドラッグすると好きな範囲を隠せます。',
   hideHintMouse: '名前、写真、1行の文をクリックすると、同じものもすべて隠します。ドラッグすると好きな範囲を隠せます。',
+  aimHide: '矢印キーで動かし、Enterでその場所を隠します。Shiftを押しながら動かすと、範囲を選べます。',
+  aimCut: '矢印キーで動かし、切りたいところでEnterを押してください。',
   hidePeople: 'アイコンと名前をすべて',
   peopleHidden: (people, places) => `${people}人を${places}か所で隠しました。`,
   peopleHiddenAlready: 'すでにすべて隠しています。',

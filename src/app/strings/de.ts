@@ -46,6 +46,8 @@ export const de: Strings = {
 
   hideHint: 'Tippe auf einen Namen, ein Bild oder eine Zeile, um sie überall abzudecken. Wische zur Seite, um einen Bereich abzudecken.',
   hideHintMouse: 'Klicke auf einen Namen, ein Bild oder eine Zeile, um sie überall abzudecken. Ziehe, um einen Bereich abzudecken.',
+  aimHide: 'Mit den Pfeiltasten bewegst du die Markierung, Enter deckt ab, was dort ist. Mit Umschalt wählst du einen Bereich.',
+  aimCut: 'Mit den Pfeiltasten bewegst du die Linie, Enter schneidet das Bild dort.',
   hidePeople: 'Alle Profilbilder und Namen',
   peopleHidden: (people, places) => `${many(people, 'Person', 'Personen')} an ${many(places, 'Stelle', 'Stellen')} abgedeckt.`,
   peopleHiddenAlready: 'Sie sind schon alle abgedeckt.',

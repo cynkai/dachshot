@@ -56,6 +56,7 @@ export class App {
       select: (places) => void this.hideArea(places),
       openCut: (cut) => toast(t.cutHere, [{ label: t.putBack, run: () => void this.change((doc) => ({ ...doc, trim: { ...doc.trim, cuts: doc.trim.cuts.filter((_, k) => k !== cut) } })) }]),
       cutAt: (y) => void this.addLine(y),
+      aim: () => toast(this.mode === 'cut' ? t.aimCut : t.aimHide, [], true),
       moveLine: (line, y) => {
         this.lines[line] = this.edgeAt(y);
       },
@@ -345,10 +346,16 @@ export class App {
 
   setMode(mode: Mode): void {
     if (this.mode === mode) return;
+    const before = this.mode;
+    // Whoever uses the keyboard goes on with the picture, and later with the button from where they came.
+    const byKeyboard = document.activeElement?.matches(':focus-visible') ?? false;
     this.mode = mode;
     this.lines = [];
     clearToast();
     this.render();
+    if (!byKeyboard) return;
+    if (mode === 'look') this.words.querySelector<HTMLElement>(`.to-${before}`)?.focus({ preventScroll: true });
+    else this.preview.startAim();
   }
 
   // ---- Cutting
@@ -570,7 +577,7 @@ export class App {
     document.body.dataset.stage = work ? 'working' : doc ? 'ready' : 'empty';
     document.body.dataset.mode = this.mode;
     document.body.toggleAttribute('data-beside', !work && doc?.turned === true);
-    this.words.replaceChildren(...(work ? this.workWords() : doc ? this.readyWords(doc) : this.emptyWords()));
+    this.write(work ? this.workWords() : doc ? this.readyWords(doc) : this.emptyWords());
     let body: HTMLElement;
     if (work) body = this.workBody(work);
     else if (doc) {
@@ -582,6 +589,19 @@ export class App {
     const next = dog(body, body === this.preview.element && doc?.turned === true);
     this.stage.replaceChildren(next);
     if (doc && !work && before > 0) stretch(next, before);
+  }
+
+  /** Replaces the words without taking the focus away from what was just pressed. */
+  private write(words: Node[]): void {
+    const nameOf = (node: Element): string => (node instanceof HTMLInputElement ? node.value : (node.getAttribute('aria-label') ?? node.textContent!));
+    const active = document.activeElement;
+    const name = active && this.words.contains(active) ? nameOf(active) : null;
+    this.words.replaceChildren(...words);
+    if (name === null) return;
+    const all = [...this.words.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')];
+    const at = all.findIndex((node) => nameOf(node) === name);
+    // Once there is nothing left to undo, the button next to it is the closest one.
+    [all[at], all[at + 1], all[at - 1]].find((node) => node && !node.disabled)?.focus({ preventScroll: true });
   }
 
   private emptyWords(): Node[] {
@@ -649,8 +669,8 @@ export class App {
             { class: 'actions' },
             button(t.add, { icon: 'add', onclick: () => this.picker.click() }),
             button(t.order, { icon: 'order', onclick: () => openOrderDialog(this) }),
-            button(t.cut, { icon: 'cut', onclick: () => this.setMode('cut') }),
-            button(t.hide, { icon: 'hide', onclick: () => this.setMode('hide') }),
+            button(t.cut, { icon: 'cut', class: 'to-cut', onclick: () => this.setMode('cut') }),
+            button(t.hide, { icon: 'hide', class: 'to-hide', onclick: () => this.setMode('hide') }),
             button(t.save, { icon: 'save', class: 'primary', onclick: () => openSaveDialog(this) }),
           ),
       h(

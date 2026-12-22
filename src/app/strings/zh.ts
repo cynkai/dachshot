@@ -44,6 +44,8 @@ export const zh: Strings = {
 
   hideHint: '点一下名字、头像或一行文字，就会把相同的内容全部遮住。横向拖动可遮住任意区域。',
   hideHintMouse: '点击名字、头像或一行文字，就会把相同的内容全部遮住。拖动可遮住任意区域。',
+  aimHide: '用方向键移动，按 Enter 遮住所指的内容。按住 Shift 移动可以选择一个区域。',
+  aimCut: '用方向键移动，在要裁切的位置按 Enter。',
   hidePeople: '所有头像和名字',
   peopleHidden: (people, places) => `已遮住 ${people} 人，共 ${places} 处。`,
   peopleHiddenAlready: '已经全部遮住了。',
