@@ -35,6 +35,10 @@ jobs:
   browsers:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    container:
+      # Has the browsers that belong to the version of playwright-core in package.json. Change both together.
+      image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+      options: --ipc=host
     strategy:
       fail-fast: false
       matrix:
@@ -48,11 +52,12 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: npx playwright-core install --with-deps --only-shell ${{ matrix.browser }}
       - run: npm run build
       - run: npm run test:e2e
         env:
           BROWSER: ${{ matrix.browser }}
+          # Firefox does not start when its home directory belongs to another user.
+          HOME: /root
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
