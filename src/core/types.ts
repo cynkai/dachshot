@@ -40,6 +40,8 @@ export interface Match {
 }
 
 export interface PairResult {
+  /** What the two have in common is somewhere else on one of them as well, so it does not prove that this is the right place. */
+  repeated?: boolean;
   /** Found by forgiving disagreement below a keyboard or another bar that only one of the two has. */
   loose?: boolean;
   best: Match | null;

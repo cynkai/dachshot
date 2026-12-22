@@ -435,7 +435,7 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   const certain = m.runPurity > convincing && m.runScore > 1200 && m.stray < m.runScore * 0.1;
   // Below a keyboard that only one of them shows, anything could be. So this is never called certain.
   if (result.loose) return neighbours && certain && m.to - m.from >= a.strip.rows * 0.05 && rival < m.runScore * 0.5 ? 'check' : 'none';
-  if (certain && tall && rival < m.runScore * 0.5) return 'exact';
+  if (certain && tall && rival < m.runScore * 0.5 && !result.repeated) return 'exact';
   if (!neighbours) return 'none';
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
   // A playing GIF can spoil most of the shared area. What is left still has to beat pure repetition.

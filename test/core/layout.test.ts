@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { Aligner } from '../../src/core/layout.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { blank, fill, glass, line, numbered, page, random, screen } from '../pictures.ts';
+import { blank, fill, glass, line, numbered, page, random, screen, withNoise } from '../pictures.ts';
 
 const content = page(31, 320, 6000);
 const chrome = { top: 60, bottom: 50 };
@@ -166,6 +166,25 @@ describe('arranging screenshots', () => {
     expect(joins.map((j) => j.confidence)).not.toContain('exact');
     // Said only once, the same overlap would be believed.
     expect(align([shot(1000, [4]), shot(2000, [0])]).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
+  });
+
+  test('is never certain because two messages begin with the same picture and name', () => {
+    // At the end of the first screenshot and at the start of the second one, Mina begins to write something. She does so once more further down.
+    const chat = (own: number, starts: number[]): Pixels => {
+      const image = blank(320, 640);
+      for (let y = 8, n = 0; y < 640; y += 22, n++) if (!starts.some((s) => y > s - 24 && y < s + 94)) line(image, random(own + n), 14, y, 290);
+      for (const y of starts) {
+        fill(image, 12, y, 84, 84, [90, 60, 160]);
+        for (const n of [0, 1, 2, 3, 4]) line(image, random(500 + n), 14, y + 3 + n * 15, 80, 12, [250, 240, 200]);
+        for (const n of [0, 1]) line(image, random(510 + n), 108, y + n * 22, 200);
+        fill(image, 108, y + 44, 200, 50, [215, 220, 230]);
+      }
+      return withNoise(image, own, 6);
+    };
+    const { joins } = align([chat(1000, [546]), chat(2000, [0, 455])]).arrange();
+    expect(joins.map((j) => j.confidence)).toEqual(['check']);
+    // Without the second time, there would be no reason to doubt it.
+    expect(align([chat(1000, [546]), chat(2000, [0])]).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
   });
 
   test('handles nothing at all and a single screenshot', () => {

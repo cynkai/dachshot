@@ -289,7 +289,8 @@ export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose 
   const even = breakEven(a, b);
   const look = (offset: number, step = 1): Match => verify(a, b, offset, bars, step, loose);
   const best = (list: Match[]): Match[] => list.sort((p, q) => plausibility(q, even) - plausibility(p, even));
-  const rough = best(candidates(a, b).map((d) => look(d, 5))).slice(0, 6);
+  const offsets = candidates(a, b);
+  const rough = best(offsets.map((d) => look(d, 5))).slice(0, 6);
   const exact: Match[] = [];
   for (const r of rough) {
     let top = look(r.offset);
@@ -300,7 +301,27 @@ export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose 
     if (top.evidence > 0 && !exact.some((m) => Math.abs(m.offset - top.offset) <= 2)) exact.push(top);
   }
   best(exact);
-  return { best: exact[0] ?? null, others: exact.slice(1), loose };
+  return { best: exact[0] ?? null, others: exact.slice(1), loose, repeated: exact.length > 0 && isRepeated(a, b, exact[0], offsets) };
+}
+
+/** Longer stretches than this, as a part of the screen, are never there twice by accident. */
+const SHORT = 0.3;
+/** How well the same stretch may fit elsewhere, compared with the place where it fits best. */
+const TWICE = 0.6;
+
+/**
+ * Whether the stretch in which two screenshots agree is on one of them a second time. Whenever somebody
+ * writes something, it begins with the same picture and the same name, and that can be all there is to
+ * see at the end of one screenshot and at the start of another one.
+ */
+function isRepeated(a: Prepared, b: Prepared, { offset, from, to, runScore }: Match, offsets: number[]): boolean {
+  if (runScore <= 0 || to - from > Math.min(a.strip.rows, b.strip.rows) * SHORT) return false;
+  const fits = (other: number, start: number, end: number): boolean => {
+    const [first, last] = [Math.max(0, other), Math.min(a.strip.rows, b.strip.rows + other) - REACH];
+    const [top, bottom] = [Math.max(0, start - first), Math.max(0, last - end)];
+    return start < last && end > first && verify(a, b, other, { top, bottom, softTop: top, softBottom: bottom }).score > runScore * TWICE;
+  };
+  return offsets.some((other) => Math.abs(other - offset) > 3 && (fits(other, from, to) || fits(other, from - offset + other, to - offset + other)));
 }
 
 /**
