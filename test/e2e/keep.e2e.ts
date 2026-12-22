@@ -185,7 +185,8 @@ describe('a new version', () => {
 
       const file = join(folder, 'sw.js');
       await writeFile(file, (await readFile(file, 'utf8')).replaceAll(old.replace('dachshot-', ''), 'newer'));
-      await page.evaluate(() => navigator.serviceWorker.ready.then((registration) => void registration.update()));
+      // In Firefox, this can still be going on when the page is loaded again, and then it fails.
+      await page.evaluate(() => navigator.serviceWorker.ready.then((registration) => void registration.update().catch(() => {})));
       await page.locator('.update').click();
       await page.waitForFunction(() => document.querySelector('.toast p')?.textContent === 'Your work is back.');
       expect(await page.textContent('.words h1')).toBe('3 screenshots joined');
