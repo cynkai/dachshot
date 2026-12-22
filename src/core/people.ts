@@ -250,13 +250,14 @@ class Mask {
   /** The same without anything that is as thin as a line. The drawings on a wallpaper can touch every picture. */
   solid(): Uint8Array {
     const reach = 2;
-    /** Marks every cell around which at least so many cells are painted. */
+    /** Marks every painted cell around which at least so many others are marked. */
     const around = (sums: Uint32Array, least: number): Uint8Array => {
       const out = new Uint8Array(this.cells.length);
       const width = this.cols + 1;
       for (let row = 0; row < this.rows; row++) {
         const [y0, y1] = [Math.max(0, row - reach) * width, Math.min(this.rows, row + reach + 1) * width];
         for (let col = 0; col < this.cols; col++) {
+          if (!this.cells[row * this.cols + col]) continue;
           const [x0, x1] = [Math.max(0, col - reach), Math.min(this.cols, col + reach + 1)];
           if (sums[y1 + x1] - sums[y0 + x1] - sums[y1 + x0] + sums[y0 + x0] >= least) out[row * this.cols + col] = 1;
         }

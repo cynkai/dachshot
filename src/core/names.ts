@@ -475,38 +475,59 @@ function commonStart(a: Line, b: Line): { length: number; dx: number } {
   const most = Math.round(Math.min(a.rect.w, b.rect.w) + h * 0.4);
   const [ax, ay, bx, by] = [a.rect.x - p.x, a.rect.y - p.y, b.rect.x - q.x, b.rect.y - q.y].map(Math.round);
   const [rowsA, rowsB] = [a.area.light.length / p.w, b.area.light.length / q.w];
-  /** For every column: how much the two differ, and how much is written there. */
-  const columns = (dx: number, dy: number, count: number, step = 1): { apart: Float64Array; ink: Float64Array } => {
-    const apart = new Float64Array(count);
-    const ink = new Float64Array(count);
-    for (let x = 0; x < count; x += step) {
-      for (let y = 0; y < h; y += step) {
-        const [px, py, qx, qy] = [ax + x, ay + y, bx + x + dx, by + y + dy];
-        if (px >= p.w || py >= rowsA || qx < 0 || qy < 0 || qx >= q.w || qy >= rowsB) continue;
-        const [u, v] = [a.area.light[py * p.w + px] - a.ground, b.area.light[qy * q.w + qx] - b.ground];
-        apart[x] += (u - v) ** 2;
-        ink[x] += Math.max(u * u, v * v);
-      }
+  const [light, other] = [a.area.light, b.area.light];
+  /** The rows and columns that both have if the second one is moved: from the first up to the last, both counted from the corner of the line. */
+  const shared = (dx: number, dy: number, count: number): [x0: number, x1: number, y0: number, y1: number] => [
+    Math.max(0, -(bx + dx)),
+    Math.min(count, p.w - ax, q.w - bx - dx),
+    Math.max(0, -(by + dy)),
+    Math.min(h, rowsA - ay, rowsB - by - dy),
+  ];
+  /** How much the two differ at their start. Stops as soon as that is more than `limit`. */
+  const difference = (dx: number, dy: number, count: number, step: number, limit: number): number => {
+    const [x0, x1, y0, y1] = shared(dx, dy, count);
+    let sum = 0;
+    for (let y = Math.ceil(y0 / step) * step; y < y1 && sum < limit; y += step) {
+      const [i, j] = [(ay + y) * p.w + ax, (by + y + dy) * q.w + bx + dx];
+      for (let x = Math.ceil(x0 / step) * step; x < x1; x += step) sum += (light[i + x] - a.ground - other[j + x] + b.ground) ** 2;
     }
-    return { apart, ink };
+    return sum;
   };
   // Specks beside the first letter make a line start earlier than another one. The first letters are
   // enough to find out how far apart the two are: roughly at first, and then to the pixel.
   let [sx, sy] = [0, 0];
+  const first = Math.min(most, Math.round(h * 1.5));
   const align = (reach: number, by: number, step: number): void => {
-    const [x0, y0] = [sx, sy];
-    let least = Infinity;
-    for (let dy = y0 - reach; dy <= y0 + reach; dy += by) {
-      for (let dx = x0 - reach; dx <= x0 + reach; dx += by) {
-        const difference = columns(dx, dy, Math.min(most, Math.round(h * 1.5)), step).apart.reduce((sum, v) => sum + v, 0);
-        if (difference < least) [least, sx, sy] = [difference, dx, dy];
+    const [x, y] = [sx, sy];
+    let least = difference(x, y, first, step, Infinity);
+    for (let dy = y - reach; dy <= y + reach; dy += by) {
+      for (let dx = x - reach; dx <= x + reach; dx += by) {
+        const now = difference(dx, dy, first, step, least);
+        if (now < least) [least, sx, sy] = [now, dx, dy];
       }
     }
   };
   const coarse = Math.max(1, Math.round(h / 16));
   align(coarse * 3, coarse, coarse);
   if (coarse > 1) align(coarse - 1, 1, Math.ceil(coarse / 2));
-  const { apart, ink } = columns(sx, sy, most);
+  /** For every column: how much the two differ, and how much is written there. */
+  const [apart, ink] = [new Float64Array(most), new Float64Array(most)];
+  const read = (from: number, to: number): void => {
+    const [x0, x1, y0, y1] = shared(sx, sy, to);
+    for (let y = y0; y < y1; y++) {
+      const [i, j] = [(ay + y) * p.w + ax, (by + y + sy) * q.w + bx + sx];
+      for (let x = Math.max(from, x0); x < x1; x++) {
+        const [u, v] = [light[i + x] - a.ground, other[j + x] - b.ground];
+        apart[x] += (u - v) ** 2;
+        ink[x] += Math.max(u * u, v * v);
+      }
+    }
+  };
+  read(0, first);
+  // Most lines have nothing in common, which shows at once.
+  const sum = (list: Float64Array): number => list.reduce((all, v) => all + v, 0);
+  if (sum(apart) > sum(ink) * 0.85) return { length: 0, dx: 0 };
+  read(first, most);
   return { length: alikeUntil(apart, ink, h), dx: sx };
 }
 
