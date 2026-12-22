@@ -15,6 +15,9 @@ export const zhHant: Strings = {
   recordingProgress: '正在查看螢幕錄影',
   arranging: '正在尋找吻合的位置',
   cancel: '取消',
+  restoring: '正在恢復先前的內容',
+  restored: '已恢復先前的內容。',
+  notRestored: '無法恢復先前的內容。',
 
   joined: (n) => (n === 1 ? '目前有 1 張截圖' : `已拼接 ${n} 張截圖`),
   addMore: '請再加入前後相連的截圖。',
@@ -156,6 +159,8 @@ export const zhHant: Strings = {
 
   language: '語言',
   source: '原始碼',
+  update: '更新',
+  updateHint: '新版本已準備好。頁面會重新開啟，目前的內容會保留。',
   result: '拼接好的圖片',
   missingHere: '這裡可能少了內容',
 

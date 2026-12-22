@@ -15,6 +15,9 @@ export const zh: Strings = {
   recordingProgress: '正在查看录屏',
   arranging: '正在寻找吻合的位置',
   cancel: '取消',
+  restoring: '正在恢复之前的内容',
+  restored: '已恢复之前的内容。',
+  notRestored: '无法恢复之前的内容。',
 
   joined: (n) => (n === 1 ? '目前有 1 张截图' : `已拼接 ${n} 张截图`),
   addMore: '请继续添加前后相连的截图。',
@@ -156,6 +159,8 @@ export const zh: Strings = {
 
   language: '语言',
   source: '源代码',
+  update: '更新',
+  updateHint: '新版本已就绪。页面会重新打开，当前内容会保留。',
   result: '拼接好的图片',
   missingHere: '这里可能缺少内容',
 

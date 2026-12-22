@@ -25,6 +25,9 @@ export const en = {
   recordingProgress: 'Watching the recording',
   arranging: 'Finding where they fit',
   cancel: 'Cancel',
+  restoring: 'Bringing back your work',
+  restored: 'Your work is back.',
+  notRestored: 'Your work could not be brought back.',
 
   joined: (n: number) => (n === 1 ? 'One screenshot so far' : `${n} screenshots joined`),
   addMore: 'Add the screenshots that come before or after it.',
@@ -167,6 +170,8 @@ export const en = {
 
   language: 'Language',
   source: 'Source code',
+  update: 'Update',
+  updateHint: 'A new version is ready. The page opens again, and your work stays.',
   result: 'The joined image',
   missingHere: 'Something may be missing here',
 

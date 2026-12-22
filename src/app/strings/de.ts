@@ -17,6 +17,9 @@ export const de: Strings = {
   recordingProgress: 'Die Aufnahme wird angesehen',
   arranging: 'Die passenden Stellen werden gesucht',
   cancel: 'Abbrechen',
+  restoring: 'Deine Arbeit wird zurückgeholt',
+  restored: 'Deine Arbeit ist wieder da.',
+  notRestored: 'Deine Arbeit ließ sich nicht zurückholen.',
 
   joined: (n) => (n === 1 ? 'Bisher ein Screenshot' : `${n} Screenshots verbunden`),
   addMore: 'Füge die Screenshots hinzu, die davor oder danach kommen.',
@@ -158,6 +161,8 @@ export const de: Strings = {
 
   language: 'Sprache',
   source: 'Quellcode',
+  update: 'Aktualisieren',
+  updateHint: 'Eine neue Version ist bereit. Die Seite öffnet sich neu, und deine Arbeit bleibt.',
   result: 'Das verbundene Bild',
   missingHere: 'Hier könnte etwas fehlen',
 

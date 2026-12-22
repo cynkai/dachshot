@@ -8,6 +8,7 @@ import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
 import { inNaturalOrder } from './files.ts';
 import { openJoinDialog } from './join-dialog.ts';
+import { Keeper } from './keep.ts';
 import { t, words } from './language.ts';
 import { asTheyAre, columnsOf, coversOf, directionOf, type Doc, type HiddenItem, History, isApart, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, turnedItems, withoutHalves } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
@@ -29,6 +30,7 @@ export class App {
   readonly shots = new Map<number, Shot>();
   readonly element = h('main', {});
   private readonly history = new History();
+  private readonly keeper = new Keeper();
   private readonly listeners = new Set<() => void>();
   private readonly preview: Preview;
   private readonly picker: HTMLInputElement;
@@ -171,6 +173,47 @@ export class App {
       this.shots.delete(id);
     }
     void this.client.call('remove', [ids]);
+  }
+
+  /** Brings back what this tab was working on before the page was loaded again. */
+  restore(): Promise<void> {
+    const { keeper } = this;
+    if (!keeper.hasWork) return Promise.resolve();
+    return this.inTurn(async () => {
+      let isBack = false;
+      try {
+        await this.working(async (work) => {
+          const { signal } = work.controller;
+          this.report(work, t.restoring, 0);
+          const kept = await keeper.load();
+          if (!kept) return;
+          for (const [k, { id, blob }] of kept.files.entries()) {
+            this.shots.set(id, { id, blob, url: URL.createObjectURL(blob) });
+            await this.client.call('add', [id, blob], { signal });
+            this.report(work, t.restoring, (k + 1) / kept.files.length);
+          }
+          this.nextShot = Math.max(...kept.doc.ids) + 1;
+          this.nextGroup = Math.max(0, ...kept.doc.hidden.map(({ group }) => group)) + 1;
+          this.commit(kept.doc);
+          isBack = true;
+        });
+        keeper.done();
+        if (isBack) toast(t.restored);
+      } catch (error) {
+        if (isBack) throw error;
+        this.forget([...this.shots.keys()]);
+        await keeper.drop();
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        console.warn('Could not bring back what was kept', error);
+        toast(t.notRestored);
+      }
+    });
+  }
+
+  /** Whether nothing is lost when the page is loaded again. */
+  async isSafe(): Promise<boolean> {
+    await this.last;
+    return !this.doc || (await this.keeper.isSafe());
   }
 
   async addSample(): Promise<void> {
@@ -480,7 +523,13 @@ export class App {
     // Undo can take away what a line was drawn on.
     if (this.lines.some(({ image }) => !this.doc?.order.includes(image))) this.lines = [];
     this.render();
+    this.keeper.save(this.doc, this.shots);
     for (const listener of [...this.listeners]) listener();
+  }
+
+  /** Clears up after tabs that are gone. */
+  tidy(): Promise<void> {
+    return this.keeper.tidy();
   }
 
   private restart(): void {

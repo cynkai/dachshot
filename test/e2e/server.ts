@@ -15,9 +15,9 @@ export default async function setup(project: TestProject): Promise<() => Promise
   return stop;
 }
 
-/** Serves the finished build at an address of its own. */
-export async function serve(): Promise<{ address: string; stop: () => Promise<void> }> {
-  const server = await preview({ preview: { port: 0, host: 'localhost' }, logLevel: 'error' });
+/** Serves the finished build, or a copy of it, at an address of its own. */
+export async function serve(outDir = 'dist'): Promise<{ address: string; stop: () => Promise<void> }> {
+  const server = await preview({ build: { outDir }, preview: { port: 0, host: 'localhost' }, logLevel: 'error' });
   const { port } = server.httpServer.address() as { port: number };
   const stop = async (): Promise<void> => {
     if ('closeAllConnections' in server.httpServer) server.httpServer.closeAllConnections();

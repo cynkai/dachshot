@@ -87,6 +87,10 @@ describe.skipIf(process.env.BROWSER === 'webkit')('sharing from another app', ()
     await page.waitForSelector('.strip');
     expect(await page.textContent('.facts')).toContain('Every join is certain.');
     expect(page.url()).toBe(address);
+    // They are taken only once, and nothing readable stays behind.
+    expect(await page.evaluate(() => caches.has('dachshot-shared'))).toBe(false);
+    await page.getByRole('button', { name: 'Start over' }).click();
+    await page.waitForSelector('.drop');
     await page.reload();
     await page.waitForSelector('.drop');
   });

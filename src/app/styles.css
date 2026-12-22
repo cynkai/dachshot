@@ -209,6 +209,28 @@ button.link {
   cursor: pointer;
 }
 
+.top-tools .update {
+  min-height: 34px;
+  padding: 0.25em 0.8em;
+  border-color: var(--good-ink);
+  border-radius: 99px;
+  color: var(--good-ink);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+/* There is no room for everything on a phone. The new version is there only until somebody wants it. */
+@media (max-width: 479px) {
+  .top:has(.update) .brand {
+    gap: 0;
+    font-size: 0;
+  }
+
+  .top:has(.update) .top-tools a {
+    display: none;
+  }
+}
+
 .top-tools option {
   background: var(--paper);
 }

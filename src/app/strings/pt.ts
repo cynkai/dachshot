@@ -17,6 +17,9 @@ export const pt: Strings = {
   recordingProgress: 'Assistindo à gravação',
   arranging: 'Procurando onde se encaixam',
   cancel: 'Cancelar',
+  restoring: 'Recuperando seu trabalho',
+  restored: 'Seu trabalho está de volta.',
+  notRestored: 'Não foi possível recuperar seu trabalho.',
 
   joined: (n) => (n === 1 ? 'Uma captura até agora' : `${n} capturas unidas`),
   addMore: 'Inclua as capturas que vêm antes ou depois.',
@@ -158,6 +161,8 @@ export const pt: Strings = {
 
   language: 'Idioma',
   source: 'Código-fonte',
+  update: 'Atualizar',
+  updateHint: 'Há uma versão nova. A página abre de novo e seu trabalho continua aqui.',
   result: 'A imagem unida',
   missingHere: 'Pode faltar algo aqui',
 

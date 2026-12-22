@@ -1,7 +1,7 @@
 import './styles.css';
 import { App } from './app.ts';
 import { LOGO } from './dog.ts';
-import { h, icon, svg } from './dom.ts';
+import { button, h, icon, svg } from './dom.ts';
 import { takeShared } from '../offline/shared.ts';
 import { detectLanguage, type Language, language, languageFor, LANGUAGES, rememberLanguage, t, useLanguage } from './language.ts';
 import { toast } from './toast.ts';
@@ -18,14 +18,53 @@ const addressOf = (code: Language): string => new URL(code === 'en' ? './' : `${
 /** The language in which the page around the app is written. */
 const pageLanguage = languageFor(document.documentElement.lang) ?? 'en';
 
+/** Changes to the new version, once there is one. */
+let update: (() => void) | null = null;
+
 function header(choose: (next: Language) => void): HTMLElement {
   const select = h('select', { 'aria-label': t.language, onchange: () => choose(select.value as Language) }, ...Object.entries(LANGUAGES).map(([code, { name }]) => h('option', { value: code, selected: code === language }, name)));
   return h(
     'header',
     { class: 'top' },
     h('p', { class: 'brand' }, svg(LOGO, 'logo'), 'Dachshot'),
-    h('div', { class: 'top-tools' }, select, h('a', { href: SOURCE, target: '_blank', rel: 'noopener', 'aria-label': t.source, title: t.source }, icon('source'))),
+    h('div', { class: 'top-tools' }, updateButton(), select, h('a', { href: SOURCE, target: '_blank', rel: 'noopener', 'aria-label': t.source, title: t.source }, icon('source'))),
   );
+}
+
+function updateButton(): HTMLElement | null {
+  if (!update) return null;
+  const node = button(t.update, { class: 'update', onclick: update });
+  node.title = t.updateHint;
+  return node;
+}
+
+/**
+ * Makes the page available offline. A new version is only used once every tab with the old one has been
+ * closed, which on a phone can take weeks. So there is a button for it.
+ */
+async function keepOffline(app: App, changed: () => void): Promise<void> {
+  const { serviceWorker } = navigator;
+  const registration = await serviceWorker.register(new URL('sw.js', root));
+  let isWanted = false;
+  const offer = (): void => {
+    if (!registration.waiting || !serviceWorker.controller || update) return;
+    update = () => {
+      update = null;
+      changed();
+      void app.isSafe().then((isSafe) => {
+        // Where nothing can be kept, the pictures on the screen are worth more than a new version.
+        isWanted = isSafe;
+        if (registration.waiting) registration.waiting.postMessage('use');
+        else if (isSafe) location.reload();
+      });
+    };
+    changed();
+  };
+  serviceWorker.addEventListener('controllerchange', () => {
+    if (isWanted) location.reload();
+  });
+  registration.addEventListener('updatefound', () => registration.installing?.addEventListener('statechange', offer));
+  offer();
 }
 
 async function start(): Promise<void> {
@@ -63,11 +102,13 @@ async function start(): Promise<void> {
     app.render();
     draw();
   };
+  // What other apps share is something new.
+  if (shared.length === 0) void app.restore().then(() => app.tidy());
   draw();
   acceptDrops(app);
 
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-    void navigator.serviceWorker.register(new URL('sw.js', root)).catch((error: unknown) => console.warn('Not available offline', error));
+    void keepOffline(app, draw).catch((error: unknown) => console.warn('Not available offline', error));
   }
   const { pixels } = await app.client.call('ready', []);
   if (!pixels) app.element.prepend(h('p', { class: 'stopped' }, t.blocked));

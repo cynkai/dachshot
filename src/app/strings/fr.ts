@@ -17,6 +17,9 @@ export const fr: Strings = {
   recordingProgress: 'Lecture de l’enregistrement',
   arranging: 'Recherche des raccords',
   cancel: 'Annuler',
+  restoring: 'Récupération de votre travail',
+  restored: 'Votre travail est de retour.',
+  notRestored: 'Votre travail n’a pas pu être récupéré.',
 
   joined: (n) => (n === 1 ? 'Une capture pour l’instant' : `${n} captures assemblées`),
   addMore: 'Ajoutez les captures qui viennent avant ou après.',
@@ -158,6 +161,8 @@ export const fr: Strings = {
 
   language: 'Langue',
   source: 'Code source',
+  update: 'Mettre à jour',
+  updateHint: 'Une nouvelle version est prête. La page se rouvre, et votre travail reste.',
   result: 'L’image assemblée',
   missingHere: 'Il manque peut-être quelque chose ici',
 

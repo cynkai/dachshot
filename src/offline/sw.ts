@@ -20,14 +20,26 @@ interface FetchEvent extends WorkerEvent {
   request: Request;
   respondWith(response: Promise<Response>): void;
 }
-const scope = self as unknown as { addEventListener(type: string, listener: (event: FetchEvent) => void): void };
+interface Scope {
+  clients: { matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<unknown[]> };
+  skipWaiting(): Promise<void>;
+  addEventListener(type: string, listener: (event: FetchEvent & MessageEvent) => void): void;
+}
+const scope = self as unknown as Scope;
 
 scope.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(__FILES__.map((file) => new Request(file, { cache: 'reload' })))));
 });
 
+// Somebody has pressed the button for the new version.
+scope.addEventListener('message', (event) => {
+  if (event.data === 'use') event.waitUntil(scope.skipWaiting());
+});
+
 scope.addEventListener('activate', (event) => {
   const outdated = async (): Promise<void> => {
+    // Another tab may still show the old version, and need one of its files later.
+    if ((await scope.clients.matchAll({ type: 'window', includeUncontrolled: true })).length > 1) return;
     const names = await caches.keys();
     await Promise.all(names.filter((name) => name.startsWith('dachshot-') && name !== CACHE && name !== SHARED_CACHE).map((name) => caches.delete(name)));
   };
@@ -47,7 +59,7 @@ async function answer(request: Request): Promise<Response> {
   // Servers say `Vary: Origin`, and a page asks with another origin than this worker did. There is only one of each file.
   const known = await cache.match(request, { ignoreVary: true, ignoreSearch: request.mode === 'navigate' });
   if (known) return known;
-  return (request.mode === 'navigate' && (await cache.match('./', { ignoreVary: true }))) || fetch(request);
+  return (await (request.mode === 'navigate' ? cache.match('./', { ignoreVary: true }) : caches.match(request, { ignoreVary: true }))) ?? fetch(request);
 }
 
 /** Puts shared pictures where the page finds them, and opens the page. */

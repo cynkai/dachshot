@@ -15,6 +15,9 @@ export const ja: Strings = {
   recordingProgress: '動画を確認しています',
   arranging: '合う位置を探しています',
   cancel: 'キャンセル',
+  restoring: '作業を復元中',
+  restored: '作業を復元しました。',
+  notRestored: '作業を復元できませんでした。',
 
   joined: (n) => (n === 1 ? '画像が1枚あります' : `${n}枚をつなぎました`),
   addMore: '前後に続くスクリーンショットを追加してください。',
@@ -156,6 +159,8 @@ export const ja: Strings = {
 
   language: '言語',
   source: 'ソースコード',
+  update: '更新',
+  updateHint: '新しいバージョンがあります。ページを開き直しますが、作業はそのまま残ります。',
   result: 'つないだ画像',
   missingHere: 'ここに抜けている部分があるかもしれません',
 

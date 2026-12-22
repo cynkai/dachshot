@@ -13,9 +13,11 @@ export const pt: PageText = {
   answers: [
     ['Como faço uma captura longa no iPhone?', 'O iPhone só captura a página inteira em alguns aplicativos, como o Safari. Para conversas e quase todos os outros, faça várias capturas que se sobreponham, ou grave a tela enquanto rola, e inclua aqui.'],
     ['Minhas imagens são enviadas?', 'Não. Tudo acontece no seu aparelho. Esta página não pode se conectar a nenhum servidor, então não conseguiria enviar nem por engano. Ative o modo avião e teste.'],
+    ['Perco meu trabalho se o celular fechar a página?', 'Não. Enquanto a aba existir, você continua de onde parou. A cópia é criptografada, fica no seu aparelho e desaparece junto com a aba.'],
     ['Custa alguma coisa?', 'Não. Não há anúncios, cadastro, marca d’água nem limite de capturas. O código-fonte é aberto.'],
     ['E se eu pulei uma parte?', 'Aparece um vão naquele ponto, e a imagem salva também mostra. Quando o Dachshot não tem certeza, ele pede que você olhe.'],
     ['Dá para ocultar os nomes de uma conversa?', 'Sim. Um botão oculta todas as fotos de perfil e os nomes. Toque em qualquer outra coisa, e tudo o que for idêntico também é oculto. Confira o resultado antes de compartilhar.'],
+    ['Funciona com tabelas largas e calendários?', 'Sim. Role para o lado enquanto faz as capturas, e elas são unidas da esquerda para a direita. Também dá para colocar lado a lado imagens que não têm nada em comum.'],
     ['Por que uma imagem longa fica borrada no WhatsApp?', 'Muitos aplicativos de mensagem reduzem imagens altas. Envie um PDF ou salve o resultado em várias imagens.'],
     ['Onde funciona?', 'No iPhone e no iPad com iOS 16.4 ou mais recente, em celulares Android e em computadores com um navegador atualizado. Adicione à tela de início e funciona até sem internet.'],
   ],

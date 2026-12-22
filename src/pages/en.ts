@@ -13,9 +13,11 @@ export const en: PageText = {
   answers: [
     ['How do I take a long screenshot on an iPhone?', 'An iPhone captures a whole page only in a few apps, such as Safari. For chats and most other apps, take several screenshots that overlap, or record the screen while you scroll, and add them here.'],
     ['Are my pictures uploaded?', 'No. Everything happens on your device. This page is not allowed to connect to any server, so it could not send them even by mistake. Switch to flight mode and try it.'],
+    ['Is my work lost when the phone closes the page?', 'No. As long as the tab is there, you can go on where you stopped, even if the phone has put the page away in the meantime. The copy is encrypted, stays on your device, and goes when the tab does.'],
     ['Does it cost anything?', 'No. There are no ads, no accounts, no watermarks and no limit on the number of screenshots. The source code is open to everybody.'],
     ['What if I missed a part?', 'You see a gap at that spot, and the saved picture shows it too. Where Dachshot is not certain, it asks you to take a look.'],
     ['Can it hide names in a chat?', 'Yes. One button hides all profile pictures and names. Tap anything else, and everything identical is hidden with it. Please look through the result before you share it.'],
+    ['Does it work for wide tables and calendars?', 'Yes. Swipe to the side while you take the screenshots, and they are joined from left to right. Pictures that have nothing in common can be put side by side, too.'],
     ['Why is a long picture blurry in a messenger?', 'Many messengers shrink tall pictures. Send a PDF instead, or save the result as several pictures.'],
     ['Where does it work?', 'On an iPhone or iPad with iOS 16.4 or newer, on Android phones, and on computers with an up-to-date browser. Add it to your home screen, and it works without internet too.'],
   ],

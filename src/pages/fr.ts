@@ -13,9 +13,11 @@ export const fr: PageText = {
   answers: [
     ['Comment faire une longue capture sur un iPhone ?', 'Un iPhone ne capture une page entière que dans quelques apps, comme Safari. Pour les discussions et la plupart des autres, faites plusieurs captures qui se chevauchent, ou enregistrez l’écran en défilant, et ajoutez-les ici.'],
     ['Mes images sont-elles envoyées ?', 'Non. Tout se passe sur votre appareil. Cette page ne peut se connecter à aucun serveur, elle ne pourrait donc pas les envoyer, même par erreur. Passez en mode avion et essayez.'],
+    ['Mon travail est-il perdu si le téléphone ferme la page ?', 'Non. Tant que l’onglet existe, vous reprenez là où vous en étiez. La copie est chiffrée, reste sur votre appareil et disparaît avec l’onglet.'],
     ['Est-ce payant ?', 'Non. Ni publicité, ni compte, ni filigrane, ni limite de captures. Le code source est ouvert à tous.'],
     ['Et si j’ai sauté un passage ?', 'Un vide apparaît à cet endroit, et l’image enregistrée le montre aussi. Quand Dachshot n’est pas sûr, il vous demande de regarder.'],
     ['Peut-on masquer les noms d’une discussion ?', 'Oui. Un bouton masque toutes les photos de profil et tous les noms. Touchez autre chose, et tout ce qui est identique est masqué aussi. Relisez le résultat avant de le partager.'],
+    ['Est-ce que ça marche pour les tableaux larges et les calendriers ?', 'Oui. Défilez sur le côté pendant les captures, et elles sont assemblées de gauche à droite. Vous pouvez aussi mettre côte à côte des images qui n’ont rien en commun.'],
     ['Pourquoi une longue image est-elle floue dans une messagerie ?', 'Beaucoup de messageries réduisent les images très hautes. Envoyez un PDF, ou enregistrez le résultat en plusieurs images.'],
     ['Où est-ce que ça marche ?', 'Sur iPhone et iPad avec iOS 16.4 ou plus récent, sur les téléphones Android et sur les ordinateurs dont le navigateur est à jour. Ajoutée à l’écran d’accueil, la page fonctionne aussi sans internet.'],
   ],

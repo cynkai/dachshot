@@ -15,6 +15,9 @@ export const ko: Strings = {
   recordingProgress: '녹화 영상을 보는 중',
   arranging: '맞는 자리를 찾는 중',
   cancel: '취소',
+  restoring: '하던 작업을 되살리는 중',
+  restored: '하던 작업을 되살렸습니다.',
+  notRestored: '하던 작업을 되살리지 못했습니다.',
 
   joined: (n) => (n === 1 ? '스크린샷 1장이 있습니다' : `스크린샷 ${n}장을 이었습니다`),
   addMore: '앞뒤로 이어지는 스크린샷을 더 넣어 주세요.',
@@ -156,6 +159,8 @@ export const ko: Strings = {
 
   language: '언어',
   source: '소스 코드',
+  update: '업데이트',
+  updateHint: '새 버전이 준비되었습니다. 페이지를 다시 열고, 하던 작업은 그대로 둡니다.',
   result: '이어 붙인 사진',
   missingHere: '여기에 빠진 내용이 있을 수 있습니다',
 
