@@ -51,7 +51,7 @@ export function openSaveDialog(app: App): void {
     const toggle = (key: 'topBar' | 'bottomBar' | 'marks', label: string): HTMLElement =>
       h('label', {}, h('input', { type: 'checkbox', name: key, checked: doc.options[key], onchange: (event: Event) => app.setOption(key, (event.target as HTMLInputElement).checked) }), h('span', {}, label));
     const gaps = doc.joins.some((j) => j.confidence === 'none');
-    const toggles = [doc.bars.top > 0 && toggle('topBar', t.topBar), doc.bars.bottom > 0 && toggle('bottomBar', t.bottomBar), gaps && toggle('marks', t.marks)].filter((n) => n !== false);
+    const toggles = [doc.bars[doc.order[0]].top > 0 && toggle('topBar', t.topBar), doc.bars[doc.order[doc.order.length - 1]].bottom > 0 && toggle('bottomBar', t.bottomBar), gaps && toggle('marks', t.marks)].filter((n) => n !== false);
     const count = h('output', {}, t.images(choice.parts));
     options.replaceChildren(
       radios(

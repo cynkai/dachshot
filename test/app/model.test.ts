@@ -13,7 +13,7 @@ function makeDoc(joins: Join[], more: Partial<Doc> = {}): Doc {
     rows: Object.fromEntries(order.map((id) => [id, 1000])),
     order,
     joins,
-    bars: { top: 100, bottom: 50, softTop: 0, softBottom: 0 },
+    bars: Object.fromEntries([1, 2, 3].map((id) => [id, { top: 100, bottom: 50, softTop: 0, softBottom: 0 }])),
     duplicates: [],
     hidden: [],
     approved: [],

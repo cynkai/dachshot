@@ -32,9 +32,10 @@ A few rules keep the project what it is:
 If you change `src/core`, measure before and after:
 
 ```sh
-npm run bench               # draws 120 sequences the first time, then measures joins, in order and shuffled
+npm run bench               # draws 160 sequences the first time, then measures joins, in order and shuffled
 node bench/many.ts          # thirty screenshots of one page at a time
 node bench/hide.ts 1 60     # names and profile pictures
+node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it
 ```
 
 "Wrong without warning" has to stay at 0. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.

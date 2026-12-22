@@ -7,7 +7,8 @@ import { buildPlan } from '../../src/core/plan.ts';
 const join = (upper: number, lower: number, offset: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset, seam: offset + 200, confidence, alternatives: [] });
 
 /** Three screens of 1000 rows with a bar of 100 rows above and 50 rows below; each starts 300 rows after the last. */
-const arrangement: Arrangement = { order: [1, 2, 3], joins: [join(1, 2, 300), join(2, 3, 300)], rows: { 1: 1000, 2: 1000, 3: 1000 }, bars: { top: 100, bottom: 50, softTop: 0, softBottom: 0 } };
+const bar = { top: 100, bottom: 50, softTop: 0, softBottom: 0 };
+const arrangement: Arrangement = { order: [1, 2, 3], joins: [join(1, 2, 300), join(2, 3, 300)], rows: { 1: 1000, 2: 1000, 3: 1000 }, bars: { 1: bar, 2: bar, 3: bar } };
 const hidden = (image: number, y: number, h = 40): Hidden => ({ group: 1, style: 'solid', tone: [9, 9, 9], places: [{ image, rect: { x: 20, y, w: 60, h } }] });
 const spots = (list: { image: number; y: number }[]): [number, number][] => list.map(({ image, y }): [number, number] => [image, y]).sort((a, b) => a[0] - b[0]);
 

@@ -1,5 +1,5 @@
 import { affinity, breakEven, matchPair, measureRepetition, verify } from './align.ts';
-import { type Bars, comparedColumns, fixedMasks, measureBars, type Prepared, prepare } from './signature.ts';
+import { type Bars, comparedColumns, fixedMasks, measureBars, ownBars, type Prepared, prepare } from './signature.ts';
 import type { Confidence, Match, PairResult, Strip } from './types.ts';
 
 export interface Join {
@@ -20,7 +20,8 @@ export interface Layout {
   order: number[];
   /** One entry per neighbouring pair in `order`. */
   joins: Join[];
-  bars: Bars;
+  /** One entry per image, because a keyboard or an address bar may be there on some of them only. */
+  bars: Bars[];
   /** Images left out because everything on them is already on another one. */
   duplicates: number[];
 }
@@ -38,17 +39,23 @@ const AHEAD = 1.5;
 
 export class Aligner {
   readonly images: Prepared[];
-  readonly bars: Bars;
+  /** The bars of every single image. */
+  readonly bars: Bars[];
+  /** What all of them have in common. */
+  private readonly shared: Bars;
   private readonly cache = new Map<string, PairResult>();
 
   constructor(strips: Strip[], progress: (share: number) => void = () => {}) {
     const masks = fixedMasks(strips);
-    this.bars = measureBars(strips, masks);
+    this.shared = measureBars(strips, masks);
+    const { own, odd } = ownBars(strips, masks, this.shared);
+    this.bars = own;
     const maxRows = Math.max(...strips.map((s) => s.rows));
     this.images = strips.map((s, i) => {
       progress(i / strips.length);
       const image = prepare(s, masks[i], maxRows);
-      image.repetition = measureRepetition(image, this.bars);
+      image.odd = odd[i];
+      image.repetition = measureRepetition(image, this.shared);
       return image;
     });
   }
@@ -58,7 +65,12 @@ export class Aligner {
     const key = keyOf(a, b);
     let result = this.cache.get(key);
     if (!result) {
-      result = matchPair(this.images[a], this.images[b], this.bars);
+      const [p, q] = [this.images[a], this.images[b]];
+      result = matchPair(p, q, this.shared);
+      if (grade(result, p, q, true) === 'none' && [p, q].some(({ odd }) => odd.top || odd.bottom)) {
+        const second = matchPair(p, q, this.shared, true);
+        if (grade(second, p, q, true) !== 'none') result = second;
+      }
       this.cache.set(key, result);
     }
     return result;
@@ -223,8 +235,8 @@ export class Aligner {
     return {
       upper,
       lower,
-      offset: rows - this.bars.bottom - this.bars.top,
-      seam: rows - this.bars.bottom,
+      offset: rows - this.bars[upper].bottom - this.bars[lower].top,
+      seam: rows - this.bars[upper].bottom,
       confidence: 'none',
       alternatives: all.filter((m) => m.offset > 0).slice(0, 4).map((m) => m.offset),
     };
@@ -239,13 +251,23 @@ export class Aligner {
     const b = this.images[lower];
     const { cols } = a.strip;
     const [x0, x1] = comparedColumns(cols);
-    const from = Math.max(offset + this.bars.top, entered + 1);
-    const to = Math.min(a.strip.rows, b.strip.rows + offset) - this.bars.bottom;
+    const [above, below] = [this.bars[upper], this.bars[lower]];
+    let from = Math.max(offset + below.top, above.top, entered + 1);
+    let to = Math.min(a.strip.rows - above.bottom, b.strip.rows + offset - below.bottom);
+    const narrow = (lo: number, hi: number): void => {
+      if (Math.min(to, hi) - Math.max(from, lo) >= 4) [from, to] = [Math.max(from, lo), Math.min(to, hi)];
+    };
+    // Where the two agree, neither of them is covered by anything. See-through bars can still be in the way there.
+    const run = verify(a, b, offset, this.shared);
+    narrow(run.from, run.to);
+    narrow(offset + below.softTop, a.strip.rows - above.softBottom);
     if (to - from < 4) return clamp(Math.round((from + to) / 2), Math.max(1, offset, entered), a.strip.rows);
 
     const rows = to - from;
     const floatingA = new Float64Array(rows + 1);
     const floatingB = new Float64Array(rows + 1);
+    /** Differences that would show up with a seam at each row. */
+    const apart = new Float64Array(rows + 1);
     const local = new Float64Array(rows);
     for (let k = 0; k < rows; k++) {
       const y = from + k;
@@ -265,15 +287,22 @@ export class Aligner {
       }
       floatingA[k + 1] = floatingA[k] + fa;
       floatingB[k + 1] = floatingB[k] + fb;
+      // Closer to the end of the upper image, a bar of that one is the likely reason, and otherwise a bar of the lower one.
+      if (y >= (offset + a.strip.rows) / 2) apart[k + 1] = mismatch;
+      else {
+        apart[0] += mismatch;
+        apart[k + 1] = -mismatch;
+      }
       local[k] = mismatch * 4 + busy;
     }
+    for (let k = 1; k <= rows; k++) apart[k] += apart[k - 1];
     let best = Math.floor(rows / 2);
     let bestCost = Infinity;
     for (let k = 1; k < rows; k++) {
       let near = 0;
       for (let q = Math.max(0, k - 4); q < Math.min(rows, k + 4); q++) near += local[q];
       const floating = floatingA[k] + (floatingB[rows] - floatingB[k]);
-      const cost = near + floating * 0.5 + (Math.abs(k - rows / 2) / rows) * 6;
+      const cost = near + floating * 0.5 + apart[k] + (Math.abs(k - rows / 2) / rows) * 6;
       if (cost < bestCost) {
         bestCost = cost;
         best = k;
@@ -282,11 +311,15 @@ export class Aligner {
     return from + best;
   }
 
-  /** True when two images would share a good part of the screen at this offset but show different things. */
+  /**
+   * True when two images would share a good part of the screen at this offset but show different things.
+   * What lies below a see-through bar looks different on every image, so that does not count.
+   */
   private contradicts(a: number, b: number, offset: number): boolean {
-    const shared = this.images[a].strip.rows - this.bars.top - this.bars.bottom - Math.abs(offset);
+    const { softTop: top, softBottom: bottom } = this.shared;
+    const shared = this.images[a].strip.rows - top - bottom - Math.abs(offset);
     if (shared < 60) return false;
-    const m = verify(this.images[a], this.images[b], offset, this.bars, 4);
+    const m = verify(this.images[a], this.images[b], offset, { ...this.shared, top, bottom }, 4, true);
     return m.score < -300 && m.purity < 0.3;
   }
 
@@ -307,7 +340,7 @@ export class Aligner {
 
   /** Agreement at one offset, for showing how well a manual position fits. */
   check(upper: number, lower: number, offset: number): Match {
-    return verify(this.images[upper], this.images[lower], offset, this.bars);
+    return verify(this.images[upper], this.images[lower], offset, this.shared);
   }
 }
 
@@ -343,6 +376,8 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   // One repeated message can match perfectly by accident, so certainty also needs some height.
   const tall = m.to - m.from >= a.strip.rows * 0.06;
   const certain = m.runPurity > convincing && m.runScore > 1200 && m.stray < m.runScore * 0.1;
+  // Below a keyboard that only one of them shows, anything could be. So this is never called certain.
+  if (result.loose) return neighbours && certain && m.to - m.from >= a.strip.rows * 0.05 && rival < m.runScore * 0.5 ? 'check' : 'none';
   if (certain && tall && rival < m.runScore * 0.5) return 'exact';
   if (!neighbours) return 'none';
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
@@ -398,7 +433,7 @@ function keyOf(a: number, b: number): string {
 
 function flip(result: PairResult): PairResult {
   const turn = (m: Match): Match => ({ ...m, offset: -m.offset, from: m.from - m.offset, to: m.to - m.offset });
-  return { best: result.best && turn(result.best), others: result.others.map(turn) };
+  return { ...result, best: result.best && turn(result.best), others: result.others.map(turn) };
 }
 
 function clamp(v: number, lo: number, hi: number): number {

@@ -52,10 +52,10 @@ export function openJoinDialog(app: App, position: number): void {
       image.style.setProperty('clip-path', `inset(${from * scale}px 0 ${Math.max(0, rows - Math.max(from, to)) * scale}px)`);
     };
     // Bars would only be in the way of each other's content.
-    const end = isApart ? join.seam : doc.rows[upper] - doc.bars.bottom;
-    const alone = isApart ? join.seam - join.offset : Math.max(doc.bars.top, end - offset);
+    const end = isApart ? join.seam : doc.rows[upper] - doc.bars[upper].bottom;
+    const alone = isApart ? join.seam - join.offset : Math.max(doc.bars[lower].top, end - offset);
     show(above, doc.rows[upper], 0, 0, end);
-    show(shared, doc.rows[lower], offset, doc.bars.top, alone);
+    show(shared, doc.rows[lower], offset, doc.bars[lower].top, alone);
     show(below, doc.rows[lower], offset, alone, doc.rows[lower]);
     view.classList.toggle('apart', isApart);
 

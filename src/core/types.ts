@@ -38,6 +38,8 @@ export interface Match {
 }
 
 export interface PairResult {
+  /** Found by forgiving disagreement below a keyboard or another bar that only one of the two has. */
+  loose?: boolean;
   best: Match | null;
   /** Other offsets that also fit, best first. Repeating content produces these. */
   others: Match[];

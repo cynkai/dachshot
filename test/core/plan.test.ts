@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
+import { NO_BARS } from '../../src/core/align.ts';
 import { cutCosts, pages, quietRow, split } from '../../src/core/cuts.ts';
 import type { Join } from '../../src/core/layout.ts';
 import { buildPlan, sameSpot, sliceAt } from '../../src/core/plan.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import { blank, fill } from '../pictures.ts';
 
-const bars = { top: 60, bottom: 50, softTop: 60, softBottom: 50 };
+const bars = [0, 1, 2, 3].map(() => ({ top: 60, bottom: 50, softTop: 60, softBottom: 50 }));
 const join = (upper: number, offset: number, seam: number, confidence: Join['confidence'] = 'exact'): Join => ({
   upper,
   lower: upper + 1,
@@ -69,7 +70,7 @@ describe('finding a spot on neighbouring screenshots', () => {
 describe('cutting the result', () => {
   const image = blank(300, 1000);
   for (let y = 20; y < 980; y += 40) for (let x = 10; x < 290; x += 8) fill(image, x, y, 3, 24, [0, 0, 0]);
-  const plan = buildPlan(300, [1000], [0], [], { top: 0, bottom: 0, softTop: 0, softBottom: 0 }, all);
+  const plan = buildPlan(300, [1000], [0], [], [NO_BARS], all);
   const costs = cutCosts(plan, [toStrip(image)]);
   const empty = (y: number): boolean => (y - 20 + 40) % 40 >= 24 || y < 20;
 

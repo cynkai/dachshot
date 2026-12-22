@@ -26,7 +26,7 @@ export interface Arrangement {
   order: number[];
   joins: Join[];
   rows: ByImage<number>;
-  bars: Bars;
+  bars: ByImage<Bars>;
 }
 
 /**

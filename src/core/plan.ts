@@ -37,16 +37,16 @@ export interface PlanOptions {
 /** Anything that is looked up by image number. */
 export type ByImage<T> = Record<number, T>;
 
-export function buildPlan(width: number, rows: ByImage<number>, order: number[], joins: Join[], bars: Bars, options: PlanOptions): Plan {
+export function buildPlan(width: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions): Plan {
   const slices: Slice[] = [];
   const breaks: Break[] = [];
   const mark = Math.max(12, Math.round(width * 0.05));
   let y = 0;
-  let from = options.topBar ? 0 : bars.top;
+  let from = options.topBar || order.length === 0 ? 0 : bars[order[0]].top;
   order.forEach((image, k) => {
     const join = joins[k];
     const last = k === order.length - 1;
-    const to = last ? rows[image] - (options.bottomBar ? 0 : bars.bottom) : join.seam;
+    const to = last ? rows[image] - (options.bottomBar ? 0 : bars[image].bottom) : join.seam;
     if (to > from) {
       slices.push({ image, from, to, y });
       y += to - from;
@@ -83,13 +83,14 @@ export function sliceAt(plan: Plan, y: number): Slice | undefined {
  * Finds the same spot on every screenshot that shows it. Neighbours overlap, so something hidden on
  * one of them would come back as soon as a seam moves.
  */
-export function sameSpot({ image, rect }: Place, order: number[], joins: Join[], rows: ByImage<number>, bars: Bars): Place[] {
+export function sameSpot({ image, rect }: Place, order: number[], joins: Join[], rows: ByImage<number>, bars: ByImage<Bars>): Place[] {
   const at = order.indexOf(image);
   const found = [{ image, rect }];
   if (at < 0) return found;
   const add = (k: number, y: number): boolean => {
     // Content that lies under a bar of the other screenshot is not visible there.
-    const visible = y + rect.h > bars.top && y < rows[order[k]] - bars.bottom;
+    const { top, bottom } = bars[order[k]];
+    const visible = y + rect.h > top && y < rows[order[k]] - bottom;
     if (visible) found.push({ image: order[k], rect: { ...rect, y } });
     return visible;
   };

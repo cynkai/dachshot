@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { Aligner } from '../../src/core/layout.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { fill, numbered, page, screen } from '../pictures.ts';
+import { fill, glass, numbered, page, screen } from '../pictures.ts';
 
 const content = page(31, 320, 6000);
 const chrome = { top: 60, bottom: 50 };
@@ -81,6 +81,40 @@ describe('arranging screenshots', () => {
     }
   });
 
+  test('knows a keyboard that is open on some of them only', () => {
+    const typing = (y: number, open: boolean): Pixels => screen(content, y, 640, { ...chrome, bottom: open ? 280 : 50, keyboard: open });
+    const scrolls = [0, 250, 390, 640, 780];
+    const aligner = align(scrolls.map((y, k) => typing(y, k === 1 || k === 3)));
+    expect(aligner.bars.map((b) => Math.round(b.bottom / 10) * 10)).toEqual([50, 280, 50, 280, 50]);
+    const layout = aligner.arrange();
+    expect(layout.order).toEqual([0, 1, 2, 3, 4]);
+    expect(layout.joins.map((j) => j.offset)).toEqual([250, 140, 250, 140]);
+    expect(layout.joins.every((j) => j.confidence === 'exact')).toBe(true);
+    // Nothing of the keyboard may be left between two screenshots.
+    for (const { upper, seam } of layout.joins) expect(seam).toBeLessThanOrEqual(640 - aligner.bars[upper].bottom);
+  });
+
+  test('asks for a look when only a single one shows a keyboard', () => {
+    const scrolls = [0, 380, 520, 900];
+    const layout = align(scrolls.map((y, k) => screen(content, y, 640, { ...chrome, bottom: k === 1 ? 280 : 50, keyboard: k === 1 }))).arrange();
+    expect(layout.order).toEqual([0, 1, 2, 3]);
+    expect(layout.joins.map((j) => j.offset)).toEqual([380, 140, 380]);
+    expect(layout.joins.map((j) => j.confidence)).toEqual(['exact', 'check', 'exact']);
+    expect(layout.joins[1].seam).toBeLessThanOrEqual(640 - 280);
+  });
+
+  test('is not confused by content that shows through a bar', () => {
+    // Every other one shares nothing but what lies below the bars, and that looks different every time.
+    const scrolls = [0, 260, 520, 780, 1040];
+    const layout = align(scrolls.map((y, k) => glass(screen(content, y, 640, { clock: k }), 90, 80))).arrange();
+    expect(layout.order).toEqual([0, 1, 2, 3, 4]);
+    expect(layout.joins.map((j) => j.offset)).toEqual([260, 260, 260, 260]);
+    for (const { offset, seam } of layout.joins) {
+      expect(seam).toBeGreaterThanOrEqual(offset + 90);
+      expect(seam).toBeLessThanOrEqual(640 - 80);
+    }
+  });
+
   test('handles nothing at all and a single screenshot', () => {
     expect(align([]).arrange()).toMatchObject({ order: [], joins: [], duplicates: [] });
     expect(align([shot(0)]).arrange()).toMatchObject({ order: [0], joins: [], duplicates: [] });
@@ -128,8 +162,8 @@ describe('joining by hand', () => {
   });
 
   test('keeping two images apart shows both of them completely', () => {
-    const { top, bottom } = aligner.bars;
+    const { bars } = aligner;
     const join = aligner.apart(0, 2);
-    expect(join).toMatchObject({ confidence: 'none', seam: 640 - bottom, offset: 640 - bottom - top });
+    expect(join).toMatchObject({ confidence: 'none', seam: 640 - bars[0].bottom, offset: 640 - bars[0].bottom - bars[2].top });
   });
 });

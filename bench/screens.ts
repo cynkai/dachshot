@@ -13,6 +13,10 @@ export const SCENARIOS = [
   'table',
   'floating',
   'code',
+  'liquid-chat',
+  'liquid-tabs',
+  'browser',
+  'keyboard',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -49,7 +53,8 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
   const time = (): string => `${1 + Math.floor(r() * 12)}:${String(Math.floor(r() * 60)).padStart(2, '0')}`;
   const hue = (): number => Math.floor(r() * 360);
 
-  const dark = scenario === 'chat-dark' || (scenario === 'glass' && r() < 0.5) || scenario === 'code';
+  const liquid = scenario === 'liquid-chat' || scenario === 'liquid-tabs';
+  const dark = scenario === 'chat-dark' || ((scenario === 'glass' || liquid) && r() < 0.5) || scenario === 'code';
   const barBackground = dark ? '#15171a' : '#ffffff';
   const ink = dark ? '#f1f1f1' : '#17181a';
   let background = dark ? '#0d0f11' : '#f3f4f6';
@@ -123,6 +128,24 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
     case 'glass':
       body = r() < 0.5 ? chat(120) : feed(26);
       break;
+    case 'liquid-chat':
+      background = dark ? '#000000' : '#ffffff';
+      bubbleYou = dark ? '#26272b' : '#e9e9eb';
+      body = chat(120);
+      break;
+    case 'liquid-tabs':
+      background = dark ? '#000000' : '#f2f2f7';
+      body = r() < 0.4 ? rows(95) : feed(26);
+      break;
+    case 'browser':
+      body = r() < 0.3 ? rows(95) : r() < 0.5 ? feed(26) : `<div class="art">${Array.from({ length: 40 * long }, () => `<p>${sentence(20, 70)}</p>`).join('')}</div>`;
+      break;
+    case 'keyboard':
+      background = '#b9cddd';
+      bubbleMe = '#fee500';
+      inkMe = '#191600';
+      body = chat(120);
+      break;
     case 'moving':
       extraCss = `.mv{width:130px;height:130px;border-radius:12px;margin:6px 14px}`;
       body = chat(110).replace(/<div class="day">.*?<\/div>/g, () => `<div class="mv" data-moving="${hue()}"></div>`);
@@ -131,10 +154,7 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
       body = r() < 0.5 ? chat(120) : feed(26);
       break;
     case 'list':
-      for (let i = 0; i < 95 * long; i++) {
-        body += `<div class="li"><i style="background:hsl(${hue()} 70% 55%)"></i><p>${sentence(1, 4)}</p><em>${r() < 0.3 ? sentence(1, 1) : ''}</em><s>›</s></div>`;
-        if (r() < 0.12) body += `<div class="gap"></div>`;
-      }
+      body = rows(95);
       break;
     case 'article':
       body = `<div class="art"><h1>${sentence(4, 8)}</h1>`;
@@ -161,6 +181,15 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
       break;
   }
 
+  function rows(count: number): string {
+    let out = '';
+    for (let i = 0; i < count * long; i++) {
+      out += `<div class="li"><i style="background:hsl(${hue()} 70% 55%)"></i><p>${sentence(1, 4)}</p><em>${r() < 0.3 ? sentence(1, 1) : ''}</em><s>›</s></div>`;
+      if (r() < 0.12) out += `<div class="gap"></div>`;
+    }
+    return out;
+  }
+
   function feed(count: number): string {
     let out = '';
     for (let i = 0; i < count * long; i++) {
@@ -171,7 +200,12 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
   }
 
   const glass = scenario === 'glass';
-  const overlayCss = glass
+  const changing = scenario === 'browser' ? browserBars(r() < 0.5) : scenario === 'keyboard' ? keyboard() : '';
+  const floatingGlass = liquid ? liquidGlass(scenario === 'liquid-chat', dark, background, NAMES[Math.floor(r() * NAMES.length)], r) : '';
+  const overlayCss = liquid
+    ? `#scroll{position:absolute!important;inset:0;padding:112px 0 110px}#top{position:absolute;left:0;right:0;top:0;z-index:3;background:none!important;border:0!important}#title{visibility:hidden}
+       #bottom{position:absolute;left:0;right:0;bottom:0;height:96px!important;z-index:1;visibility:hidden}`
+    : glass
     ? `#scroll{position:absolute!important;inset:0;padding:108px 0 104px}
        #top{position:absolute;left:0;right:0;top:0;z-index:2;background:${dark ? 'rgba(20,22,25,.55)' : 'rgba(255,255,255,.55)'}!important;backdrop-filter:blur(18px) saturate(1.6);border:0!important}
        #bottom{position:absolute;left:14px;right:14px;bottom:26px;z-index:2;border-radius:28px;background:${dark ? 'rgba(40,42,46,.5)' : 'rgba(255,255,255,.5)'}!important;backdrop-filter:blur(16px) saturate(1.6);border:0!important;height:48px!important}`
@@ -203,7 +237,7 @@ ${glass ? '#bottom{padding:6px 10px}#bottom div{border:0}' : ''}
 .post{background:${dark ? '#17191c' : '#fff'};margin-bottom:8px;padding:12px 14px}.ph2{display:flex;gap:9px;align-items:center;margin-bottom:8px}.ph2 span{opacity:.5;font-size:12px}.act{opacity:.65;font-size:14px;padding-top:8px}
 table{width:100%;border-collapse:collapse;background:#fff;font-size:15px}td{height:34px;border:1px solid #dfe3e8;padding:0 10px}
 pre{font:13px/20px Menlo,monospace;padding:10px;color:#ddd}pre b{color:#5b616b;font-weight:400}pre u{text-decoration:none}
-${extraCss}${overlayCss}</style>
+${extraCss}${overlayCss}</style>${floatingGlass}${changing}
 <div id="screen"><div id="top"><div id="status"><span id="clock">9:41</span><span id="battery">▮▮▮ 87</span></div><div id="title">${sentence(1, 2)}</div></div>
 <div id="scroll">${body}</div><div id="bottom"><div>${lang === 'ko' ? '메시지 입력' : 'Message'}</div></div>${floatingHtml}
 <div id="bar" style="position:absolute;right:3px;width:3px;height:70px;border-radius:2px;background:${dark ? 'rgba(255,255,255,.45)' : 'rgba(0,0,0,.4)'};display:none;z-index:4"></div></div>
@@ -219,8 +253,92 @@ for (const el of document.querySelectorAll('[data-noise]')) {
 window.step = (n, seed) => {
   document.getElementById('clock').textContent = '9:' + (41 + n);
   document.getElementById('battery').textContent = '▮▮▮ ' + (87 - (n >> 1));
+  if (window.liquid) window.liquid(n, seed);
+  if (window.bars) window.bars(n, seed);
   const chip = document.getElementById('chip'); if (chip) chip.textContent = '12/' + (1 + (n * 5 + seed) % 28);
   for (const el of document.querySelectorAll('[data-moving]')) { const h = Number(el.dataset.moving) + n * 77; el.style.background = 'repeating-linear-gradient(' + (n * 41 + h) + 'deg, hsl(' + h + ' 80% 60%) 0 ' + (9 + n) + 'px, hsl(' + (h + 90) + ' 70% 35%) 0 ' + (20 + n * 3) + 'px)'; }
 };
 </script>`;
+}
+
+/**
+ * What iOS has looked like since version 26. Nothing has a background of its own any more: buttons and
+ * bars are pieces of glass that bend and blur whatever scrolls below them, and the content fades out
+ * under the clock. Bars shrink while the page is scrolled, and turn darker above dark content.
+ */
+function liquidGlass(chat: boolean, dark: boolean, background: string, name: string, r: () => number): string {
+  const tint = 0.12 + r() * 0.4;
+  const blur = 2 + r() * 9;
+  const bend = 20 + r() * 50;
+  const shrinks = !chat && r() < 0.6;
+  const light = `rgba(255,255,255,${tint.toFixed(2)})`;
+  const deep = `rgba(28,28,32,${(tint + 0.1).toFixed(2)})`;
+  const tabs = ['⌂ Home', '✦ New', '♫ Radio', '▤ Library'];
+  const piece = (id: string, style: string, inner: string): string => `<div class="gl" id="${id}" style="${style}">${inner}</div>`;
+  const pieces = chat
+    ? piece('g1', 'left:16px;top:54px;width:44px;height:44px', '‹') +
+      piece('g2', 'right:16px;top:54px;width:44px;height:44px', '▷') +
+      piece('g3', 'left:50%;margin-left:-62px;top:76px;width:124px;height:26px;font-size:13px', name) +
+      `<div class="av" style="position:absolute;z-index:4;left:50%;margin-left:-22px;top:46px;width:44px;height:44px;border-radius:22px;line-height:44px;background:#8e8e93">${name[0]}</div>` +
+      piece('g4', 'left:14px;bottom:30px;width:40px;height:40px;font-size:24px', '+') +
+      piece('g5', 'left:64px;right:14px;bottom:30px;height:40px;justify-content:flex-start;padding-left:16px;opacity:.96', '<span style="opacity:.5">iMessage</span>')
+    : piece('g1', 'right:16px;top:54px;width:96px;height:44px', '⋯ ＋') +
+      piece('g5', 'left:22px;right:92px;bottom:24px;height:62px;font-size:11px;gap:12px;font-weight:600', tabs.map((t) => `<span class="tab">${t.replace(' ', '<br>')}</span>`).join('')) +
+      piece('g4', 'right:22px;bottom:24px;width:62px;height:62px;font-size:24px', '⌕');
+  const steps = [1, 2, 4, 8].map((b, k) => `<i style="backdrop-filter:blur(${b}px);-webkit-mask-image:linear-gradient(#000 ${70 - k * 18}%,transparent ${100 - k * 18}%)"></i>`).join('');
+  return `<style>
+.gl{position:absolute;z-index:4;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:999px;color:${dark ? '#fff' : '#111'};background:${dark ? deep : light};
+box-shadow:inset 0 0 0 .5px rgba(255,255,255,${dark ? 0.25 : 0.7}),inset 0 1px 1.5px rgba(255,255,255,${dark ? 0.35 : 0.8}),0 5px 20px rgba(0,0,0,.13);font-size:22px;line-height:1.25}
+.gl.other{color:${dark ? '#111' : '#fff'};background:${dark ? light : deep}}
+.tab:first-child{color:#0a84ff}
+#edge{position:absolute;left:0;right:0;top:0;height:112px;z-index:2}#edge i{position:absolute;inset:0}#edge:after{content:'';position:absolute;inset:0;background:linear-gradient(${background},transparent);opacity:.75}
+#fade{position:absolute;left:0;right:0;bottom:0;height:70px;z-index:2;background:linear-gradient(transparent,${background});opacity:.35}</style>
+<svg width="0" height="0" style="position:absolute"><defs id="lenses"></defs></svg>
+<template id="pieces"><div id="edge">${steps}</div><div id="fade"></div>${pieces}</template>
+<script>
+addEventListener('DOMContentLoaded', () => {
+  document.getElementById('screen').append(document.getElementById('pieces').content);
+  // A lens for every piece: the closer to its edge, the more the picture behind it is pushed inwards.
+  window.lens = (el) => {
+    const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'), d = g.createImageData(w, h), rad = Math.min(w, h) / 2;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const cx = Math.max(rad, Math.min(w - rad, x)), cy = Math.max(rad, Math.min(h - rad, y)), dx = x - cx, dy = y - cy, far = Math.hypot(dx, dy) / rad, push = Math.max(0, (far - .55) / .45) ** 2, k = (y * w + x) * 4;
+      d.data[k] = 128 - (far ? dx / rad / far : 0) * push * 127; d.data[k + 1] = 128 - (far ? dy / rad / far : 0) * push * 127; d.data[k + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+    const id = 'lens-' + el.id, old = document.getElementById(id); if (old) old.remove();
+    const f = document.createElementNS('http://www.w3.org/2000/svg', 'filter'); f.id = id; f.setAttribute('color-interpolation-filters', 'sRGB'); for (const [k, v] of [['x', 0], ['y', 0], ['width', w], ['height', h], ['filterUnits', 'userSpaceOnUse']]) f.setAttribute(k, v);
+    f.innerHTML = '<feImage href="' + c.toDataURL() + '" x="0" y="0" width="' + w + '" height="' + h + '" result="map"/><feDisplacementMap in="SourceGraphic" in2="map" scale="${bend.toFixed(0)}" xChannelSelector="R" yChannelSelector="G"/>';
+    document.getElementById('lenses').append(f);
+    el.style.backdropFilter = 'url(#' + id + ') blur(${blur.toFixed(1)}px) saturate(1.5) brightness(${dark ? 0.9 : 1.08})';
+  };
+  for (const el of document.querySelectorAll('.gl')) window.lens(el);
+});
+window.liquid = (n, seed) => {
+  const bar = document.getElementById('g5'), small = ${shrinks} && n > 0;
+  if (${!chat}) { bar.style.right = small ? 'auto' : '92px'; bar.style.width = small ? '62px' : 'auto'; bar.style.bottom = small ? '18px' : '24px'; bar.style.height = small ? '48px' : '62px'; [...bar.children].forEach((t, k) => { t.style.display = small && k > 0 ? 'none' : ''; }); window.lens(bar); }
+  for (const el of document.querySelectorAll('.gl')) el.classList.toggle('other', (n * 5 + seed + el.id.charCodeAt(1) * 3) % 7 === 0);
+};
+</script>`;
+}
+
+/** A web browser on a phone. The header of the page and the address bar make way while somebody scrolls down, and come back. */
+function browserBars(clear: boolean): string {
+  const paint = clear ? 'background:rgba(249,249,250,.82)!important;backdrop-filter:blur(20px)' : 'background:#f9f9fa!important';
+  return `<style>#scroll{position:absolute!important;inset:0;padding:106px 0 116px}#top,#bottom{position:absolute;left:0;right:0;z-index:2;${paint}}#top{top:0}#title{height:56px;line-height:56px}
+#bottom{bottom:0;height:116px;text-align:center;color:#222}#bottom div{border:0;background:rgba(0,0,0,.06);height:42px;padding-top:9px}#bottom p{letter-spacing:44px;padding:10px 0 0 40px;font-size:20px}
+.small #title{display:none}.small #bottom{height:46px;padding-top:3px}.small #bottom div{background:none;height:24px;padding:2px;font-size:12px}.small #bottom p{display:none}</style>
+<script>addEventListener('DOMContentLoaded', () => { document.getElementById('bottom').innerHTML = '<div>example.com</div><p>‹›⇪▤❐</p>'; });
+window.bars = (n, seed) => document.getElementById('screen').classList.toggle('small', n > 0 && (n * 3 + seed) % 5 !== 0);</script>`;
+}
+
+/** A keyboard that covers nearly half of the screen, on some screenshots or on all of them. */
+function keyboard(): string {
+  const rows = ['ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ', 'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ', '⇧ㅋㅌㅊㅍㅠㅜㅡ⌫'].map((keys) => `<nav>${[...keys].map((k) => `<b>${k}</b>`).join('')}</nav>`).join('') +
+    '<nav><b style="flex-basis:80px;font-size:15px">123</b><b style="flex-basis:210px;font-size:15px">스페이스</b><b style="flex-basis:90px;font-size:15px">다음 문장</b></nav><nav style="justify-content:space-between;padding:0 24px"><i>◍</i><i>♪</i></nav>';
+  return `<style>#bottom{height:86px}#keys{display:none;margin:9px -16px 0;padding:8px 3px 60px;background:#d1d4db}#keys nav{display:flex;justify-content:center;gap:6px;margin:0 3px 11px}#keys b{flex:0 1 33px;height:5.1vh;border-radius:5px;background:#fff;color:#111;font-weight:400;font-size:22px;line-height:43px;text-align:center;box-shadow:0 1px 0 #898b8f}
+.typing #bottom{height:46vh}.typing #keys{display:block}</style>
+<script>addEventListener('DOMContentLoaded', () => { document.getElementById('bottom').insertAdjacentHTML('beforeend', '<div id="keys" style="height:46vh;border:0;border-radius:0;font-size:22px">${rows}</div>'); });
+window.bars = (n, seed) => document.getElementById('screen').classList.toggle('typing', seed % 4 === 0 || (n + seed) % 3 === 0);</script>`;
 }

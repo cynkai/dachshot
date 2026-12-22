@@ -79,10 +79,12 @@ export interface Chrome {
   bottom?: number;
   /** Changes the digits of the clock in the status bar. */
   clock?: number;
+  /** Fills the bottom bar with keys. */
+  keyboard?: boolean;
 }
 
 /** What a phone shows when the page is scrolled to `scroll`, with a title bar and a tab bar around it. */
-export function screen(content: Pixels, scroll: number, height: number, { top = 0, bottom = 0, clock = 0 }: Chrome = {}): Pixels {
+export function screen(content: Pixels, scroll: number, height: number, { top = 0, bottom = 0, clock = 0, keyboard = false }: Chrome = {}): Pixels {
   const { width } = content;
   const shot = blank(width, height);
   for (let y = top; y < height - bottom; y++) {
@@ -99,8 +101,34 @@ export function screen(content: Pixels, scroll: number, height: number, { top = 
     fill(shot, 0, height - bottom, width, bottom, [250, 250, 250]);
     fill(shot, 0, height - bottom, width, 1, [200, 200, 205]);
     for (let n = 0; n < 4; n++) line(shot, random(90 + n), 20 + n * (width / 4), height - bottom + 14, 30, 14);
+    for (let y = height - bottom + 44; keyboard && y < height - 40; y += 46) {
+      for (let x = 6; x < width - 28; x += 32) {
+        fill(shot, x, y, 27, 38, [214, 217, 222]);
+        line(shot, random(x * 7 + y), x + 6, y + 12, 24, 14);
+      }
+    }
   }
   return shot;
+}
+
+/** Lays see-through bars over both ends: what is below them is faint and blurred. */
+export function glass(shot: Pixels, top: number, bottom: number): Pixels {
+  const { width, height, data } = shot;
+  const out = new Uint8ClampedArray(data);
+  for (let y = 0; y < height; y++) {
+    if (y >= top && y < height - bottom) continue;
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let d = -8; d <= 8; d++) sum += data[(Math.max(0, Math.min(height - 1, y + d)) * width + x) * 4 + c];
+        out[(y * width + x) * 4 + c] = 0.45 * (sum / 17) + 0.55 * 235;
+      }
+    }
+  }
+  const glazed = { width, height, data: out };
+  line(glazed, random(5), 30, 30, 90, 14);
+  line(glazed, random(6), 40, height - bottom + 30, 220, 14);
+  return glazed;
 }
 
 /** Changes every channel by up to `amount`, like a lossy format does. */

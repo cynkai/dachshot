@@ -82,7 +82,7 @@ npm run dev                                                  # start it on your 
 npm test                                                     # unit tests
 npx playwright-core install --only-shell chromium            # once, for the next two
 npm run build && npm run test:e2e                            # test the finished page in a browser
-npm run bench                                                # draw 120 sequences and measure accuracy
+npm run bench                                                # draw 160 sequences and measure accuracy
 ```
 
 `npm run build` creates `dist/`, a folder of static files that works on any web server and at any address. See [CONTRIBUTING.md](CONTRIBUTING.md) if you would like to help, for example with a translation.

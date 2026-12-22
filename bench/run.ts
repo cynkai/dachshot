@@ -6,6 +6,7 @@ import { isMainThread, parentPort } from 'node:worker_threads';
 import { Aligner } from '../src/core/layout.ts';
 import { toStrip } from '../src/core/strip.ts';
 import { loadSequence, sequences } from './load.ts';
+import { sharedRows } from './render.ts';
 import { runPool } from './pool.ts';
 import { rng } from './screens.ts';
 
@@ -33,26 +34,26 @@ function evaluate(dir: string): Result {
   const { truth, images } = loadSequence(dir);
   if (process.env.SHUFFLED) {
     const r = rng(truth.seed * 613 + truth.scenario.length);
-    const mixed = images.map((image, i) => ({ image, at: truth.positions[i], key: r() })).sort((a, b) => a.key - b.key);
-    mixed.forEach(({ image, at }, i) => {
-      images[i] = image;
-      truth.positions[i] = at;
-    });
+    const mixed = images.map((_, i) => ({ i, key: r() })).sort((a, b) => a.key - b.key).map(({ i }) => i);
+    const mix = <T>(list: T[] | undefined): void => void list?.splice(0, list.length, ...mixed.map((i) => list[i]));
+    mix(images);
+    mix(truth.positions);
+    mix(truth.tops);
+    mix(truth.bottoms);
   }
   const started = performance.now();
   const aligner = new Aligner(images.map((i) => toStrip(i)));
   const layout = aligner.arrange();
   const ms = performance.now() - started;
-  const clean = truth.height - truth.top - truth.bottom;
   const tolerance = truth.treatment === 'messenger' ? 2 : 1;
   const joins = layout.joins.map((j): JoinResult => {
     const real = truth.positions[j.lower] - truth.positions[j.upper];
-    const shared = Math.round(clean - Math.abs(real));
+    const shared = Math.round(sharedRows(truth, j.upper, j.lower));
     const right = j.confidence === 'none' ? shared < 24 : Math.abs(j.offset - real) <= tolerance;
     return { shared, right, confidence: j.confidence, note: `${j.upper}>${j.lower} real ${real.toFixed(1)} got ${j.confidence === 'none' ? 'gap' : j.offset} (${j.confidence}), shares ${shared}` };
   });
   const sorted = [...images.keys()].sort((a, b) => truth.positions[a] - truth.positions[b]);
-  const pairs = sorted.slice(1).map((lower, k) => ({ upper: sorted[k], lower, real: truth.positions[lower] - truth.positions[sorted[k]] })).filter((p) => clean - p.real >= 24);
+  const pairs = sorted.slice(1).map((lower, k) => ({ upper: sorted[k], lower, real: truth.positions[lower] - truth.positions[sorted[k]] })).filter((p) => sharedRows(truth, p.upper, p.lower) >= 24);
   const found = pairs.filter((p) => layout.joins.some((j) => j.confidence !== 'none' && j.upper === p.upper && j.lower === p.lower && Math.abs(j.offset - p.real) <= tolerance)).length;
   // Order is only knowable inside a run of overlapping images.
   const orderRight = layout.joins.every((j) => j.confidence === 'none' || truth.positions[j.lower] >= truth.positions[j.upper]);

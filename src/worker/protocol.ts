@@ -11,7 +11,7 @@ export interface Arranged {
   order: number[];
   joins: Join[];
   duplicates: number[];
-  bars: Bars;
+  bars: Record<number, Bars>;
 }
 
 export interface SaveRequest {

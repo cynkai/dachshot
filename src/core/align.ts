@@ -17,6 +17,8 @@ const ROW_LOSS = 8;
 
 /** Scratch space for `verify`, reused because it runs thousands of times. */
 let gains = new Float32Array(4096);
+let details = new Float32Array(4096);
+let agreements = new Float32Array(4096);
 
 export const NO_BARS: Bars = { top: 0, bottom: 0, softTop: 0, softBottom: 0 };
 
@@ -153,8 +155,10 @@ function peaks(values: Float32Array, limit: number, spacing: number, floor: numb
  * Only vertical brightness steps are compared: the sides of a photo or a bubble look the same at
  * every offset and would prove nothing. Agreement is a correlation, so a tint or mild compression
  * does not hurt. `step` above 1 looks at fewer rows, which is enough to discard bad offsets.
+ *
+ * `loose` forgives disagreement at an end where one of the two is known to have a bar of its own.
  */
-export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO_BARS, step = 1): Match {
+export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO_BARS, step = 1, loose = false): Match {
   const { cols } = a.strip;
   const A = a.strip.data;
   const B = b.strip.data;
@@ -165,7 +169,7 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
   const to = Math.min(a.strip.rows, b.strip.rows + offset) - bars.bottom - REACH;
   const even = breakEven(a, b);
 
-  if (gains.length < to - from) gains = new Float32Array((to - from) * 2);
+  if (gains.length < to - from) [gains, details, agreements] = [gains, details, agreements].map(() => new Float32Array((to - from) * 2));
 
   let detailSum = 0;
   let agreeSum = 0;
@@ -183,6 +187,7 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
 
   for (let y = from; y < to; y += step) {
     gains[y - from] = 0;
+    details[y - from] = 0;
     let i = y * cols + x0;
     let j = (y - offset) * cols + x0;
     let shared = 0;
@@ -211,6 +216,8 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
     const same = differs === 0 ? detail : 0;
     const gain = Math.max(-ROW_LOSS, (detail * (agreement - even)) / (1 - even)) + same;
     gains[y - from] = gain;
+    details[y - from] = detail;
+    agreements[y - from] = agreement;
     detailSum += detail;
     agreeSum += detail * agreement;
     sameSum += same;
@@ -234,8 +241,21 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
     }
   }
 
-  const openFrom = from + bars.softTop - bars.top;
-  const openTo = to - (bars.softBottom - bars.bottom);
+  let openFrom = from + bars.softTop - bars.top;
+  let openTo = to - (bars.softBottom - bars.bottom);
+  if (loose) {
+    // Everything is worked out again without the part beyond the stretch that agrees.
+    const [upper, lower] = offset < 0 ? [b, a] : [a, b];
+    const [start, stop] = [lower.odd.top ? bestFrom : from, upper.odd.bottom ? bestTo : to];
+    [openFrom, openTo] = [Math.max(openFrom, start), Math.min(openTo, stop)];
+    [detailSum, agreeSum, score] = [0, 0, 0];
+    for (let y = from; y < to; y += step) {
+      if (y < start || y >= stop || details[y - from] === 0) continue;
+      detailSum += details[y - from];
+      agreeSum += details[y - from] * agreements[y - from];
+      score += gains[y - from];
+    }
+  }
   let stray = 0;
   for (let y = from; y < to; y += step) {
     if (y >= bestFrom && y < bestTo) continue;
@@ -265,21 +285,22 @@ export function measureRepetition(p: Prepared, bars: Bars = NO_BARS): number {
 }
 
 /** Lists the offsets that fit two screenshots, best first. */
-export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS): PairResult {
+export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose = false): PairResult {
   const even = breakEven(a, b);
+  const look = (offset: number, step = 1): Match => verify(a, b, offset, bars, step, loose);
   const best = (list: Match[]): Match[] => list.sort((p, q) => plausibility(q, even) - plausibility(p, even));
-  const rough = best(candidates(a, b).map((d) => verify(a, b, d, bars, 5))).slice(0, 6);
+  const rough = best(candidates(a, b).map((d) => look(d, 5))).slice(0, 6);
   const exact: Match[] = [];
   for (const r of rough) {
-    let top = verify(a, b, r.offset, bars);
+    let top = look(r.offset);
     // Compressed or resized screenshots can put the peak a pixel off.
     for (const dir of [-1, 1]) {
-      for (let next = verify(a, b, top.offset + dir, bars); next.score > top.score; next = verify(a, b, top.offset + dir, bars)) top = next;
+      for (let next = look(top.offset + dir); next.score > top.score; next = look(top.offset + dir)) top = next;
     }
     if (top.evidence > 0 && !exact.some((m) => Math.abs(m.offset - top.offset) <= 2)) exact.push(top);
   }
   best(exact);
-  return { best: exact[0] ?? null, others: exact.slice(1) };
+  return { best: exact[0] ?? null, others: exact.slice(1), loose };
 }
 
 /**

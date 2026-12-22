@@ -24,6 +24,15 @@ export interface Truth {
   top: number;
   bottom: number;
   height: number;
+  /** The same for every single file, where bars come and go. */
+  tops?: number[];
+  bottoms?: number[];
+}
+
+/** Rows of scrolled content that can be seen on both of two screenshots. Zero or less means that something is missing. */
+export function sharedRows(truth: Truth, a: number, b: number): number {
+  const [upper, lower] = truth.positions[a] <= truth.positions[b] ? [a, b] : [b, a];
+  return truth.height - (truth.bottoms?.[upper] ?? truth.bottom) - (truth.tops?.[lower] ?? truth.top) - (truth.positions[lower] - truth.positions[upper]);
 }
 
 export async function treat(page: Page, png: Buffer, scale: number, quality: number): Promise<Buffer> {
@@ -78,11 +87,11 @@ async function main(): Promise<void> {
         const bottom = document.getElementById('bottom')!.getBoundingClientRect();
         return { max: s.scrollHeight - s.clientHeight, top: top.bottom, bottom: innerHeight - bottom.top };
       });
-      const clean = device.height - info.top - info.bottom;
+      let clean = device.height - info.top - info.bottom;
       const count = 4 + Math.floor(r() * 2);
       const gapAt = treatment === 'gap' ? 1 + Math.floor(r() * (count - 1)) : -1;
       let pos = Math.min(info.max * 0.3, r() * 900);
-      const raw: { pos: number; png: Buffer }[] = [];
+      const raw: { pos: number; top: number; bottom: number; png: Buffer }[] = [];
       for (let i = 0; i < count; i++) {
         if (i > 0) pos += i === gapAt ? clean * (1.1 + r() * 0.4) : clean * (1 - (0.05 + r() * 0.5));
         const actual = await page.evaluate(
@@ -93,12 +102,13 @@ async function main(): Promise<void> {
             const b = document.getElementById('bar')!;
             b.style.display = bar ? 'block' : 'none';
             b.style.top = `${110 + ((p as number) / el.scrollHeight) * 560}px`;
-            return el.scrollTop;
+            return { pos: el.scrollTop, top: document.getElementById('top')!.getBoundingClientRect().bottom, bottom: innerHeight - document.getElementById('bottom')!.getBoundingClientRect().top };
           },
           [Math.round(pos * device.dpr) / device.dpr, i, seed, r() < 0.5] as const,
         );
-        pos = actual;
-        raw.push({ pos: actual * device.dpr, png: await page.screenshot({ type: 'png' }) });
+        pos = actual.pos;
+        clean = device.height - actual.top - actual.bottom;
+        raw.push({ pos: pos * device.dpr, top: actual.top * device.dpr, bottom: actual.bottom * device.dpr, png: await page.screenshot({ type: 'png' }) });
         shots++;
       }
       const scale = treatment === 'messenger' ? 0.72 : 1;
@@ -117,6 +127,7 @@ async function main(): Promise<void> {
         bottom: info.bottom * device.dpr * scale,
         height: Math.round(device.height * device.dpr * scale),
       };
+      if (raw.some((s) => s.top !== info.top * device.dpr || s.bottom !== info.bottom * device.dpr)) Object.assign(truth, { tops: raw.map((s) => s.top * scale), bottoms: raw.map((s) => s.bottom * scale) });
       writeFileSync(join(dir, 'truth.json'), JSON.stringify(truth));
       await context.close();
     }

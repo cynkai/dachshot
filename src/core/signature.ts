@@ -42,6 +42,8 @@ export interface Prepared {
   periods: number[];
   /** Agreement that it reaches with a copy of itself shifted by one of those, 0..1. */
   repetition: number;
+  /** Ends of the screen at which it lacks the bar of the others, so it has one that nobody else shows. */
+  odd: { top: boolean; bottom: boolean };
 }
 
 /**
@@ -184,14 +186,91 @@ export function measureBars(strips: Strip[], fixed: Uint8Array[]): Bars {
       }
     }
   });
-  const hardTop = quietRows(top);
-  const hardBottom = quietRows(bottom);
+  const hardTop = quietRows(top, TALLEST_TOP);
+  const hardBottom = quietRows(bottom, TALLEST);
   return {
     top: hardTop,
     bottom: hardBottom,
     softTop: Math.max(hardTop, coveredRows(top, stillTop, strips.length)),
     softBottom: Math.max(hardBottom, coveredRows(bottom, stillBottom, strips.length)),
   };
+}
+
+/** Part of the screen that a bar can cover. At the bottom, a keyboard together with an input box takes about half. */
+const TALLEST = 0.55;
+const TALLEST_TOP = 0.3;
+
+/**
+ * Measures the bars of every single screenshot. A keyboard is often open on a few of them only, and
+ * browsers hide their address bar while somebody scrolls. So each one is compared with all others:
+ * what two of them show at the same end of the screen does not scroll. Rows that belong to such a bar
+ * are marked as fixed.
+ */
+export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars): { own: Bars[]; odd: Prepared['odd'][] } {
+  const own = strips.map(() => ({ ...shared }));
+  const wallpaper = strips.length > 1 && hasWallpaper(strips, [...strips.keys()], fixed);
+  /** What every two of them have in common at both ends. */
+  const common: { i: number; j: number; top: number; bottom: number }[] = [];
+  strips.forEach((a, i) => {
+    for (let j = 0; j < i; j++) {
+      const b = strips[j];
+      if (a.rows !== b.rows || a.cols !== b.cols || fixed[i] === fixed[j]) continue;
+      const known = wallpaper ? fixed[i] : null;
+      const top = commonRows(a, b, known, true);
+      const bottom = commonRows(a, b, known, false);
+      common.push({ i, j, top, bottom });
+      for (const bars of [own[i], own[j]]) {
+        bars.top = Math.max(bars.top, top);
+        bars.bottom = Math.max(bars.bottom, bottom);
+      }
+    }
+  });
+  own.forEach((bars, i) => {
+    const { cols, rows } = strips[i];
+    bars.softTop = Math.max(bars.softTop, bars.top);
+    bars.softBottom = Math.max(bars.softBottom, bars.bottom);
+    if (bars.top === shared.top && bars.bottom === shared.bottom) return;
+    // Copies of a screenshot share their mask, so it must not be changed in place.
+    fixed[i] = fixed[i].slice().fill(1, 0, bars.top * cols).fill(1, (rows - bars.bottom) * cols);
+  });
+  const lacks = (image: number, end: 'top' | 'bottom'): boolean => {
+    const [mine, theirs] = [true, false].map((own) => Math.max(0, ...common.filter((c) => (c.i === image || c.j === image) === own).map((c) => c[end])));
+    const least = strips[image].rows * 0.02;
+    // Of only two, nobody can tell which one is the odd one.
+    return mine < least && (strips.length === 2 || theirs >= least);
+  };
+  return { own, odd: strips.map((_, i) => ({ top: lacks(i, 'top'), bottom: lacks(i, 'bottom') })) };
+}
+
+/** Rows at one end of the screen in which two screenshots show the same. A wallpaper, which is the same everywhere, can be left out. */
+function commonRows(a: Strip, b: Strip, wallpaper: Uint8Array | null, atTop: boolean): number {
+  const { cols, rows } = a;
+  const [x0, x1] = comparedColumns(cols);
+  const limit = Math.floor(rows * TALLEST);
+  let score = 0;
+  let best = 0;
+  let height = 0;
+  for (let h = 0; h < limit && score > best - 400; h++) {
+    const start = (atTop ? h : rows - 2 - h) * cols;
+    let same = 0;
+    let differs = 0;
+    for (let i = start + x0; i < start + x1; i++) {
+      // Only steps from one row to the next. The sides of bubbles and photos are in the same place wherever one looks.
+      const ga = a.data[i + cols] - a.data[i];
+      const gb = b.data[i + cols] - b.data[i];
+      if (ga <= 24 && ga >= -24 && gb <= 24 && gb >= -24) continue;
+      if (wallpaper?.[i]) continue;
+      if (Math.abs(ga - gb) <= 10) same++;
+      else differs++;
+    }
+    score += Math.min(same, 40) - Math.min(differs, 40) * 1.5;
+    if (score > best) {
+      best = score;
+      height = h + 1;
+    }
+  }
+  // If they never differ, the two were taken at the same place, or scrolled by whole rows of a table.
+  return best > 60 && height < limit * 0.98 ? height : 0;
 }
 
 /** Finds the inner end of a floating bar: rows with fixed detail where little of the content shows. */
@@ -203,8 +282,8 @@ function coveredRows(activity: Uint32Array, still: Uint16Array, images: number):
 }
 
 /** Counts the rows before content starts. Each entry holds one bit per horizontal bin with movement. */
-function quietRows(activity: Uint32Array): number {
-  const limit = Math.floor(activity.length * 0.3);
+function quietRows(activity: Uint32Array, tallest: number): number {
+  const limit = Math.floor(activity.length * tallest);
   const pause = Math.max(6, Math.round(activity.length * 0.01));
   let y = 0;
   while (y < limit) {
@@ -262,6 +341,7 @@ export function prepare(strip: Strip, fixed: Uint8Array, maxRows: number): Prepa
     ...rowKeys(strip, fixed),
     periods: selfSimilarShifts(features, rows, nextPowerOfTwo(maxRows * 2)),
     repetition: 0,
+    odd: { top: false, bottom: false },
   };
 }
 

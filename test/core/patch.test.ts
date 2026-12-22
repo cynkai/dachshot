@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { average, type Cover, paintCovers, SOLID, tileColor, tileSize } from '../../src/core/cover.ts';
+import { NO_BARS } from '../../src/core/align.ts';
 import { findSame, makePatch, pick, searchable } from '../../src/core/patch.ts';
 import { buildPlan } from '../../src/core/plan.ts';
 import type { Pixels } from '../../src/core/types.ts';
@@ -120,7 +121,7 @@ describe('finding the same thing again', () => {
 
 describe('covers', () => {
   const cover: Cover = { image: 0, x: 10, y: 20, w: 40, h: 16, group: 3, style: 'mosaic', tone: [120, 130, 140] };
-  const plan = buildPlan(100, [80, 80], [0, 1], [{ upper: 0, lower: 1, offset: 40, seam: 60, confidence: 'exact', alternatives: [] }], { top: 0, bottom: 0, softTop: 0, softBottom: 0 }, { topBar: true, bottomBar: true, marks: true });
+  const plan = buildPlan(100, [80, 80], [0, 1], [{ upper: 0, lower: 1, offset: 40, seam: 60, confidence: 'exact', alternatives: [] }], [NO_BARS, NO_BARS], { topBar: true, bottomBar: true, marks: true });
   const paint = (covers: Cover[], band: number): Uint8ClampedArray => {
     const out = new Uint8ClampedArray(plan.width * plan.height * 4).fill(255);
     for (let y = 0; y < plan.height; y += band) {

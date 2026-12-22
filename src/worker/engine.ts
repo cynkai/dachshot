@@ -87,7 +87,7 @@ export class Engine {
       order: layout.order.map((i) => ids[i]),
       joins: layout.joins.map((j) => this.named(j)),
       duplicates: layout.duplicates.map((i) => ids[i]),
-      bars: layout.bars,
+      bars: Object.fromEntries(ids.map((id, i) => [id, layout.bars[i]])),
     };
   }
 
