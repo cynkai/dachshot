@@ -104,18 +104,26 @@ export class App {
   private async read(files: File[], work: Work): Promise<void> {
     const { signal } = work.controller;
     const pictures: Blob[] = [];
+    const notes: string[] = [];
+    let unreadable = 0;
     for (const file of files) {
       if (!file.type.startsWith('video/')) {
         pictures.push(file);
         continue;
       }
       this.report(work, t.recordingProgress, 0);
-      const frames = await framesOf(file, signal, (value) => this.report(work, t.recordingProgress, value * 0.6));
-      if (frames.length === 0) toast(t.noFrames);
-      pictures.push(...frames);
+      try {
+        const frames = await framesOf(file, signal, (value) => this.report(work, t.recordingProgress, value * 0.7));
+        if (frames.pictures.length === 0) notes.push(t.noFrames);
+        else if (frames.still > 0) notes.push(t.stillScenes(frames.still));
+        pictures.push(...frames.pictures);
+      } catch (error) {
+        signal.throwIfAborted();
+        console.warn('Skipped a recording', error);
+        unreadable++;
+      }
     }
     const added: number[] = [];
-    let unreadable = 0;
     try {
       for (const [k, blob] of pictures.entries()) {
         this.report(work, t.reading(k + 1, pictures.length), (k / pictures.length) * 0.7);
@@ -137,7 +145,8 @@ export class App {
       this.forget(added);
       throw error;
     }
-    if (unreadable > 0) toast(t.unreadable(unreadable));
+    if (unreadable > 0) notes.push(t.unreadable(unreadable));
+    if (notes.length > 0) toast(notes.join(' '));
   }
 
   private forget(ids: number[]): void {

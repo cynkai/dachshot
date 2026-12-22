@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { chooseMoments, type Frame, type Moments } from '../../src/core/moments.ts';
+import { toStrip } from '../../src/core/strip.ts';
+import type { Pixels, Strip } from '../../src/core/types.ts';
+import { blank, fill, page, screen } from '../pictures.ts';
+
+const [WIDTH, HEIGHT] = [360, 780];
+const chrome = { top: 70, bottom: 60 };
+const VISIBLE = HEIGHT - chrome.top - chrome.bottom;
+const content = page(12, WIDTH, 9000);
+const at = (y: number): Pixels => screen(content, Math.round(y), HEIGHT, chrome);
+
+/** Position over time, given as [second, row] with straight lines in between. */
+function path(...points: [number, number][]): (time: number) => number {
+  return (time) => {
+    const k = points.findIndex(([t]) => t > time);
+    if (k < 0) return points[points.length - 1][1];
+    if (k === 0) return points[0][1];
+    const [[t0, y0], [t1, y1]] = [points[k - 1], points[k]];
+    return y0 + ((y1 - y0) * (time - t0)) / (t1 - t0);
+  };
+}
+
+async function run(duration: number, show: (time: number) => Pixels, step = 0.2): Promise<Moments & { extra: number }> {
+  let extra = 0;
+  const strip = (time: number): Strip => toStrip(show(time), 1);
+  async function* frames(): AsyncGenerator<Frame> {
+    for (let time = 0; time < duration; time += step) yield { time, strip: strip(time) };
+    yield { time: duration, strip: strip(duration) };
+  }
+  const found = await chooseMoments(frames(), async (time) => {
+    extra++;
+    return strip(time);
+  });
+  return { ...found, extra };
+}
+
+/** Rows of the page that no picture shows between the first and the last one. */
+function holes(ys: number[]): number {
+  return ys.slice(1).reduce((n, y, k) => n + Math.max(0, y - ys[k] - VISIBLE), 0);
+}
+
+describe('chooseMoments', () => {
+  it('covers a page that is read in several swipes', async () => {
+    const y = path([1, 0], [1.6, 500], [3, 500], [3.7, 1150], [5, 1150], [5.5, 1700], [7, 1700]);
+    const { times, still } = await run(7, (t) => at(y(t)));
+    const ys = times.map(y);
+    expect(ys[0]).toBe(0);
+    expect(ys.at(-1)).toBe(1700);
+    expect(holes(ys)).toBe(0);
+    expect(times.length).toBeLessThanOrEqual(6);
+    expect(still).toBe(0);
+  });
+
+  it('keeps up with a fast flick', async () => {
+    // Four screens in half a second.
+    const y = path([1, 0], [1.5, 2600], [3, 2600]);
+    const { times } = await run(3, (t) => at(y(t)));
+    const ys = times.map(y);
+    expect(ys[0]).toBe(0);
+    expect(ys.at(-1)).toBe(2600);
+    expect(holes(ys)).toBe(0);
+  });
+
+  it('follows a page that never stops', async () => {
+    const y = path([0, 0], [10, 2500]);
+    const { times } = await run(10, (t) => at(y(t)));
+    const ys = times.map(y);
+    expect(ys[0]).toBeLessThan(40);
+    expect(ys.at(-1)).toBeGreaterThan(2440);
+    expect(holes(ys)).toBe(0);
+    expect(times.length).toBeLessThanOrEqual(9);
+  });
+
+  it('sorts a recording that was scrolled up', async () => {
+    const y = path([1, 1800], [2, 1100], [3, 1100], [4, 300], [5, 300]);
+    const ys = (await run(5, (t) => at(y(t)))).times.map(y);
+    expect(ys[0]).toBe(300);
+    expect(ys.at(-1)).toBe(1800);
+    expect(holes(ys)).toBe(0);
+    expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+  });
+
+  it('does not take pictures twice when the page goes back up', async () => {
+    const there = (await run(4, (t) => at(path([0.5, 0], [2, 1200], [4, 1200])(t)))).times;
+    const back = (await run(7, (t) => at(path([0.5, 0], [2, 1200], [4, 1200], [5.5, 0], [7, 0])(t)))).times;
+    expect(back.length).toBeLessThanOrEqual(there.length + 1);
+  });
+
+  it('ignores the empty area behind the end of the page', async () => {
+    // The page is pulled 120 rows beyond its top and jumps back.
+    const y = path([0.5, 900], [1.5, 0], [1.8, -120], [2.2, 0], [4, 0]);
+    const show = (t: number): Pixels => {
+      const now = Math.round(y(t));
+      if (now >= 0) return at(now);
+      const image = at(0);
+      const lower = at(0);
+      fill(image, 0, chrome.top, WIDTH, -now, [255, 255, 255]);
+      const row = WIDTH * 4;
+      image.data.set(lower.data.subarray(chrome.top * row, (HEIGHT - chrome.bottom + now) * row), (chrome.top - now) * row);
+      return image;
+    };
+    const { times } = await run(4, show);
+    expect(y(times[0])).toBe(0);
+  });
+
+  it('leaves out other apps at the start and at the end', async () => {
+    const y = path([3, 0], [4, 900], [6, 900]);
+    const other = page(99, WIDTH, HEIGHT);
+    const { times, still } = await run(8, (t) => (t < 2 || t > 6 ? other : at(y(t))));
+    expect(times.every((t) => t >= 2 && t <= 6)).toBe(true);
+    expect(times.map(y).at(-1)).toBe(900);
+    expect(still).toBe(2);
+    // The usual half second of a closing menu is not worth mentioning.
+    expect((await run(6, (t) => (t < 0.5 ? other : at(y(t))))).still).toBe(0);
+  });
+
+  it('finds nothing in a recording without scrolling', async () => {
+    expect((await run(3, () => at(100))).times).toEqual([]);
+    expect((await run(3, () => blank(WIDTH, HEIGHT))).times).toEqual([]);
+    expect((await run(0, () => at(0))).times).toEqual([]);
+  });
+
+  it('goes on after a jump and keeps both parts', async () => {
+    const y = (t: number): number => (t < 3 ? path([1, 0], [2, 600])(t) : path([4, 5000], [5, 5500])(t));
+    const { times } = await run(6, (t) => at(y(t)));
+    const ys = times.map(y);
+    expect(ys[0]).toBe(0);
+    expect(ys).toContain(600);
+    expect(ys).toContain(5000);
+    expect(ys.at(-1)).toBe(5500);
+  });
+
+  it('looks more closely only where the page moves fast', async () => {
+    const slow = await run(5, (t) => at(path([1, 0], [2, 500], [3, 500], [4, 1000])(t)));
+    expect(slow.extra).toBe(0);
+    const fast = await run(3, (t) => at(path([1, 0], [1.5, 2600], [3, 2600])(t)));
+    expect(fast.extra).toBeGreaterThan(0);
+    expect(fast.extra).toBeLessThan(20);
+  });
+
+  it('copes with frames that come irregularly', async () => {
+    const y = path([1, 0], [1.6, 500], [3, 500], [3.7, 1150], [5, 1150]);
+    for (const step of [0.07, 0.31, 0.5]) {
+      const ys = (await run(5, (t) => at(y(t)), step)).times.map(y);
+      expect(ys[0]).toBe(0);
+      expect(ys.at(-1)).toBe(1150);
+      expect(holes(ys)).toBe(0);
+    }
+  });
+});

@@ -98,6 +98,7 @@ export const en = {
 
   unreadable: (n: number) => `${many(n, 'file', 'files')} could not be opened.`,
   noFrames: 'No scrolling was found in this recording.',
+  stillScenes: (n: number) => `${many(n, 'part', 'parts')} of the recording without scrolling ${n === 1 ? 'was' : 'were'} left out.`,
   failed: 'That did not work. Try again with fewer pictures.',
   blocked: 'This browser gives web pages false picture contents to prevent tracking, so nothing can be joined here. Allow canvas access for this page, or use another browser.',
   tooOld: 'This browser is too old for Dachshot. It needs Safari 16.4, Chrome 100, Firefox 113 or newer.',
