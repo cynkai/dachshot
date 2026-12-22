@@ -51,7 +51,7 @@ export class Aligner {
 
   match(a: number, b: number): PairResult {
     if (a > b) return flip(this.match(b, a));
-    const key = `${a}:${b}`;
+    const key = keyOf(a, b);
     let result = this.cache.get(key);
     if (!result) {
       result = matchPair(this.images[a], this.images[b], this.bars);
@@ -72,15 +72,44 @@ export class Aligner {
     };
     for (let i = 0; i + 1 < n; i++) {
       add(i, i + 1);
-      progress((i + 1) / n / 2);
+      progress(((i + 1) / n) * 0.4);
     }
+    const near = (i: number, j: number): boolean => n <= COMPARE_ALL_UP_TO || Math.abs(j - i) <= WINDOW;
     if (links.length < n - 1 || links.some((l) => l.confidence !== 'exact')) {
       for (let i = 0; i < n; i++) {
-        for (let j = i + 2; j < n; j++) if (n <= COMPARE_ALL_UP_TO || j - i <= WINDOW) add(i, j);
-        progress(0.5 + (i + 1) / n / 2);
+        for (let j = i + 2; j < n; j++) if (near(i, j)) add(i, j);
+        progress(0.4 + ((i + 1) / n) * 0.3);
       }
     }
-    const sections = connect(n, links, (a, b, offset) => this.contradicts(a, b, offset));
+    const join = (): Place[][] => connect(n, links, (a, b, offset) => this.contradicts(a, b, offset));
+    let sections = join();
+    if (sections.length > 1 && n > COMPARE_ALL_UP_TO) {
+      // The order was no help. Of two sections that belong together, one always ends somewhere on the other.
+      const home = new Array<number>(n);
+      sections.forEach((section, k) => section.forEach((p) => (home[p.image] = k)));
+      const pairs = new Map<string, { a: number; b: number; common: number }>();
+      for (const section of sections) {
+        for (const end of [section[0].image, section[section.length - 1].image]) {
+          for (let i = 0; i < n; i++) {
+            const key = keyOf(i, end);
+            if (home[i] === home[end] || this.cache.has(key) || pairs.has(key)) continue;
+            pairs.set(key, { a: Math.min(i, end), b: Math.max(i, end), common: commonRows(this.images[i], this.images[end]) });
+          }
+        }
+      }
+      let done = 0;
+      let left = sections.length;
+      for (const { a, b } of [...pairs.values()].sort((p, q) => q.common - p.common)) {
+        const before = links.length;
+        add(a, b);
+        progress(0.7 + (++done / pairs.size) * 0.3);
+        if (links.length === before || home[a] === home[b]) continue;
+        const old = home[b];
+        for (let i = 0; i < n; i++) if (home[i] === old) home[i] = home[a];
+        if (--left === 1) break;
+      }
+      sections = join();
+    }
     const duplicates: number[] = [];
     const order: number[] = [];
     const offsets: (number | null)[] = [];
@@ -307,6 +336,25 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
 
 function mean(group: Place[]): number {
   return group.reduce((s, p) => s + p.image, 0) / group.length;
+}
+
+/** How many detailed row segments two images have in common: a quick guess at which ones belong together. */
+function commonRows({ keys: a }: Prepared, { keys: b }: Prepared): number {
+  let count = 0;
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] < b[j]) i++;
+    else if (a[i] > b[j]) j++;
+    else {
+      count++;
+      i++;
+      j++;
+    }
+  }
+  return count;
+}
+
+function keyOf(a: number, b: number): string {
+  return `${Math.min(a, b)}:${Math.max(a, b)}`;
 }
 
 function flip(result: PairResult): PairResult {

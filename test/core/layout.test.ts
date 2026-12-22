@@ -24,6 +24,14 @@ describe('arranging screenshots', () => {
     expect(layout.order.map((i) => scrolls[i])).toEqual([0, 380, 700, 1130, 1500]);
   });
 
+  test('does so with more screenshots than it compares at first', () => {
+    const scrolls = Array.from({ length: 24 }, (_, k) => k * 215 + (k % 3) * 20);
+    const shuffled = scrolls.map((_, k) => scrolls[(k * 7) % 24]);
+    const layout = align(shuffled.map(shot)).arrange();
+    expect(layout.order.map((i) => shuffled[i])).toEqual(scrolls);
+    expect(layout.joins.every((j) => j.confidence === 'exact')).toBe(true);
+  });
+
   test('says so when a part of the page is missing', () => {
     const layout = align([0, 380, 2000, 2350].map(shot)).arrange();
     expect(layout.order).toEqual([0, 1, 2, 3]);
