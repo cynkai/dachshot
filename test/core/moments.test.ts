@@ -138,20 +138,19 @@ describe('chooseMoments', () => {
     expect(ys.at(-1)).toBe(5500);
   });
 
-  it('takes the right pictures even when the browser is wrong about their times', async () => {
+  // By how many seconds the browser is wrong about the times of the pictures that it shows while playing.
+  it.each([-0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2])('takes the right pictures when their times are off by %s', async (late) => {
     const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);
-    for (const late of [-0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2]) {
-      const ys = (await run(4.5, (t) => at(y(t)), 0.2, late)).times.map(y);
-      expect([late, ys[0], ys.at(-1)]).toEqual([late, 0, 2100]);
-      expect(holes(ys)).toBe(0);
-    }
-    // Pictures that share less than planned are harder to join.
-    const far = path([1, 0], [1.5, 500], [2.5, 500], [3, 1000], [4, 1000], [4.5, 1500], [5.5, 1500]);
-    for (const late of [-0.2, -0.1, 0.1, 0.2]) {
-      const ys = (await run(5.5, (t) => at(far(t)), 0.2, late)).times.map(far);
-      const steps = ys.slice(1).map((row, k) => Math.round(row - ys[k]));
-      expect([late, Math.max(...steps) <= 510]).toEqual([late, true]);
-    }
+    const ys = (await run(4.5, (t) => at(y(t)), 0.2, late)).times.map(y);
+    expect([ys[0], ys.at(-1)]).toEqual([0, 2100]);
+    expect(holes(ys)).toBe(0);
+  });
+
+  it.each([-0.2, -0.1, 0.1, 0.2])('lets pictures share as much as planned when their times are off by %s', async (late) => {
+    const y = path([1, 0], [1.5, 500], [2.5, 500], [3, 1000], [4, 1000], [4.5, 1500], [5.5, 1500]);
+    const ys = (await run(5.5, (t) => at(y(t)), 0.2, late)).times.map(y);
+    const steps = ys.slice(1).map((row, k) => Math.round(row - ys[k]));
+    expect(Math.max(...steps)).toBeLessThanOrEqual(510);
   });
 
   it('gives up when a picture cannot be found again', async () => {
