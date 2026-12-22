@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { average, type Cover, paintCovers, SOLID, tileColor, tileSize } from '../../src/core/cover.ts';
 import { NO_BARS } from '../../src/core/align.ts';
-import { findSame, makePatch, pick, searchable } from '../../src/core/patch.ts';
+import { findSame, makePatch, phoneWidth, pick, searchable } from '../../src/core/patch.ts';
 import { buildPlan } from '../../src/core/plan.ts';
+import { NO_COLUMNS } from '../../src/core/sides.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, fill, line, random, withNoise } from '../pictures.ts';
-import { NO_COLUMNS } from '../../src/core/sides.ts';
 
 /** A chat with three people. Person 1 writes at 60, 360 and 560. */
 function chat(): Pixels {
@@ -52,6 +52,19 @@ describe('tapping', () => {
     expect(rect.x + rect.w).toBeGreaterThanOrEqual(70);
     expect(rect.y + rect.h).toBeGreaterThanOrEqual(110);
     expect(rect.w).toBeLessThan(60);
+  });
+
+  test('measures by the letters on a computer, where a screen can have any width', () => {
+    // The same chat in the corner of a screen that is four times as wide.
+    const wide = blank(2160, 1200);
+    for (let y = 0; y < image.height; y++) wide.data.set(image.data.subarray(y * 540 * 4, (y + 1) * 540 * 4), y * 2160 * 4);
+    expect(phoneWidth(image)).toBeGreaterThan(300);
+    const phone = phoneWidth(wide);
+    expect(phone / 540).toBeGreaterThan(0.6);
+    expect(phone / 540).toBeLessThan(1.7);
+    for (const [x, y] of [[45, 85], [110, 166], [200, 104]]) expect(pick(wide, x, y, phone)).toEqual(pick(image, x, y));
+    // Measured by the width of the screen, everything seems to be tiny.
+    expect(pick(wide, 45, 85)!.w).not.toBe(pick(image, 45, 85)!.w);
   });
 
   test('takes nothing from an empty spot', () => {

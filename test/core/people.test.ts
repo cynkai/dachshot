@@ -37,7 +37,7 @@ function chat(seed: number, { names = true, time = false, own = false }: Look = 
 }
 
 function find(shots: Pixels[], from?: number, to?: number): Found[] {
-  const people = new People();
+  const people = new People(shots[0].width);
   for (const shot of shots) people.look(shot);
   shots.forEach((shot, k) => people.add(k, shot, from, to));
   return people.groups();

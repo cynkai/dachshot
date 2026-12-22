@@ -4,6 +4,7 @@
  */
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { Aligner } from '../src/core/layout.ts';
+import { inPixels } from '../src/core/sides.ts';
 import { toStrip } from '../src/core/strip.ts';
 import { loadSequence, sequences } from './load.ts';
 import { sharedRows } from './render.ts';
@@ -27,6 +28,8 @@ interface Result {
   /** Neighbours that overlap, and how many of those were joined at the right place. */
   overlaps: number;
   found: number;
+  /** Columns beside the content that stay, on both sides of every right join, and how many were found. `invented` counts those that are not there. */
+  columns: { real: number; found: number; invented: number };
   ms: number;
 }
 
@@ -57,7 +60,20 @@ function evaluate(dir: string): Result {
   const found = pairs.filter((p) => layout.joins.some((j) => j.confidence !== 'none' && j.upper === p.upper && j.lower === p.lower && Math.abs(j.offset - p.real) <= tolerance)).length;
   // Order is only knowable inside a run of overlapping images.
   const orderRight = layout.joins.every((j) => j.confidence === 'none' || truth.positions[j.lower] >= truth.positions[j.upper]);
-  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found, ms };
+  const columns = { real: 0, found: 0, invented: 0 };
+  for (const [k, join] of layout.joins.entries()) {
+    const strip = toStrip(images[join.upper]);
+    const still = inPixels(join.still, strip, images[join.upper].width);
+    // Two screenshots of the end of the page show the same everywhere.
+    if (!joins[k].right || (join.confidence !== 'none' && join.offset < truth.height * 0.03)) continue;
+    for (const side of ['left', 'right'] as const) {
+      const [real, width] = [truth.sides?.[side] ?? 0, still[side]?.width ?? 0];
+      if (real > 0) columns.real++;
+      if (real > 0 && Math.abs(width - real) < images[0].width * 0.012) columns.found++;
+      if (real === 0 && width > 0) columns.invented++;
+    }
+  }
+  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found, columns, ms };
 }
 
 if (isMainThread) {
@@ -79,6 +95,8 @@ if (isMainThread) {
   for (const t of [...new Set(results.map((r) => r.treatment))].sort()) line(t, results.filter((r) => r.treatment === t));
   console.log();
   line('all', results);
+  const columns = (key: keyof Result['columns']): number => results.reduce((n, r) => n + r.columns[key], 0);
+  console.log(`columns that stay: found ${columns('found')}/${columns('real')}, invented ${columns('invented')}`);
   const ms = results.map((r) => r.ms / (r.joins.length + 1)).sort((a, b) => a - b);
   console.log(`${ms[ms.length >> 1].toFixed(0)} ms per image (median); ${((Date.now() - started) / 1000).toFixed(1)}s in total`);
   for (const r of results) for (const j of r.joins) if (!j.right) console.log(`  ${r.key} [${r.treatment}] ${j.note}`);

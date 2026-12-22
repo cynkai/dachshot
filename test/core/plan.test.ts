@@ -2,10 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { NO_BARS } from '../../src/core/align.ts';
 import { betweenLines, cutCosts, pages, quietRow, split } from '../../src/core/cuts.ts';
 import type { Join } from '../../src/core/layout.ts';
-import { buildPlan, type Cut, endsOf, locate, sameSpot, sliceAt, withCut } from '../../src/core/plan.ts';
+import { buildPlan, type Cut, endsOf, isShown, locate, patchAt, sameSpot, sliceAt, withCut } from '../../src/core/plan.ts';
+import { NO_COLUMNS } from '../../src/core/sides.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import { blank, fill } from '../pictures.ts';
-import { NO_COLUMNS } from '../../src/core/sides.ts';
 
 const bars = [0, 1, 2, 3].map(() => ({ top: 60, bottom: 50, softTop: 60, softBottom: 50 }));
 const join = (upper: number, offset: number, seam: number, confidence: Join['confidence'] = 'exact'): Join => ({
@@ -50,6 +50,61 @@ describe('planning the result', () => {
     const plain = buildPlan(320, [640, 640], [0, 1], gap, bars, { ...all, marks: false });
     expect(plain.breaks).toEqual([]);
     expect(plain.height).toBe(marked.height - 16);
+  });
+});
+
+describe('columns that do not scroll', () => {
+  const menu = (aboveBar: boolean) => ({ left: { width: 50, empty: 600, aboveBar }, right: null });
+  const joins = (aboveBar = false): Join[] => [{ ...join(0, 300, 450), still: menu(aboveBar) }, { ...join(1, 200, 400), still: menu(aboveBar) }];
+  const plan = (list = joins(), options = all, left = 0) => buildPlan(320, [640, 640, 640], [0, 1, 2], list, bars, options, { cuts: [], left, right: 0 });
+
+  test('are taken from the first screenshot, and end where that one does', () => {
+    expect(plan().patches).toEqual([
+      { x: 0, w: 50, y: 450, h: 190, image: 0, from: 450, empty: false },
+      { x: 0, w: 50, y: 640, h: 60, image: 0, from: 600, empty: true },
+      { x: 0, w: 50, y: 700, h: 440, image: 0, from: 600, empty: true },
+    ]);
+    expect(plan(joins(), { ...all, columns: false }).patches).toEqual([]);
+  });
+
+  test('leave a bar alone that is as wide as the screen', () => {
+    expect(plan(joins(true)).patches.map((p) => [p.y, p.h, p.empty])).toEqual([[450, 140, false], [590, 110, true], [700, 390, true]]);
+  });
+
+  test('start again where they have scrolled away in between', () => {
+    const [first, second] = joins();
+    const { patches } = plan([{ ...first, still: NO_COLUMNS }, second]);
+    // The second screenshot starts at row 300, and shows 640 rows of it.
+    expect(patches).toEqual([
+      { x: 0, w: 50, y: 700, h: 240, image: 1, from: 400, empty: false },
+      { x: 0, w: 50, y: 940, h: 200, image: 1, from: 600, empty: true },
+    ]);
+  });
+
+  test('are found at a spot of the result', () => {
+    expect(patchAt(plan(), 20, 500)).toMatchObject({ image: 0, empty: false });
+    expect(patchAt(plan(), 20, 800)).toMatchObject({ empty: true });
+    expect(patchAt(plan(), 60, 500)).toBeUndefined();
+    // With 40 columns cut off, the menu ends ten columns from the edge.
+    expect(patchAt(plan(joins(), all, 40), 5, 500)).toMatchObject({ image: 0 });
+    expect(patchAt(plan(joins(), all, 40), 12, 500)).toBeUndefined();
+  });
+
+  test('decide what can be seen', () => {
+    const spot = (image: number, x: number, y: number) => ({ image, rect: { x, y, w: 20, h: 10 } });
+    expect(isShown(spot(0, 10, 500), plan())).toBe(true);
+    expect(isShown(spot(0, 100, 500), plan())).toBe(false);
+    // The menu of the second screenshot is below that of the first.
+    expect(isShown(spot(1, 10, 300), plan())).toBe(false);
+    expect(isShown(spot(1, 100, 300), plan())).toBe(true);
+    expect(isShown(spot(1, 10, 300), plan(joins(), { ...all, columns: false }))).toBe(true);
+  });
+
+  test('show the same thing in the same place on every screenshot', () => {
+    const spots = (x: number, y: number) => sameSpot({ image: 1, rect: { x, y, w: 20, h: 10 } }, 320, [0, 1, 2], joins(), [640, 640, 640], bars).map((s) => [s.image, s.rect.y]);
+    expect(spots(10, 300)).toEqual([[1, 300], [2, 300], [0, 300]]);
+    // Anything beside it has moved, and the first screenshot has a bar in that place.
+    expect(spots(100, 300)).toEqual([[1, 300], [2, 100]]);
   });
 });
 

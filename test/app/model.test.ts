@@ -109,6 +109,17 @@ describe('placesIn', () => {
     ]);
   });
 
+  it('knows which screenshot a column comes from that does not scroll', () => {
+    const still = { left: { width: 100, empty: 900, aboveBar: false }, right: null };
+    const plan = planOf(makeDoc([{ ...join(1, 2), still }]));
+    // Row 850 of the result is row 250 of the second screenshot, but its first 100 columns show the first one.
+    expect(placesIn(plan, { x: 60, y: 850, w: 80, h: 40 })).toEqual([
+      { image: 2, rect: { x: 100, y: 250, w: 40, h: 40 } },
+      { image: 1, rect: { x: 60, y: 850, w: 40, h: 40 } },
+    ]);
+    expect(placesIn(plan, { x: 60, y: 1200, w: 30, h: 40 })).toEqual([]);
+  });
+
   it('ignores the mark of a gap', () => {
     const plan = planOf(makeDoc([join(1, 2, 'none')]));
     const [mark] = plan.breaks;

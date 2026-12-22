@@ -1,14 +1,16 @@
 /**
  * Measures how well profile pictures and names are found without anybody pointing at them, in chats
- * that look like those of common apps. node bench/people.ts [first] [last] [-v]
+ * that look like those of common apps. node bench/people.ts [first] [last] [wide] [-v]
+ * `wide` puts them on computers and tablets, beside a list of other chats.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { phoneWidth } from '../src/core/patch.ts';
 import { People } from '../src/core/people.ts';
 import type { Rect } from '../src/core/plan.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
-import { DEVICES, treat } from './render.ts';
+import { DEVICES, treat, WIDE } from './render.ts';
 import { rng } from './screens.ts';
 
 const STYLES = ['kakao', 'line', 'whatsapp', 'discord', 'wechat', 'x'] as const;
@@ -73,8 +75,11 @@ const covers = (hit: Rect, spot: Rect, share = 0.7): boolean => {
   return w > 0 && h > 0 && w * h >= spot.w * spot.h * share;
 };
 
-const [first = 1, last = 12] = process.argv.slice(2).map(Number);
+const [first = 1, last = 12] = process.argv.slice(2).filter((a) => /^\d+$/.test(a)).map(Number);
 const verbose = process.argv.includes('-v');
+const wide = process.argv.includes('wide');
+/** Width of the list beside the chat. */
+const BESIDE = 280;
 const jobs = STYLES.flatMap((style) => Array.from({ length: last - first + 1 }, (_, k) => ({ style, seed: first + k })));
 const browser = await launch();
 const total = new Map<string, { faces: number; found: number; names: number; named: number; stray: number; text: number; counted: number; chats: number; ms: number }>();
@@ -82,15 +87,20 @@ await Promise.all(
   Array.from({ length: 5 }, async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const { style, seed } = job;
-      const device = DEVICES[seed % DEVICES.length];
+      const devices = wide ? WIDE : DEVICES;
+      const device = devices[(seed + style.length) % devices.length];
       const treatment = TREATMENTS[seed % TREATMENTS.length];
       const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr });
       const page = await context.newPage();
       await page.setContent(chat(style, seed));
-      const people = new People();
+      if (wide) {
+        await page.addStyleTag({ content: `body{padding-left:${BESIDE}px}header,footer{left:${BESIDE}px}aside{position:fixed;left:0;top:0;bottom:0;width:${BESIDE - 1}px;background:#f4f5f7;border-right:1px solid #ddd;color:#222}aside div{display:flex;gap:10px;padding:10px}aside s{width:40px;height:40px;border-radius:50%;background:#7a9}.row{padding:0 16px}` });
+        await page.evaluate((names) => document.body.insertAdjacentHTML('beforeend', `<aside>${names.map((n) => `<div><s></s><div>${n}</div></div>`).join('')}</aside>`), NAMES);
+      }
       const real: Spot[][] = [];
       const pictures: Buffer[] = [];
       const images: Pixels[] = [];
+      let phone = 0;
       let ms = 0;
       for (let shot = 0; shot < 3; shot++) {
         const spots = (await page.evaluate((y) => {
@@ -105,19 +115,22 @@ await Promise.all(
         let png = await page.screenshot({ type: 'png' });
         if (treatment === 'jpeg') png = await treat(page, png, 1, 0.72);
         if (treatment === 'messenger') png = await treat(page, png, 0.72, 0.8);
-        const image = readPng(png);
-        const scale = image.width / device.width;
+        const full = readPng(png);
+        const scale = full.width / device.width;
+        const image = wide ? cropped(full, Math.round(BESIDE * scale)) : full;
+        phone ||= phoneWidth(full);
         pictures.push(png);
         real.push(
           spots
             // Those that a bar covers in part may be hidden, but need not be.
-            .map((s) => ({ ...s, whole: s.y >= 90 && s.y + s.h <= device.height - 80, x: s.x * scale, y: s.y * scale, w: s.w * scale, h: s.h * scale }))
+            .map((s) => ({ ...s, whole: s.y >= 90 && s.y + s.h <= device.height - 80, x: (s.x - (wide ? BESIDE : 0)) * scale, y: s.y * scale, w: s.w * scale, h: s.h * scale }))
             .map((s) => (s.kind === 'picture' ? s : { ...s, y: s.y + s.h * 0.2, h: s.h * 0.6 })),
         );
         images.push(image);
       }
-      const [top, bottom] = [88, 78].map((bar) => (bar * images[0].width) / device.width);
+      const [top, bottom] = [88, 78].map((bar) => (bar * images[0].height) / device.height);
       const started = performance.now();
+      const people = new People(phone);
       for (const image of images) people.look(image);
       images.forEach((image, k) => people.add(k, image, top, image.height - bottom));
       const groups = people.groups();
@@ -152,4 +165,11 @@ await Promise.all(
   }),
 );
 await browser.close();
+
+/** What is left of a screenshot without the columns at its left side. */
+function cropped({ width, height, data }: Pixels, left: number): Pixels {
+  const out = new Uint8ClampedArray((width - left) * height * 4);
+  for (let y = 0; y < height; y++) out.set(data.subarray((y * width + left) * 4, (y + 1) * width * 4), y * (width - left) * 4);
+  return { width: width - left, height, data: out };
+}
 for (const [style, t] of total) console.log(`${style.padEnd(10)} pictures found ${t.found}/${t.faces}   names found ${t.named}/${t.names}   messages hidden by mistake ${t.text}   other things hidden ${t.stray}   people counted right in ${t.counted}/${t.chats} chats   ${t.ms.toFixed(0)} ms per screenshot`);

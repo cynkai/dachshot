@@ -1,13 +1,13 @@
 /**
  * Measures "hide one, hide all": taps one name or profile picture in a group chat and checks which
- * others get hidden. The chats are full of names that look alike. node bench/hide.ts [first] [last]
+ * others get hidden. The chats are full of names that look alike. node bench/hide.ts [first] [last] [wide]
  */
 import type { Page } from 'playwright-core';
-import { compare, findSame, makePatch, pick, searchable } from '../src/core/patch.ts';
+import { compare, findSame, makePatch, phoneWidth, pick, searchable } from '../src/core/patch.ts';
 import type { Rect } from '../src/core/plan.ts';
 import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
-import { DEVICES, treat } from './render.ts';
+import { DEVICES, treat, WIDE } from './render.ts';
 import { rng } from './screens.ts';
 
 const FAMILIES = [
@@ -62,14 +62,15 @@ function covers(hit: Rect, spot: Rect): boolean {
 }
 
 async function main(): Promise<void> {
-  const [first = 1, last = 60] = process.argv.slice(2).map(Number);
+  const [first = 1, last = 60] = process.argv.slice(2).filter((a) => /^\d+$/.test(a)).map(Number);
   const verbose = process.argv.includes('-v');
+  const devices = process.argv.includes('wide') ? WIDE : DEVICES;
   const seeds = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const browser = await launch();
   const total = new Map<string, { taps: number; aimed: number; same: number; hidden: number; other: number; wrong: number; slowest: number }>();
   const work = async (): Promise<void> => {
     for (let seed = seeds.shift(); seed !== undefined; seed = seeds.shift()) {
-      const device = DEVICES[seed % DEVICES.length];
+      const device = devices[seed % devices.length];
       const treatment = TREATMENTS[seed % TREATMENTS.length];
       const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr });
       const page: Page = await context.newPage();
@@ -89,6 +90,7 @@ async function main(): Promise<void> {
       await context.close();
       const image = readPng(png);
       const ready = searchable(image);
+      const phone = phoneWidth(image);
       const scale = image.width / device.width;
       const real = spots
         .map((s) => ({ ...s, x: s.x * scale, y: s.y * scale, w: s.w * scale, h: s.h * scale }))
@@ -103,7 +105,7 @@ async function main(): Promise<void> {
           const t = total.get(key) ?? { taps: 0, aimed: 0, same: 0, hidden: 0, other: 0, wrong: 0, slowest: 0 };
           total.set(key, t);
           t.taps++;
-          const rect = pick(image, target.x + target.w / 2, target.y + target.h / 2);
+          const rect = pick(image, target.x + target.w / 2, target.y + target.h / 2, phone);
           if (!rect || !covers(rect, target) || rect.w * rect.h > target.w * target.h * 3.6) {
             if (verbose) console.log(`seed ${seed} ${key}: aimed at ${JSON.stringify(target)} got ${JSON.stringify(rect)}`);
             continue;

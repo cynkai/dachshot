@@ -2,7 +2,7 @@ import { average, type Cover, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
 import { Aligner, type Join, type Offset } from '../core/layout.ts';
 import { paintMark } from '../core/mark.ts';
-import { findSame, makePatch, pick, searchable } from '../core/patch.ts';
+import { findSame, makePatch, phoneWidth, pick, searchable } from '../core/patch.ts';
 import { type Found as Person, People } from '../core/people.ts';
 import type { ByImage, Patch, Place, Plan, Rect } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
@@ -40,6 +40,7 @@ export class Engine {
   private readonly sources = new Map<number, Source>();
   private readonly open = new Map<number, Picture>();
   private width = 0;
+  private phone: number | null = null;
   /** The images the aligner knows, in the order of its indices. */
   private ids: number[] = [];
   private aligner: Aligner | null = null;
@@ -71,6 +72,7 @@ export class Engine {
   async arrange(task: Task, ids: number[]): Promise<Arranged> {
     this.closeAll();
     this.aligner = null;
+    this.phone = null;
     this.ids = ids;
     this.width = commonWidth(ids.map((id) => this.source(id).width));
     for (const id of ids) {
@@ -117,14 +119,15 @@ export class Engine {
 
   async pick(_: Task, id: number, x: number, y: number): Promise<Rect | null> {
     const picture = await this.picture(id);
-    const from = Math.max(0, Math.floor(y - this.width * 0.7));
-    const to = Math.min(picture.height, Math.ceil(y + this.width * 0.7));
-    const rect = pick({ width: picture.width, height: to - from, data: picture.read(from, to) }, x, y - from);
+    const phone = await this.phoneWidth(id);
+    const reach = phone * 0.7;
+    const from = Math.max(0, Math.floor(y - reach));
+    const to = Math.min(picture.height, Math.ceil(y + reach));
+    const rect = pick({ width: picture.width, height: to - from, data: picture.read(from, to) }, x, y - from, phone);
     return rect && { ...rect, y: rect.y + from };
   }
 
   async people(task: Task, ids: number[], { left, right }: { left: number; right: number }): Promise<Person[]> {
-    const people = new People();
     const pixels = async (id: number): Promise<{ width: number; height: number; data: Uint8ClampedArray }> => {
       const { width: full, height } = await this.picture(id);
       const width = full - left - right;
@@ -132,6 +135,7 @@ export class Engine {
     };
     // A few screenshots are enough to learn where the pictures stand.
     const some = ids.filter((_, k) => k % Math.ceil(ids.length / 8) === 0);
+    const people = new People(await this.phoneWidth(ids[0]));
     for (const id of some) people.look(await pixels(id));
     for (const [k, id] of ids.entries()) {
       const { top, bottom } = this.arranged().bars[this.index(id)];
@@ -260,6 +264,16 @@ export class Engine {
       const source = (empty ? 0 : row - first) * full + x;
       rgba.set(own.subarray(source * 4, (source + w) * 4), ((row - y0) * full + x) * 4);
     }
+  }
+
+  /** How wide a phone would be on which things have the same size as here. One screenshot is enough to tell. */
+  private async phoneWidth(id: number): Promise<number> {
+    if (this.phone === null) {
+      const picture = await this.picture(id);
+      const { width, height } = picture;
+      this.phone = phoneWidth({ width, height, data: picture.read(0, height) });
+    }
+    return this.phone;
   }
 
   /** Decodes an image, or takes it from the few that are still open. */

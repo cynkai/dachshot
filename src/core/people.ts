@@ -52,22 +52,33 @@ const PAINTED = 14;
  * `look` learns from a few screenshots where the columns are, then `add` goes through all of them.
  */
 export class People {
+  /** How wide a phone would be if its pixels were as small as these. Sizes are measured by that. */
+  private readonly phone: number;
   private readonly faces: Face[] = [];
   private readonly shapes: { left: Column[]; right: Column[] } = { left: [], right: [] };
   private found: Column[] | null = null;
+  /** Whether a single shape is all there is to go by, because something behind the other pictures touches them. */
+  private isGuess = false;
   private width = 0;
+
+  constructor(phone: number) {
+    this.phone = phone;
+  }
 
   /** Collects everything at both edges that is about as wide as it is tall. */
   look(pixels: Pixels): void {
     const { width, height } = pixels;
-    const cell = Math.max(1, Math.round(width / 540));
+    const { phone } = this;
+    const cell = Math.max(1, Math.round(phone / 540));
+    // Where there is more room, there is also more of it beside the chat.
+    const reach = Math.floor(phone * (phone < width ? 0.36 : 0.24));
     for (const side of ['left', 'right'] as const) {
-      const mask = new Mask(pixels, side === 'left' ? 0 : Math.floor(width * 0.76), Math.floor(width * 0.24), cell);
+      const mask = new Mask(pixels, side === 'left' ? 0 : width - reach, reach, cell, phone);
       for (const box of components(mask.cells, mask.cols, mask.rows)) {
         const [w, h] = [wide(box) * cell, tall(box) * cell];
         const x = mask.x + box.x0 * cell;
         const apart = side === 'left' ? x : width - x - w;
-        if (w < width * 0.055 || w > width * 0.15 || w / h < 0.88 || w / h > 1.14 || apart < width * 0.008 || apart > width * 0.08 || box.y0 === 0 || box.y1 * cell >= height - cell) continue;
+        if (w < phone * 0.055 || w > phone * 0.15 || w / h < 0.88 || w / h > 1.14 || apart < phone * 0.008 || apart > reach - phone * 0.16 || box.y0 === 0 || box.y1 * cell >= height - cell) continue;
         // Outlines, such as the drawings on a wallpaper, show what is behind them.
         if (mask.share(x + w * 0.15, box.y0 * cell + h * 0.15, w * 0.7, h * 0.7) > 0.7) this.shapes[side].push({ x, size: Math.max(w, h) });
       }
@@ -78,19 +89,20 @@ export class People {
   /** Notes who is on one screenshot between two rows. The pixels are not needed afterwards. */
   add(image: number, pixels: Pixels, from = 0, to = pixels.height): void {
     this.width = pixels.width;
-    const columns = this.columns(pixels.width);
+    const columns = this.columns();
     if (columns.length === 0) return;
     const { width, height } = pixels;
-    const cell = Math.max(1, Math.round(width / 540));
+    const { phone } = this;
+    const cell = Math.max(1, Math.round(phone / 540));
     const [cols, rows] = [Math.ceil(width / cell), Math.ceil(height / cell)];
-    const letters = components(busyCells(luminance(pixels, 0, height), width, cell, cols, rows, 18), cols, rows).filter((b) => tall(b) <= cols * 0.05);
+    const letters = components(busyCells(luminance(pixels, 0, height), width, cell, cols, rows, 18), cols, rows).filter((b) => tall(b) <= (phone / cell) * 0.05);
     for (const { x, size } of columns) {
       const isLeft = x < width / 2;
       const start = Math.max(0, Math.floor(x - size * 0.2));
-      const mask = new Mask(pixels, start, Math.min(width - start, Math.ceil(size * 1.4)), cell);
+      const mask = new Mask(pixels, start, Math.min(width - start, Math.ceil(size * 1.4)), cell, phone);
       for (const y of mask.squares(x, size, from, to)) {
         const rect = { x: Math.max(0, x - cell), y: Math.max(0, y - cell), w: size + 2 * cell, h: size + 2 * cell };
-        const lines = isLeft ? linesBeside(rect, letters, cell, width) : [];
+        const lines = isLeft ? linesBeside(rect, letters, cell, width, phone) : [];
         const piece = cutOut(image, pixels, rect);
         const whole = center(piece.inner);
         // Compressed pictures are not quite themselves right next to a bar.
@@ -102,23 +114,28 @@ export class People {
   }
 
   /** The place and the size that most of the shapes share. */
-  private columns(width: number): Column[] {
+  private columns(): Column[] {
+    const { phone } = this;
     if (this.found) return this.found;
     const like = (one: Column, near: number) => (other: Column): boolean => Math.abs(other.x - one.x) <= near && Math.abs(other.size - one.size) <= near;
     const best = (list: Column[], least: number): Column | null => {
       const alike = (one: Column, near: number): number => list.filter(like(one, near)).length;
-      const usable = list.filter((one) => alike(one, width * 0.01) >= least);
+      const usable = list.filter((one) => alike(one, phone * 0.01) >= least);
       // Something behind a picture can make it look larger, but hardly ever by the same amount.
-      const cell = Math.max(1, Math.round(width / 540));
+      const cell = Math.max(1, Math.round(phone / 540));
       return usable.sort((p, q) => alike(q, cell) - alike(p, cell) || p.size - q.size)[0] ?? null;
     };
-    const [left, right] = [best(this.shapes.left, 2), best(this.shapes.right, 3)];
+    const known = best(this.shapes.left, 2);
+    const [left, right] = [known ?? best(this.shapes.left, 1), best(this.shapes.right, 3)];
+    this.isGuess = known === null;
     // A picture at the right edge is as large as those on the left.
-    this.found = [...(left ? [left] : []), ...(left && right && Math.abs(left.size - right.size) <= width * 0.008 ? [right] : [])];
+    this.found = [...(left ? [left] : []), ...(left && right && Math.abs(left.size - right.size) <= phone * 0.008 ? [right] : [])];
     return this.found;
   }
 
   groups(): Found[] {
+    // A guess is right when the same place holds a picture again and again.
+    if (this.isGuess && this.faces.length < 3) return [];
     const people: (Person & { patch: Patch | null })[] = [];
     const isWhole = (face: Face): boolean => face.seen.h === center(face.inner).h;
     // First those that can be seen as a whole, so that the others have something to be compared with.
@@ -161,15 +178,15 @@ class Mask {
   /** Sums of all cells above and to the left, so that any rectangle can be counted at once. */
   private readonly sums: Uint32Array;
 
-  constructor({ width, height, data }: Pixels, x: number, wide: number, cell: number) {
+  constructor({ width, height, data }: Pixels, x: number, wide: number, cell: number, phone: number) {
     this.x = x;
     this.cell = cell;
     this.cols = Math.floor(wide / cell);
     this.rows = Math.floor(height / cell);
     this.cells = new Uint8Array(this.cols * this.rows);
     // The strip along the edge of the screen is empty in every chat, so it has the colour of the background.
-    const margin = Math.max(2, Math.round(width * 0.012));
-    const from = x < width / 2 ? Math.round(width * 0.004) : width - margin - Math.round(width * 0.004);
+    const margin = Math.max(2, Math.round(phone * 0.012));
+    const from = x < width / 2 ? Math.round(phone * 0.004) : width - margin - Math.round(phone * 0.004);
     const ground = [0, 0, 0];
     for (let row = 0; row < this.rows; row++) {
       const y = row * cell;
@@ -232,10 +249,10 @@ class Mask {
 }
 
 /** The lines of text that start right next to the upper half of a picture. */
-function linesBeside(face: Rect, letters: Box[], cell: number, width: number): Rect[] {
+function linesBeside(face: Rect, letters: Box[], cell: number, width: number, phone: number): Rect[] {
   const [edge, top] = [(face.x + face.w) / cell, face.y / cell];
   const size = face.h / cell;
-  const cols = width / cell;
+  const cols = phone / cell;
   const middle = (b: Box): number => (b.y0 + b.y1) / 2;
   const beside = letters.filter((b) => b.x0 >= edge - 1 && b.y1 > top - size * 0.3 && b.y0 < top + size).sort((a, b) => a.x0 - b.x0);
   const lines: Box[] = [];

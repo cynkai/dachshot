@@ -13,22 +13,51 @@ export type Component = Box & { filled: number };
 /** Edge strengths that are tried in turn: the usual one, one for noisy photos of text, one for faint things. */
 const EDGES = [18, 34, 8];
 
+/** Height of an ordinary letter that is not a small one, as a part of the width of a phone. */
+const LETTER = 12.5 / 390;
+
+/**
+ * How wide a phone would be on which things have the same size as here. On a phone, that is the width
+ * of the screenshot. A computer or a tablet can have any width, but text is about as large on all of
+ * them. So this looks at the letters: shapes that stand next to others of their kind on one line.
+ */
+export function phoneWidth(image: Pixels): number {
+  const { width, height } = image;
+  if (height > width / 0.6) return width;
+  const boxes = components(busyCells(luminance(image, 0, height), width, 1, width, height, 30), width, height)
+    .filter((b) => tall(b) >= 5 && tall(b) <= width * 0.05 && wide(b) <= tall(b) * 2 && wide(b) >= tall(b) * 0.15)
+    .sort((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
+  const heights: number[] = [];
+  boxes.forEach((a, k) => {
+    for (let n = k + 1; n < boxes.length && boxes[n].y1 - a.y1 <= tall(a) * 0.1; n++) {
+      const b = boxes[n];
+      const gap = Math.max(b.x0 - a.x1, a.x0 - b.x1);
+      if (gap < 0 || gap > tall(a) * 0.6 || tall(b) > tall(a) * 1.7 || tall(a) > tall(b) * 1.7) continue;
+      heights.push(tall(a), tall(b));
+      break;
+    }
+  });
+  if (heights.length < 16) return width;
+  heights.sort((a, b) => a - b);
+  return Math.min(width, heights[Math.floor(heights.length * 0.7)] / LETTER);
+}
+
 /**
  * Works out what a person means when they tap at a point: a line of text, a profile picture, a
  * bubble or a photo. Returns null when there is nothing near.
  */
-export function pick(image: Pixels, x: number, y: number): Rect | null {
+export function pick(image: Pixels, x: number, y: number, phone = image.width): Rect | null {
   const { width, height } = image;
-  const cell = Math.max(1, Math.round(width / 540));
-  const top = Math.max(0, Math.round(y - width * 0.6));
-  const bottom = Math.min(height, Math.round(y + width * 0.6));
+  const cell = Math.max(1, Math.round(phone / 540));
+  const top = Math.max(0, Math.round(y - phone * 0.6));
+  const bottom = Math.min(height, Math.round(y + phone * 0.6));
   const brightness = luminance(image, top, bottom);
   const cols = Math.ceil(width / cell);
   const rows = Math.ceil((bottom - top) / cell);
   let fallback: Box | null = null;
   for (const edge of EDGES) {
     const boxes = components(busyCells(brightness, width, cell, cols, rows, edge), cols, rows);
-    const found = choose(boxes, cols, x / cell, (y - top) / cell);
+    const found = choose(boxes, cols, phone / cell, x / cell, (y - top) / cell);
     if (!found) continue;
     if (found.sure) return toRect(found.box, found.pad);
     fallback ??= found.box;
@@ -42,15 +71,16 @@ export function pick(image: Pixels, x: number, y: number): Rect | null {
   }
 }
 
-function choose(boxes: Component[], cols: number, x: number, y: number): { box: Box; pad: number; sure: boolean } | null {
-  const usable = boxes.filter((b) => wide(b) <= cols * 0.94 && tall(b) <= cols * 1.1);
+/** All sizes are measured by the width of a phone, given in cells like everything else. */
+function choose(boxes: Component[], cols: number, phone: number, x: number, y: number): { box: Box; pad: number; sure: boolean } | null {
+  const usable = boxes.filter((b) => wide(b) <= cols * 0.94 && tall(b) <= phone * 1.1);
   const around = usable.filter((b) => x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1).sort((p, q) => area(p) - area(q));
   // A small round or square outline is a profile picture, whatever is drawn inside it.
-  const badge = around.find((b) => wide(b) > cols * 0.05 && wide(b) < cols * 0.22 && wide(b) / tall(b) > 0.8 && wide(b) / tall(b) < 1.25);
+  const badge = around.find((b) => wide(b) > phone * 0.05 && wide(b) < phone * 0.22 && wide(b) / tall(b) > 0.8 && wide(b) / tall(b) < 1.25);
   if (badge) return { box: badge, pad: 1, sure: true };
 
   let seed: Component | null = null;
-  let nearest = cols * 0.05;
+  let nearest = phone * 0.05;
   for (const b of usable) {
     // The outline of a bubble surrounds its text. It is only meant when the tap is close to it.
     const hollow = b.filled < 0.12 && around.includes(b);
@@ -60,7 +90,7 @@ function choose(boxes: Component[], cols: number, x: number, y: number): { box: 
       seed = b;
     }
   }
-  const tallest = cols * 0.07;
+  const tallest = phone * 0.07;
   if (seed && tall(seed) <= tallest) {
     const line = growLine(seed, usable, tallest);
     if (line) return { box: line, pad: Math.max(1, Math.round(tall(line) * 0.12)), sure: true };

@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'vitest';
+import { Aligner, type Layout } from '../../src/core/layout.ts';
+import { inPixels, type Still } from '../../src/core/sides.ts';
+import { toStrip } from '../../src/core/strip.ts';
+import type { Pixels } from '../../src/core/types.ts';
+import { blank, desktop, fill, line, page, random, screen } from '../pictures.ts';
+
+const content = page(41, 640, 6000);
+const HEIGHT = 640;
+
+function arrange(shots: Pixels[]): Layout & { widths: [number, number][] } {
+  const strips = shots.map((s) => toStrip(s));
+  const layout = new Aligner(strips).arrange();
+  const widths = layout.joins.map(({ still }): [number, number] => {
+    const { left, right }: Still = inPixels(still, strips[0], shots[0].width);
+    return [left?.width ?? 0, right?.width ?? 0];
+  });
+  return { ...layout, widths };
+}
+
+describe('columns beside the content', () => {
+  test('are found, however much is highlighted in them', () => {
+    const { joins, widths } = arrange([0, 420, 800, 1230].map((y, k) => desktop(content, y, HEIGHT, { left: 220, right: 180, now: k })));
+    expect(joins.map((j) => [j.offset, j.confidence])).toEqual([[420, 'exact'], [380, 'exact'], [430, 'exact']]);
+    for (const [left, right] of widths) {
+      expect(Math.abs(left - 220)).toBeLessThanOrEqual(9);
+      expect(Math.abs(right - 180)).toBeLessThanOrEqual(9);
+    }
+    // What fills the space below comes from a row without any text.
+    expect(joins[0].still.left!.empty).toBeGreaterThan(20 + 8 * 34 + 14);
+  });
+
+  test('are still there on both sides of a gap', () => {
+    const { joins, widths } = arrange([0, 420, 2600, 3000].map((y) => desktop(content, y, HEIGHT, { left: 220 })));
+    expect(joins.map((j) => j.confidence)).toEqual(['exact', 'none', 'exact']);
+    for (const [left] of widths) expect(Math.abs(left - 220)).toBeLessThanOrEqual(9);
+  });
+
+  test('may start further down the page', () => {
+    // The column at the right scrolls with the page at first, and then stops. Its share of the detail is large.
+    const at: [number, number][] = [[0, 0], [400, 300], [820, 300], [1250, 300]];
+    const { order, joins, widths, duplicates } = arrange(at.map(([y, moved]) => desktop(content, y, HEIGHT, { right: 300, moved })));
+    expect([order, duplicates]).toEqual([[0, 1, 2, 3], []]);
+    expect(joins.map((j) => [j.offset, j.confidence])).toEqual([[400, 'exact'], [420, 'exact'], [430, 'exact']]);
+    expect(widths[0]).toEqual([0, 0]);
+    for (const [, right] of widths.slice(1)) expect(Math.abs(right - 300)).toBeLessThanOrEqual(12);
+  });
+
+  test('are no rows of equal icons', () => {
+    // A list that is scrolled by whole rows looks the same at its left side every time.
+    const list = blank(900, 6000);
+    for (let k = 0; k < 150; k++) {
+      fill(list, 20, k * 40 + 8, 24, 24, [80, 140, 230]);
+      fill(list, 26, k * 40 + 14, 12, 6, [255, 255, 255]);
+      line(list, random(k), 70, k * 40 + 13, 200 + (k % 7) * 60);
+    }
+    const { joins, widths } = arrange([0, 400, 760].map((y) => screen(list, y, HEIGHT)));
+    expect(joins.map((j) => j.offset)).toEqual([400, 360]);
+    expect(widths).toEqual([[0, 0], [0, 0]]);
+  });
+
+  test('are not looked for on a phone', () => {
+    const narrow = page(3, 360, 4000);
+    expect(arrange([0, 500, 1000].map((y) => screen(narrow, y, 780, { top: 60, bottom: 50 }))).widths).toEqual([[0, 0], [0, 0]]);
+  });
+});
