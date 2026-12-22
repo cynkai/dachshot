@@ -178,7 +178,7 @@ export class Engine {
     return rect && this.facing({ ...rect, y: rect.y + from });
   }
 
-  async people(task: Task, ids: number[], beside: { left: number; right: number }): Promise<Everybody> {
+  async people(task: Task, ids: number[], beside: { left: number; right: number }, starts: Record<number, number>): Promise<Everybody> {
     // What is left and right of a chat, and what is above and below it, on a screenshot that is not turned.
     const bars = ids.map((id) => this.arranged().bars[this.index(id)]);
     const ends = { left: Math.max(...bars.map((b) => b.top)), right: Math.max(...bars.map((b) => b.bottom)) };
@@ -205,7 +205,7 @@ export class Engine {
     for (const [k, id] of ids.entries()) {
       const own = await pixels(id);
       const [top, end] = between(k, own);
-      people.add(id, own, top, end);
+      people.add(id, own, top, end, starts[id]);
       const rects = titleIn(own, top, phone);
       if (title.places.length === 0 && rects.length > 0) title.tone = toneOf(own, rects[0]);
       title.places.push(...rects.map((rect) => ({ image: id, rect })));

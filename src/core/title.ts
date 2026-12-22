@@ -31,7 +31,8 @@ export function endOfBar({ width, height, data }: Pixels, phone: number): number
  */
 export function titleIn(pixels: Pixels, end: number, phone: number): Rect[] {
   const { width } = pixels;
-  const height = Math.min(pixels.height, Math.round(end));
+  // There can be a line at the end of the bar. It is so close to the letters that it would look like a part of them.
+  const height = Math.min(pixels.height, Math.round(end - phone * 0.006));
   const kind = phone < width ? 'wide' : 'phone';
   if (height < phone * 0.05) return [];
   const cell = Math.max(1, Math.round(phone / 540));

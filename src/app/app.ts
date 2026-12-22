@@ -1,7 +1,7 @@
 import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Offset } from '../core/layout.ts';
-import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
+import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, startsOf, UNCUT, withCut } from '../core/plan.ts';
 import type { Found } from '../worker/protocol.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
@@ -438,7 +438,9 @@ export class App {
     toast(t.searching, [], true);
     return this.inTurn(async () => {
       const doc = this.doc!;
-      const { people: all, title } = await this.client.call('people', [doc.ids, columnsOf(doc)]);
+      // Side by side, every screenshot is a chat of its own.
+      const starts = doc.turned ? {} : Object.fromEntries(startsOf(doc).map((start, k) => [doc.order[k], start]));
+      const { people: all, title } = await this.client.call('people', [doc.ids, columnsOf(doc), starts]);
       const people = withoutHalves(all, doc);
       if (this.mode !== 'hide') return;
       const covered = coversOf(doc);
@@ -456,8 +458,10 @@ export class App {
         return;
       }
       this.commit({ ...doc, hidden: [...doc.hidden, ...above, ...items] });
+      const found = t.peopleHidden(people.length, this.countShown(items));
       const advice = people.some(({ names }) => names.length > 0) ? t.lookThrough : t.noNames;
-      toast(people.length > 0 ? `${t.peopleHidden(people.length, this.countShown(items))} ${advice}` : t.titleHidden, [{ label: t.undo, run: () => void this.undo() }]);
+      // A wide full stop has its own space.
+      toast(people.length > 0 ? found + (found.endsWith('。') ? '' : ' ') + advice : t.titleHidden, [{ label: t.undo, run: () => void this.undo() }]);
     });
   }
 

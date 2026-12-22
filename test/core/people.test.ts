@@ -60,10 +60,10 @@ function runs(seed: number, list: [who: number, messages: number][], top = 20, h
   return image;
 }
 
-function find(shots: Pixels[], from?: number, to?: number): Found[] {
+function find(shots: Pixels[], from?: number, to?: number, starts: number[] = []): Found[] {
   const people = new People(shots[0].width);
   for (const shot of shots) people.look(shot, from, to);
-  shots.forEach((shot, k) => people.add(k, shot, from, to));
+  shots.forEach((shot, k) => people.add(k, shot, from, to, starts[k]));
   return people.groups();
 }
 
@@ -127,6 +127,26 @@ describe('finding the people in a chat', () => {
     const second = find(shots, 0, 400)[1];
     expect(second.faces.filter(({ image }) => image === 0)).toHaveLength(1);
     expect(rows(second.names.filter(({ image }) => image === 0))).toEqual([expect.closeTo(90, -1), expect.closeTo(310, -1)]);
+  });
+
+  test('does not take a message for a name because it is on two screenshots', () => {
+    // Everybody speaks once. The second screenshot begins 60 rows further down.
+    const whole = runs(7, [[0, 2], [1, 1], [2, 2]], 90, 800);
+    const shots = [0, 60].map((y) => ({ width: 400, height: 740, data: whole.data.slice(y * 1600, (y + 740) * 1600) }));
+    const names = find(shots, 0, 740, [0, 60]).map((p) => p.names);
+    expect(names.map((list) => list.length)).toEqual([2, 2, 2]);
+    // Names are written smaller than messages.
+    expect(names.flat().every(({ rect }) => rect.h < 19)).toBe(true);
+  });
+
+  test('finds pictures that all touch a drawing on the wallpaper', () => {
+    const shots = [chat(15), chat(16)];
+    for (const shot of shots) {
+      // Thin lines from the edge of the screen across all of them.
+      for (let y = 0; y < 740; y += 26) for (let x = 6; x < 60; x += 2) if (shot.data[(y * 400 + x) * 4 + 2] > 240) fill(shot, x, y, 2, 2, [205, 200, 190]);
+      for (const x of [8, 30, 54]) for (let y = 0; y < 740; y += 2) if (shot.data[(y * 400 + x) * 4 + 2] > 240) fill(shot, x, y, 2, 2, [205, 200, 190]);
+    }
+    expect(find(shots).map((p) => p.faces.length).sort()).toEqual(find([chat(15), chat(16)]).map((p) => p.faces.length).sort());
   });
 
   test('is not misled by a picture in the title bar', () => {

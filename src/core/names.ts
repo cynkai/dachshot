@@ -22,6 +22,8 @@ export interface Line {
 export interface Speaker {
   image: number;
   rect: Rect;
+  /** The same number for pictures that are one and the same, seen on screenshots that overlap. */
+  spot: number;
   /** Lines next to its upper half, from top to bottom, and everything else that is there. */
   beside: Line[];
   area: Area | null;
@@ -158,7 +160,7 @@ function styleOf(area: Area, rect: Rect, ground: number, { width, data }: Pixels
 export function findNames(people: Speaker[][], tails: Line[][]): Name[][] {
   const others = (k: number): Speaker[][] => people.filter((_, n) => n !== k);
   const [beside, above] = (['beside', 'above'] as const).map((side) => people.map((all, k) => sameNames(all, others(k), side)));
-  const count = (list: (Known | null)[]): number => list.reduce((n, one) => n + (one?.names.size ?? 0), 0);
+  const count = (list: (Known | null)[]): number => list.reduce((n, one) => n + (one ? bySpot([...one.names.keys()]).length : 0), 0);
   // The name above a single message is beside the picture as well. So where it is beside, both ways find the same ones.
   let side: Side = count(above) > count(beside) ? 'above' : 'beside';
   let found = side === 'above' ? above : beside;
@@ -216,12 +218,13 @@ interface Known {
 function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual | null = null): Known | null {
   const linesOf = (speaker: Speaker): Line[] => speaker[side].filter((line) => !usual || usual.fits(speaker, line));
   const speaking = all.filter((s) => linesOf(s).length > 0);
-  const some = sample(speaking, ENOUGH);
+  // Where screenshots overlap, everything is there twice, and not only the name.
+  const some = sample(bySpot(speaking), ENOUGH);
   const candidates: { line: Line; width: number; core: number; votes: number }[] = [];
   // The first one may be the odd one, for example because something covers half of it.
-  for (const speaker of some.slice(0, 4)) {
-    for (const line of linesOf(speaker)) {
-      const lengths = some.filter((s) => s !== speaker).map((other) => Math.max(...linesOf(other).map((one) => commonStart(line, one).length))).sort((a, b) => b - a);
+  for (const spot of some.slice(0, 4)) {
+    for (const line of spot.flatMap(linesOf)) {
+      const lengths = some.filter((s) => s !== spot).map((other) => Math.max(...other.flatMap(linesOf).map((one) => commonStart(line, one).length))).sort((a, b) => b - a);
       const width = lengths.find((l) => lengths.filter((other) => other >= l * 0.95).length >= Math.max(1, lengths.length * AGREE)) ?? 0;
       const voters = lengths.filter((other) => other >= width * 0.5);
       const votes = 1 + voters.length;
@@ -250,6 +253,13 @@ function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual
     }
   }
   return { name, width, core, names };
+}
+
+/** Puts pictures together that are the same one on different screenshots. */
+function bySpot(speakers: Speaker[]): Speaker[][] {
+  const spots = new Map<number, Speaker[]>();
+  for (const speaker of speakers) spots.set(speaker.spot, [...(spots.get(speaker.spot) ?? []), speaker]);
+  return [...spots.values()];
 }
 
 /** Some of a list, spread evenly over all of it. */

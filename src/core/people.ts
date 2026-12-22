@@ -14,6 +14,8 @@ export interface Found {
 /** Something at the edge of the screen that has the shape of a profile picture, together with a little of what is around it. */
 interface Face extends Speaker {
   around: Pixels;
+  /** The row of the whole chat at which it begins. */
+  at: number | null;
   /** Where the picture is in `around`, and what can be seen of it. A bar may cover the rest. */
   inner: Rect;
   seen: Rect;
@@ -62,7 +64,7 @@ export class People {
     const reach = Math.floor(phone * (phone < width ? 0.36 : 0.24));
     for (const side of ['left', 'right'] as const) {
       const mask = new Mask(pixels, side === 'left' ? 0 : width - reach, reach, cell, phone);
-      for (const box of components(mask.cells, mask.cols, mask.rows)) {
+      for (const box of components(mask.solid(), mask.cols, mask.rows)) {
         const [w, h] = [wide(box) * cell, tall(box) * cell];
         const x = mask.x + box.x0 * cell;
         const apart = side === 'left' ? x : width - x - w;
@@ -74,8 +76,11 @@ export class People {
     this.found = null;
   }
 
-  /** Notes who is on one screenshot between two rows. The pixels are not needed afterwards. */
-  add(image: number, pixels: Pixels, from = 0, to = pixels.height): void {
+  /**
+   * Notes who is on one screenshot between two rows. The pixels are not needed afterwards. `start` is
+   * the row of the whole chat at which the screenshot begins, if that is known.
+   */
+  add(image: number, pixels: Pixels, from = 0, to = pixels.height, start: number | null = null): void {
     this.width = pixels.width;
     const columns = this.columns();
     if (columns.length === 0) return;
@@ -88,22 +93,24 @@ export class People {
     const linesOf = (x: number, first: number, last: number, limit = Infinity): Rect[] => linesFrom(letters, { x, from: first, to: last, limit }, cell, width, phone);
     for (const { x, size } of columns) {
       const isLeft = x < width / 2;
-      const start = Math.max(0, Math.floor(x - size * 0.2));
-      const mask = new Mask(pixels, start, Math.min(width - start, Math.ceil(size * 1.4)), cell, phone);
+      const left = Math.max(0, Math.floor(x - size * 0.2));
+      const mask = new Mask(pixels, left, Math.min(width - left, Math.ceil(size * 1.4)), cell, phone);
       const squares = mask.squares(x, size, from, to);
       const end = squares.length > 0 ? squares[squares.length - 1] + size : from;
       if (isLeft && end < to) this.tails.push(readLines(image, pixels, linesOf(Math.max(0, x - cell) + size + 2 * cell, end, to, 2), wide).lines);
       for (const [k, y] of squares.entries()) {
         const rect = { x: Math.max(0, x - cell), y: Math.max(0, y - cell), w: size + 2 * cell, h: size + 2 * cell };
         const edge = rect.x + rect.w;
-        const { lines: beside, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.65), wide, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
+        const { lines: beside, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), wide, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? squares[k - 1] + size : from, y + size, 2), wide).lines : [];
         const piece = cutOut(pixels, rect);
         const whole = center(piece.inner);
         // Compressed pictures are not quite themselves right next to a bar.
         const blur = Math.ceil(size * 0.04);
         const [first, last] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
-        this.faces.push({ image, ...piece, beside, area, above, seen: { ...whole, y: first, h: last - first } });
+        const at = start === null ? null : start + y;
+        const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
+        this.faces.push({ image, ...piece, at, spot: known?.spot ?? this.faces.length, beside, area, above, seen: { ...whole, y: first, h: last - first } });
       }
     }
   }
@@ -183,14 +190,39 @@ class Mask {
         for (let c = 0; c < 3; c++) if (Math.abs(data[p + c] - ground[c]) > PAINTED) this.cells[row * this.cols + col] = 1;
       }
     }
-    this.sums = new Uint32Array((this.cols + 1) * (this.rows + 1));
+    this.sums = this.sumsOf(this.cells);
+  }
+
+  private sumsOf(cells: Uint8Array): Uint32Array {
+    const sums = new Uint32Array((this.cols + 1) * (this.rows + 1));
     for (let row = 0; row < this.rows; row++) {
       let line = 0;
       for (let col = 0; col < this.cols; col++) {
-        line += this.cells[row * this.cols + col];
-        this.sums[(row + 1) * (this.cols + 1) + col + 1] = this.sums[row * (this.cols + 1) + col + 1] + line;
+        line += cells[row * this.cols + col];
+        sums[(row + 1) * (this.cols + 1) + col + 1] = sums[row * (this.cols + 1) + col + 1] + line;
       }
     }
+    return sums;
+  }
+
+  /** The same without anything that is as thin as a line. The drawings on a wallpaper can touch every picture. */
+  solid(): Uint8Array {
+    const reach = 2;
+    /** Marks every cell around which at least so many cells are painted. */
+    const around = (sums: Uint32Array, least: number): Uint8Array => {
+      const out = new Uint8Array(this.cells.length);
+      const width = this.cols + 1;
+      for (let row = 0; row < this.rows; row++) {
+        const [y0, y1] = [Math.max(0, row - reach) * width, Math.min(this.rows, row + reach + 1) * width];
+        for (let col = 0; col < this.cols; col++) {
+          const [x0, x1] = [Math.max(0, col - reach), Math.min(this.cols, col + reach + 1)];
+          if (sums[y1 + x1] - sums[y0 + x1] - sums[y1 + x0] + sums[y0 + x0] >= least) out[row * this.cols + col] = 1;
+        }
+      }
+      return out;
+    };
+    const core = around(this.sums, (2 * reach + 1) ** 2);
+    return around(this.sumsOf(core), 1);
   }
 
   /** Part of a rectangle that is painted, 0..1. Whatever is outside counts as empty. */
@@ -219,7 +251,8 @@ class Mask {
       // The first and the last rows of a round picture are short, so this looks at their middle.
       const ends = seen([size * 0.35, y, size * 0.3, rim], [size * 0.35, y + size - rim, size * 0.3, rim]);
       const beyond = seen([size * 0.2, y - rim, size * 0.6, rim], [size * 0.2, y + size, size * 0.6, rim]);
-      if (ends < 0.45 || beyond > 0.45) continue;
+      // Compression leaves its traces around every edge, but the edge is still stronger.
+      if (ends < 0.45 || beyond > Math.max(0.45, ends - 0.33)) continue;
       // There is a little space next to every profile picture. Anything wider is something else.
       if (seen([size + cell, y + size * 0.2, size * 0.12, size * 0.6]) > 0.5) continue;
       found.push({ y, score: inside + ends - beyond });
