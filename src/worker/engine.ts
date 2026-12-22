@@ -226,20 +226,17 @@ export class Engine {
     // What is left and right of a chat, and what is above and below it, on a screenshot that is not turned.
     const bars = ids.map((id) => this.arranged().bars[this.index(id)]);
     const ends = { left: Math.max(...bars.map((b) => b.top)), right: Math.max(...bars.map((b) => b.bottom)) };
-    const { left, right } = this.turned ? ends : beside;
     const pixels = async (id: number): Promise<Pixels> => {
       const picture = await this.upright(id);
-      const { width: full, height } = picture;
-      const width = full - left - right;
-      return { width, height, data: columns(picture.read(0, height), { left, width, full }) };
+      return { width: picture.width, height: picture.height, data: picture.read(0, picture.height) };
     };
     const views = ids.map((id, k) => ({ image: id, ...(this.turned ? { top: beside.left, bottom: beside.right } : { top: bars[k].top, bottom: bars[k].bottom }), start: starts[id], pixels: () => pixels(id) }));
-    const { people, title } = await findEverybody(views, await this.phoneWidth(ids[0]), async (done) => {
+    const { people, title } = await findEverybody(views, await this.phoneWidth(ids[0]), this.turned ? ends : beside, async (done) => {
       task.progress(done / ids.length);
       await pause();
       check(task);
     });
-    const placed = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: this.facing({ ...rect, x: rect.x + left }) }));
+    const placed = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: this.facing(rect) }));
     return { people: people.map((person) => ({ ...person, faces: placed(person.faces), names: placed(person.names) })), title: { ...title, places: placed(title.places) } };
   }
 

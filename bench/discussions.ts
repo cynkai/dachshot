@@ -18,7 +18,6 @@ import { inPixels } from '../src/core/sides.ts';
 import { toStrip } from '../src/core/strip.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
-import { crop } from './hand.ts';
 import { readPng } from './png-read.ts';
 import { DEVICES } from './render.ts';
 import { rng } from './screens.ts';
@@ -105,8 +104,8 @@ async function shoot(page: Page, site: Site, height: number, dpr: number, r: () 
   const dir = folder(site);
   mkdirSync(dir, { recursive: true });
   const all: Spot[][] = [];
-  for (let k = 0; k < SHOTS; k++) {
-    const spots = await page.evaluate(
+  const spotsAt = (top: number): Promise<Spot[]> =>
+    page.evaluate(
       async ([top, { picture, person, text }]) => {
         const { scroller } = window as unknown as { scroller: Element };
         scroller.scrollTo({ top, behavior: 'instant' });
@@ -143,8 +142,11 @@ async function shoot(page: Page, site: Site, height: number, dpr: number, r: () 
         }
         return found;
       },
-      [start + k * height * 0.55, site] as const,
+      [top, site] as const,
     );
+  for (let k = 0; k < SHOTS; k++) {
+    const top = start + k * height * 0.55;
+    let spots = await spotsAt(top);
     // Now and then, a screenshot is empty although the page is not.
     let shot = await page.screenshot({ type: 'png' });
     for (let again = 0; again < 3 && isEmpty(shot); again++) {
@@ -152,6 +154,12 @@ async function shoot(page: Page, site: Site, height: number, dpr: number, r: () 
       shot = await page.screenshot({ type: 'png' });
     }
     if (isEmpty(shot)) throw new Error('nothing on the screen');
+    // Something that is loaded late can move everything else.
+    for (let again = 0, then = await spotsAt(top); JSON.stringify(then) !== JSON.stringify(spots); again++, then = await spotsAt(top)) {
+      if (again === 5) throw new Error('nothing stays where it is');
+      spots = then;
+      shot = await page.screenshot({ type: 'png' });
+    }
     writeFileSync(join(dir, `${k}.png`), shot);
     all.push(spots.map((s) => ({ ...s, x: s.x * dpr, y: s.y * dpr, w: s.w * dpr, h: s.h * dpr })));
   }
@@ -167,12 +175,12 @@ async function hide(images: Pixels[]): Promise<Rect[][]> {
   const joins = found.map((join) => ({ ...join, still: inPixels(join.still, strips[join.upper], images[0].width) }));
   const [left, right] = (['left', 'right'] as const).map((side) => Math.max(0, ...joins.map(({ still }) => still[side]?.width ?? 0)));
   const starts = startsOf({ order, joins });
-  const views = images.map((image, k) => ({ image: k, ...aligner.bars[k], start: order.includes(k) ? starts[order.indexOf(k)] : undefined, pixels: () => crop(image, left, 0, image.width - left - right, image.height) }));
-  const { people, title } = await findEverybody(views, phoneWidth(images[0]));
-  const hidden: Rect[][] = images.map((_, k) => title.places.filter(({ image }) => image === k).map(({ rect }) => ({ ...rect, x: rect.x + left })));
+  const views = images.map((image, k) => ({ image: k, ...aligner.bars[k], start: order.includes(k) ? starts[order.indexOf(k)] : undefined, pixels: () => image }));
+  const { people, title } = await findEverybody(views, phoneWidth(images[0]), { left, right });
+  const hidden: Rect[][] = images.map((_, k) => title.places.filter(({ image }) => image === k).map(({ rect }) => rect));
   const rows = images.map((image) => image.height);
   for (const { image, rect } of people.flatMap(({ faces, names }) => [...faces, ...names])) {
-    for (const spot of sameSpot({ image, rect: { ...rect, x: rect.x + left } }, images[0].width, { order, joins, rows, bars: aligner.bars })) hidden[spot.image].push(spot.rect);
+    for (const spot of sameSpot({ image, rect }, images[0].width, { order, joins, rows, bars: aligner.bars })) hidden[spot.image].push(spot.rect);
   }
   return hidden;
 }

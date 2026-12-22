@@ -47,8 +47,11 @@ export interface Speaker {
   isFirst: boolean;
   /** Whether a line of text begins below the picture, right where the picture begins. */
   isOver: boolean;
-  /** Whether it stays at the top of the screen while a long message scrolls by. Any line of that message can be beside it. */
+  /** Whether it is right below the bar. There it can stay while a long message scrolls by, so that any line of that message is beside it. */
+  isTop: boolean;
+  /** Whether several screenshots have one at that very place, and whether the line beside it is at the same place every time as well. */
   isStuck: boolean;
+  isRow: boolean;
 }
 
 export interface Name extends Place {
@@ -212,19 +215,19 @@ export function findNames(everybody: Speaker[][], tails: Line[][], strangers: Sp
   let side: Side = count(above) > count(beside) ? 'above' : 'beside';
   let found = side === 'above' ? above : beside;
   const speakers = people.flat();
-  let usual = Usual.from(speakers, found.flatMap((one) => (one ? [...one.names] : [])), side);
+  let usual = Usual.from(everybody.flat(), found.flatMap((one) => (one ? [...one.names] : [])), side);
   if (usual) {
     // Whoever says the same twice has something else in common. It is not written like the names of the others.
     const isRight = (one: Known): boolean => [...one.names].filter(([speaker, name]) => usual!.fits(speaker, name)).length >= one.names.size / 2;
     found = found.map((one, k) => (one && !isRight(one) ? sameNames(people[k], others(k), side, usual!) : one));
   } else {
     for (side of ['beside', 'above'] as const) {
-      usual = Usual.guess(people, side);
+      usual = Usual.guess(everybody, side);
       if (usual || hasStuck) break;
     }
   }
   // Many people can share one picture that is there by default. Then they have nothing in common but a date.
-  const heading = Usual.heading(people, hasStuck ? 1 : 2);
+  const heading = Usual.heading(everybody, hasStuck ? 1 : 2);
   if (heading && !(usual && side === 'beside' && usual.isFirst(speakers))) {
     [usual, side] = [heading, 'beside'];
     found = beside.map((one) => (one && [...one.names].every(([speaker, name]) => name.rect.y === speaker.beside[0].rect.y) ? one : null));
@@ -376,8 +379,6 @@ class Usual {
   private readonly contrast: number;
   /** Traits by which names and messages can be told apart, with what is usual for each of them. */
   private readonly traits: { trait: keyof Style; name: number; message: number }[];
-  /** Whether there were no messages to compare the names with. */
-  private readonly isAlone: boolean;
   /** Whether what should be names is in bubbles, while everything else is not. */
   private readonly isInside: boolean;
 
@@ -392,20 +393,27 @@ class Usual {
     // Whatever is where a name could be may be one that nobody knows yet.
     const messages = speakers
       .flatMap((s) => {
+        if (s.isStuck) return [];
         if (side === 'above') return [...s.above.slice(1), ...s.beside.filter((line) => line.rect.y !== s.above[0]?.rect.y)];
         // Between two pictures, there is what the first of the two has said.
         return [...s.beside.filter((line) => this.down(s, line) > this.y + 0.2), ...s.above.filter((line) => this.down(s, line) < this.y - 0.5)];
       })
       // A single sign is no message, but for example a button below one.
       .filter((line) => !line.missing && line.rect.w > line.rect.h);
-    this.isAlone = messages.length < 2;
     // Messages can be in bubbles while names are not, but never the other way round.
     const onPage = (lines: Line[]): number => lines.filter((line) => line.isOnPage).length / Math.max(1, lines.length);
     this.isInside = onPage(names.map(([, line]) => line)) < 0.3 && onPage(messages) > 0.3;
-    this.traits = this.isAlone ? [] : TRAITS.map((trait) => ({ trait, name: middle(names.map(([, { style }]) => style[trait])), message: middle(messages.map(({ style }) => style[trait])) })).filter(({ trait, name, message }) => {
-      const isName = ({ style }: Line): boolean => Math.abs(style[trait] - name) < Math.abs(style[trait] - message);
-      return Math.abs(name - message) >= 1 && names.filter(([, line]) => isName(line)).length >= names.length * 0.85 && messages.filter(isName).length <= messages.length * 0.25;
-    });
+    const traitsIn = (said: Line[]): typeof this.traits =>
+      said.length < 2
+        ? []
+        : TRAITS.map((trait) => ({ trait, name: middle(names.map(([, { style }]) => style[trait])), message: middle(said.map(({ style }) => style[trait])) })).filter(({ trait, name, message }) => {
+            const isName = ({ style }: Line): boolean => Math.abs(style[trait] - name) < Math.abs(style[trait] - message);
+            return Math.abs(name - message) >= (trait === 'ink' ? 0.7 : 1) && names.filter(([, line]) => isName(line)).length >= names.length * 0.85 && said.filter(isName).length <= said.length * 0.25;
+          });
+    // Beside pictures that stay, there is hardly anything but messages.
+    const passing = speakers.flatMap((s) => (s.isStuck ? s.beside.filter(({ missing }) => !missing).slice(0, 1) : []));
+    this.traits = traitsIn(passing);
+    if (this.traits.length === 0) this.traits = traitsIn(messages);
   }
 
   /** Learns from names that are known. */
@@ -420,7 +428,7 @@ class Usual {
    */
   static guess(people: Speaker[][], side: Side): Usual | null {
     const speakers = people.flat();
-    const all = speakers.flatMap((s): [Speaker, Line][] => (s[side].length > 0 && !s[side][0].missing ? [[s, s[side][0]]] : []));
+    const all = speakers.flatMap((s): [Speaker, Line][] => (!s.isStuck && s[side].length > 0 && !s[side][0].missing ? [[s, s[side][0]]] : []));
     const later = all.filter(([speaker]) => side === 'beside' || !speaker.isFirst);
     const first = later.length > 1 ? later : all;
     if (first.length === 0) return null;
@@ -448,7 +456,7 @@ class Usual {
    */
   static heading(people: Speaker[][], least: number): Usual | null {
     const speakers = people.flat();
-    const first = speakers.flatMap((s): [Speaker, Line][] => (s.beside.length > 0 && !s.beside[0].missing ? [[s, s.beside[0]]] : []));
+    const first = speakers.flatMap((s): [Speaker, Line][] => (!s.isStuck && s.beside.length > 0 && !s.beside[0].missing ? [[s, s.beside[0]]] : []));
     const names = first.filter(([, line]) => line.isOnPage);
     if (people.length < 2 || names.length < least || names.length < first.length * 0.5) return null;
     // A button is the same beside everybody.
@@ -478,6 +486,12 @@ class Usual {
     const traits = missing ? this.traits.filter(({ trait }) => trait !== 'size') : this.traits;
     const away = (from: 'name' | 'message'): number => traits.reduce((sum, one) => sum + Math.abs(style[one.trait] - one[from]), 0);
     return traits.length === 0 || away('name') < away('message');
+  }
+
+  /** Whether a line is written like the messages, without any doubt. */
+  private isMessage({ style }: Line): boolean {
+    const away = (from: 'name' | 'message'): number => this.traits.reduce((sum, one) => sum + Math.abs(style[one.trait] - one[from]), 0);
+    return this.traits.length > 0 && away('message') < away('name') * 0.4;
   }
 
   /** How far down beside a picture the middle of a line is. If a part of the line is missing, the edge that can be seen tells it. */
@@ -511,12 +525,15 @@ class Usual {
     if (speaker.isStuck) {
       // The name goes up and away, but for a while it can still be read. It is not written like what is said.
       const own = speaker.beside.find((l) => this.isBeside(speaker, l) && this.down(speaker, l) < this.y + 0.14 && this.isAlike(l));
-      return own && this.traits.length > 0 ? [nameIn(own)] : [];
+      if (own && (this.traits.length > 0 || own === line)) return [nameIn(own)];
+      if (!speaker.isRow) return [];
     }
     if (line) return [nameIn(width === null || line.missing ? widened(line, least) : shortened(line, width))];
     // With a date below it, a name can be further up than the others. It still begins at the same place, to the pixel.
     const [first] = speaker.beside;
-    if (this.side === 'beside' && first && !first.missing && first.isOnPage && this.isBeside(speaker, first) && Math.abs(first.rect.x - right(speaker) - this.x) <= this.h * 0.15 && this.down(speaker, first) < this.y) return [nameIn(first)];
+    if (this.side === 'beside' && first && !first.missing && first.isOnPage && this.isBeside(speaker, first) && Math.abs(first.rect.x - right(speaker) - this.x) <= this.h * 0.15 && this.down(speaker, first) < this.y && !this.isMessage(first)) return [nameIn(first)];
+    // Instead of the name, there can be a line of what somebody says.
+    if (speaker.isTop && speaker.beside.some((l) => !l.missing && this.isBeside(speaker, l) && Math.abs(this.down(speaker, l) - this.y) * speaker.rect.h < this.h && this.isMessage(l))) return [];
     const rect = this.placeOf(speaker, width, least);
     const area = speaker.area ?? speaker.above[0]?.area;
     if (!rect || !area) return [];

@@ -244,7 +244,7 @@ export class People {
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
           const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
-          this.cut.push({ speaker: { image, rect, spot: -1, beside, notes, area, above, isFirst: k === 0, isOver, isStuck: false }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, notes, area, above, isFirst: k === 0, isOver, isTop: false, isStuck: false, isRow: false }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
           continue;
         }
         rect.y = Math.max(0, rect.y);
@@ -255,7 +255,7 @@ export class People {
         const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, notes, area, above, isFirst: k === 0, isOver, isStuck: false, seen: { ...whole, y: first, h: bottom - first } });
+        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, notes, area, above, isFirst: k === 0, isOver, isTop: k === 0 && from > 0 && Math.abs(y - from) < size, isStuck: false, isRow: false, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }
@@ -302,7 +302,7 @@ export class People {
     // What was found both ways is where most chats have it. If it is smaller at the edge of the screen, there is a ring around it.
     const same = left && found.find((one) => isSame(left, one));
     if (left && same) {
-      const isOnCard = this.pairs.some((one) => one.isOnCard && like(same, 3 * cell)(one));
+      const isOnCard = this.pairs.some((one) => one.isOnCard && Math.abs(one.x - same.x) <= 3 * cell && Math.abs(one.size - same.size) <= same.size * 0.15);
       Object.assign(same, same.size > left.size * 1.1 ? {} : left, { isInside: isOnCard });
     }
     this.isGuess = !same && known === null;
@@ -356,7 +356,13 @@ export class People {
     };
     for (let kind = 0; left.length > 1; kind++) {
       // A sign in the lower right corner makes a picture larger, but neither the left side nor the text moves.
-      const alike = (one: Pair): Pair[] => left.filter((other) => Math.abs(other.size - one.size) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.size + other.dx - one.size - one.dx) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.dy * other.size - one.dy * one.size) <= one.size * 0.12);
+      const alike = (one: Pair): Pair[] =>
+        left.filter((other) => {
+          const [slack, text, down] = [Math.max(2 * cell, one.size * 0.15), Math.abs(other.size + other.dx - one.size - one.dx), Math.abs(other.dy * other.size - one.dy * one.size)];
+          // A picture can stay where it is while the text beside it moves. A button does as well, but then it is the only thing in its column.
+          const isStuck = other.order === 0 && one.order === 0 && Math.abs(other.x - one.x) <= 2 * cell && Math.abs(other.y - one.y) > slack;
+          return Math.abs(other.size - one.size) <= slack && text <= Math.max(2 * cell, one.size * 0.08) && (down <= one.size * 0.12 || isStuck);
+        });
       const group = left.map(alike).reduce((most, one) => (one.length > most.length ? one : most));
       left = left.filter((one) => !group.some((other) => other.image === one.image && other.x === one.x && other.y === one.y));
       const over = middle(group.map(({ size, h }) => size / h));
@@ -376,18 +382,17 @@ export class People {
 
   /**
    * Some pages keep the picture of whoever writes in view for as long as their message is on the
-   * screen. Then it is at the same place below the bar again and again, each time with another line
-   * beside it. If that line is in the same place as well, it is the first row of a list.
+   * screen. Then it is at the same place below the bar again and again. In a list, that can be chance.
    */
   private findStuck(): void {
     const { cell } = this;
-    const near = 2 * cell;
-    const below = ({ rect, bars }: Face): number => rect.y - bars[0];
-    const top = this.faces.filter((face) => face.isFirst && Math.abs(below(face)) < face.rect.h);
+    const top = this.faces.filter(({ isTop }) => isTop);
     for (const face of top) {
-      const alike = top.filter((other) => Math.abs(below(other) - below(face)) <= near && Math.abs(other.rect.x - face.rect.x) <= near);
+      const near = Math.max(2 * cell, face.rect.h * 0.1);
+      const alike = top.filter(({ rect, bars }) => Math.abs(rect.y - bars[0] - face.rect.y + face.bars[0]) <= near && Math.abs(rect.x - face.rect.x) <= near);
+      face.isStuck = alike.length >= Math.max(2, this.images.size * 0.3);
       const lines = alike.flatMap(({ rect, beside }) => beside.filter(({ missing }) => !missing).slice(0, 1).map((line) => line.rect.y - rect.y));
-      if (alike.length >= Math.max(2, this.images.size * 0.3) && Math.max(...lines) - Math.min(...lines) > near) for (const one of alike) one.isStuck = true;
+      face.isRow = lines.length === alike.length && Math.max(...lines) - Math.min(...lines) <= near;
     }
   }
 
