@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { page as makePage, screen } from '../pictures.ts';
 import { add, address, png, useBrowser } from './app.ts';
+import { serve } from './server.ts';
 
 const { open, problems } = useBrowser();
 
@@ -56,10 +57,13 @@ describe('privacy', () => {
 
 describe('without a connection', () => {
   it('starts and works', async () => {
+    // Browsers only pretend to be offline, and their service workers do not always join in. So the server really goes away.
+    const server = await serve();
     const page = await open();
+    await page.goto(server.address);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
-    await page.context().setOffline(true);
-    await page.goto(`${address}?lang=ko`);
+    await server.stop();
+    await page.goto(`${server.address}?lang=ko`);
     await page.click('.drop .link');
     await page.waitForSelector('.strip');
     expect(await page.textContent('.words h1')).toBe('스크린샷 5장을 이었습니다');

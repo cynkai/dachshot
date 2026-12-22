@@ -44,7 +44,8 @@ scope.addEventListener('fetch', (event) => {
 
 async function answer(request: Request): Promise<Response> {
   const cache = await caches.open(CACHE);
-  const known = await cache.match(request.mode === 'navigate' ? './' : request);
+  // Servers say `Vary: Origin`, and a page asks with another origin than this worker did. There is only one of each file.
+  const known = await cache.match(request.mode === 'navigate' ? './' : request, { ignoreVary: true });
   return known ?? fetch(request);
 }
 
