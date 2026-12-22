@@ -277,6 +277,98 @@ h1.small {
   font-weight: 600;
 }
 
+/* What stands below the app on the first page */
+
+.guide {
+  display: none;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 max(20px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+
+body[data-stage='empty'] .guide:not([hidden]) {
+  display: block;
+}
+
+.guide h2 {
+  margin: 56px 0 18px;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--paper);
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  background: var(--fur);
+  color: #fff;
+  font-weight: 700;
+}
+
+.steps h3 {
+  margin: 14px 0 6px;
+  font-size: 1.1rem;
+  line-height: 1.35;
+}
+
+.steps p,
+.guide details p {
+  color: var(--soft);
+}
+
+.guide details {
+  max-width: 48rem;
+  border-top: 1.5px solid var(--line);
+}
+
+.guide details:last-of-type {
+  border-bottom: 1.5px solid var(--line);
+}
+
+.guide summary {
+  padding: 14px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guide details p {
+  padding-bottom: 18px;
+}
+
+.guide nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  margin-top: 40px;
+}
+
+.guide nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--soft);
+}
+
 /* The dog */
 
 .dog {
@@ -1177,9 +1269,11 @@ progress {
   .actions button {
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
     min-height: 54px;
-    padding: 6px 4px;
-    font-size: 0.86rem;
+    padding: 6px 2px;
+    font-size: clamp(0.66rem, 3.3vw, 0.86rem);
+    white-space: nowrap;
   }
 
   .tools {

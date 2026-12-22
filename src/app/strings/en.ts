@@ -1,5 +1,14 @@
 const many = (n: number, one: string, more: string): string => `${n.toLocaleString('en')} ${n === 1 ? one : more}`;
 
+/** The invented conversation that the sample shows. */
+export interface Script {
+  room: string;
+  names: [string, string, string];
+  message: string;
+  /** Who says what: 0 to 2 are the others, 3 is the owner of the phone. A star stands for a photo. */
+  lines: [number, string][];
+}
+
 /** English is the reference. Every other language has to offer the same entries. */
 export const en = {
   title: 'Many screenshots in.\nOne long image out.',
@@ -81,8 +90,8 @@ export const en = {
   agreement: (percent: number) => `${percent}% match`,
   up: 'Up one pixel',
   down: 'Down one pixel',
-  another: 'Try another position',
-  apart: 'They do not overlap',
+  another: 'Another position',
+  apart: 'No overlap',
   looksRight: 'Looks right',
   openJoin: (upper: number, lower: number) => `Look at the join between ${upper} and ${lower}`,
 
@@ -117,6 +126,7 @@ export const en = {
   copied: 'Copied.',
   unchecked: (n: number) => `${many(n, 'join has', 'joins have')} not been checked yet.`,
   look: 'Take a look',
+  messengerHint: 'Many messengers shrink tall pictures until they are hard to read. A PDF arrives as it is.',
 
   unreadable: (n: number) => `${many(n, 'file', 'files')} could not be opened.`,
   noFrames: 'No scrolling was found in this recording.',
@@ -129,6 +139,32 @@ export const en = {
   source: 'Source code',
   result: 'The joined image',
   missingHere: 'Something may be missing here',
+
+  script: {
+    room: 'Saturday picnic',
+    names: ['Mina', 'Alex', 'Sam'],
+    message: 'Message',
+    lines: [
+      [0, 'Is everyone still in for Saturday?'],
+      [3, 'Yes! I checked the forecast, no rain at all'],
+      [1, 'I can bring the big blanket and a speaker'],
+      [2, 'Nice. I will make sandwiches. Anything you do not eat?'],
+      [1, 'No onions for me please'],
+      [3, 'I eat everything 😄'],
+      [0, 'Where do we meet? The park has three gates'],
+      [2, 'North gate, next to the pond. This one:'],
+      [2, '*'],
+      [0, 'Oh, I know that place. There are ducks'],
+      [3, 'Then I am coming for the ducks'],
+      [1, 'Does eleven work? The good spots are gone by noon'],
+      [0, 'Eleven is fine'],
+      [3, 'Fine for me too. I will bring drinks and cups'],
+      [2, 'My number in case someone gets lost: 555 0142'],
+      [1, 'Can I bring my dog? He is very long but very polite'],
+      [0, 'We insist'],
+      [3, 'See you all on Saturday!'],
+    ],
+  } as Script,
 };
 
 export type Strings = typeof en;

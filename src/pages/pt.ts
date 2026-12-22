@@ -1,0 +1,22 @@
+import type { PageText } from './pages.ts';
+
+export const pt: PageText = {
+  title: 'Dachshot · Junte capturas de tela em uma imagem longa, grátis',
+  description: 'Junta capturas de tela que se sobrepõem, ou uma gravação de tela, em uma só imagem longa, direto no navegador do celular ou do computador. Grátis, sem marca d’água e sem enviar nada.',
+  how: 'Como funciona',
+  steps: [
+    ['Capture a tela enquanto rola', 'Deixe cerca de um quarto da última captura aparecer de novo na próxima. Uma gravação de tela também serve.'],
+    ['Inclua todas de uma vez', 'A ordem não importa. O Dachshot descobre, une o que se encaixa e deixa só uma das barras repetidas.'],
+    ['Corte, oculte e salve', 'Tire o que ninguém precisa ver, oculte nomes e fotos de perfil com um toque e salve em PNG, JPEG ou PDF.'],
+  ],
+  questions: 'Perguntas frequentes',
+  answers: [
+    ['Como faço uma captura longa no iPhone?', 'O iPhone só captura a página inteira em alguns aplicativos, como o Safari. Para conversas e quase todos os outros, faça várias capturas que se sobreponham, ou grave a tela enquanto rola, e inclua aqui.'],
+    ['Minhas imagens são enviadas?', 'Não. Tudo acontece no seu aparelho. Esta página não pode se conectar a nenhum servidor, então não conseguiria enviar nem por engano. Ative o modo avião e teste.'],
+    ['Custa alguma coisa?', 'Não. Não há anúncios, cadastro, marca d’água nem limite de capturas. O código-fonte é aberto.'],
+    ['E se eu pulei uma parte?', 'Aparece um vão naquele ponto, e a imagem salva também mostra. Quando o Dachshot não tem certeza, ele pede que você olhe.'],
+    ['Dá para ocultar os nomes de uma conversa?', 'Sim. Um botão oculta todas as fotos de perfil e os nomes. Toque em qualquer outra coisa, e tudo o que for idêntico também é oculto. Confira o resultado antes de compartilhar.'],
+    ['Por que uma imagem longa fica borrada no WhatsApp?', 'Muitos aplicativos de mensagem reduzem imagens altas. Envie um PDF ou salve o resultado em várias imagens.'],
+    ['Onde funciona?', 'No iPhone e no iPad com iOS 16.4 ou mais recente, em celulares Android e em computadores com um navegador atualizado. Adicione à tela de início e funciona até sem internet.'],
+  ],
+};

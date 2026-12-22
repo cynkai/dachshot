@@ -93,14 +93,31 @@ describe.skipIf(process.env.BROWSER === 'webkit')('sharing from another app', ()
 });
 
 describe('the first page', () => {
-  it('speaks the language of the visitor', async () => {
+  it('sends visitors to the page in their language', async () => {
     const page = await open({ locale: 'ja-JP' }, '');
-    expect(await page.evaluate(() => document.documentElement.lang)).toBe('ja');
+    expect(page.url()).toBe(`${address}ja/`);
+    expect(await page.textContent('.guide h2')).toBe('使い方');
     await page.selectOption('.top select', 'ko');
-    expect(await page.textContent('h1')).toBe('스크린샷 여러 장을\n긴 사진 한 장으로');
-    await page.reload();
+    await page.waitForURL(`${address}ko/`);
     await page.waitForSelector('.drop');
-    expect(await page.evaluate(() => document.documentElement.lang)).toBe('ko');
+    expect(await page.textContent('h1')).toBe('스크린샷 여러 장을\n긴 사진 한 장으로');
+    // What was chosen counts from now on, and English can be chosen like any other language.
+    await page.goto(address);
+    await page.waitForURL(`${address}ko/`);
+    await page.locator('.guide nav a').first().click();
+    await page.waitForURL(`${address}?lang=en`);
+    await page.waitForSelector('.drop');
+    expect(await page.textContent('.guide h2')).toBe('How it works');
+  });
+
+  it('keeps the pictures when the language changes', async () => {
+    const page = await open();
+    await page.click('.drop .link');
+    await page.waitForSelector('body[data-stage=ready]');
+    await page.selectOption('.top select', 'zh');
+    await page.waitForFunction(() => document.querySelector('.words h1')?.textContent === '已拼接 5 张截图');
+    expect(page.url()).toBe(`${address}zh/`);
+    expect(await page.locator('.strip .slice').count()).toBe(5);
   });
 
   it('tells which files it could not open', async () => {

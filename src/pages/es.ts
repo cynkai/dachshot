@@ -1,0 +1,22 @@
+import type { PageText } from './pages.ts';
+
+export const es: PageText = {
+  title: 'Dachshot · Une capturas de pantalla en una imagen larga, gratis',
+  description: 'Une capturas que se superponen, o una grabación de pantalla, en una sola imagen larga desde el navegador del móvil o del ordenador. Gratis, sin marca de agua y sin subir nada.',
+  how: 'Cómo funciona',
+  steps: [
+    ['Haz capturas mientras te desplazas', 'Deja que una cuarta parte de la última captura vuelva a verse en la siguiente. También sirve una grabación de pantalla.'],
+    ['Añádelas todas a la vez', 'El orden no importa. Dachshot lo descubre, une lo que encaja y deja solo una de las barras repetidas.'],
+    ['Corta, oculta y guarda', 'Quita lo que nadie necesita ver, oculta nombres y fotos de perfil con un toque y guarda un PNG, JPEG o PDF.'],
+  ],
+  questions: 'Preguntas frecuentes',
+  answers: [
+    ['¿Cómo hago una captura larga en un iPhone?', 'El iPhone solo captura una página entera en algunas apps, como Safari. Para los chats y casi todas las demás, haz varias capturas que se superpongan, o graba la pantalla mientras te desplazas, y añádelas aquí.'],
+    ['¿Se suben mis imágenes?', 'No. Todo ocurre en tu dispositivo. Esta página no puede conectarse a ningún servidor, así que no podría enviarlas ni por error. Activa el modo avión y pruébalo.'],
+    ['¿Cuesta algo?', 'No. No hay anuncios, ni cuentas, ni marcas de agua, ni límite de capturas. El código fuente está a la vista de todos.'],
+    ['¿Y si me salté una parte?', 'En ese punto verás un hueco, y la imagen guardada también lo muestra. Cuando Dachshot no está seguro, te pide que lo mires.'],
+    ['¿Puede ocultar los nombres de un chat?', 'Sí. Un botón oculta todas las fotos de perfil y los nombres. Si tocas otra cosa, se oculta todo lo que sea idéntico. Revisa el resultado antes de compartirlo.'],
+    ['¿Por qué una imagen larga se ve borrosa en WhatsApp?', 'Muchas apps de mensajería reducen las imágenes altas. Envía un PDF, o guarda el resultado en varias imágenes.'],
+    ['¿Dónde funciona?', 'En iPhone y iPad con iOS 16.4 o posterior, en móviles Android y en ordenadores con un navegador actualizado. Añádela a la pantalla de inicio y funcionará también sin internet.'],
+  ],
+};

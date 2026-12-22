@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { type Language, LANGUAGES } from './src/app/language.ts';
+import { folderOf, renderPage } from './src/pages/pages.ts';
 
 /**
  * What the finished page may do. `connect-src 'none'` is the important part: neither the page nor
@@ -28,6 +30,28 @@ function policy(): Plugin {
   };
 }
 
+/** Makes one page for every language. While developing, there is only the English one. */
+function pages(): Plugin {
+  return {
+    name: 'pages',
+    enforce: 'post',
+    transformIndexHtml: { order: 'pre', handler: (html, { server }) => (server ? renderPage(html, 'en') : html) },
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const template = bundle['index.html'];
+        if (template?.type !== 'asset') throw new Error('There is no page to translate');
+        const html = String(template.source);
+        for (const code of Object.keys(LANGUAGES) as Language[]) {
+          const source = renderPage(html, code);
+          if (code === 'en') template.source = source;
+          else this.emitFile({ type: 'asset', fileName: `${folderOf(code)}index.html`, source });
+        }
+      },
+    },
+  };
+}
+
 /** Tells the service worker which files there are, so that it can keep all of them. */
 function offline(): Plugin {
   return {
@@ -42,7 +66,7 @@ function offline(): Plugin {
         for (const [name, item] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
           if (name === 'sw.js') continue;
           hash.update(name).update(item.type === 'chunk' ? item.code : item.source);
-          if (name !== 'index.html') files.push(name);
+          if (name !== 'index.html') files.push(name.replace(/\/index\.html$/, '/'));
         }
         for (const name of readdirSync('public').sort()) {
           if (name === 'social.png') continue;
@@ -60,7 +84,7 @@ function offline(): Plugin {
 export default defineConfig({
   // Relative, so that the same build works at any address.
   base: './',
-  plugins: [policy(), offline()],
+  plugins: [policy(), pages(), offline()],
   build: {
     target: ['chrome111', 'firefox121', 'safari16.4'],
     modulePreload: { polyfill: false },

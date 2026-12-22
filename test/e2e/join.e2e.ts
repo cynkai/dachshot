@@ -167,7 +167,7 @@ describe('joining', () => {
     const place = (): Promise<string> => page.locator('.meet-lower').evaluate((e) => (e as HTMLElement).style.transform + (e.closest('.apart') ? ' apart' : ''));
     const seen = [await place()];
     for (let n = 0; n < 12; n++) {
-      await page.getByRole('button', { name: 'Try another position' }).click();
+      await page.getByRole('button', { name: 'Another position' }).click();
       await page.waitForFunction((before) => (document.querySelector('.meet-lower') as HTMLElement).style.transform !== before, seen[seen.length - 1]);
       seen.push(await place());
     }

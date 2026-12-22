@@ -3,7 +3,7 @@ import { App } from './app.ts';
 import { LOGO } from './dog.ts';
 import { h, icon, svg } from './dom.ts';
 import { takeShared } from '../offline/shared.ts';
-import { chooseLanguage, detectLanguage, type Language, language, LANGUAGES, t, useLanguage } from './language.ts';
+import { detectLanguage, type Language, language, languageFor, LANGUAGES, rememberLanguage, t, useLanguage } from './language.ts';
 import { toast } from './toast.ts';
 
 const SOURCE = 'https://github.com/cynkai/dachshot';
@@ -12,18 +12,14 @@ function isSupported(): boolean {
   return 'CompressionStream' in window && 'OffscreenCanvas' in window && 'throwIfAborted' in AbortSignal.prototype && CSS.supports('selector(:has(a))');
 }
 
-function header(onchange: () => void): HTMLElement {
-  const select = h(
-    'select',
-    {
-      'aria-label': t.language,
-      onchange: () => {
-        chooseLanguage(select.value as Language);
-        onchange();
-      },
-    },
-    ...Object.entries(LANGUAGES).map(([code, { name }]) => h('option', { value: code, selected: code === language }, name)),
-  );
+/** The folder of the English page. All others are one further down. */
+const root = new URL('./', document.querySelector<HTMLLinkElement>('link[rel=manifest]')!.href);
+const addressOf = (code: Language): string => new URL(code === 'en' ? './' : `${code}/`, root).href;
+/** The language in which the page around the app is written. */
+const pageLanguage = languageFor(document.documentElement.lang) ?? 'en';
+
+function header(choose: (next: Language) => void): HTMLElement {
+  const select = h('select', { 'aria-label': t.language, onchange: () => choose(select.value as Language) }, ...Object.entries(LANGUAGES).map(([code, { name }]) => h('option', { value: code, selected: code === language }, name)));
   return h(
     'header',
     { class: 'top' },
@@ -33,27 +29,49 @@ function header(onchange: () => void): HTMLElement {
 }
 
 async function start(): Promise<void> {
-  useLanguage(detectLanguage());
+  const shared = await takeShared();
+  const asked = languageFor(new URLSearchParams(location.search).get('lang') ?? '');
+  const wanted = asked ?? (pageLanguage === 'en' ? detectLanguage() : pageLanguage);
+  if (import.meta.env.PROD && wanted !== pageLanguage && shared.length === 0) {
+    // The English page sends people on to the one in their language, unless the address says that they want English.
+    location.replace(addressOf(wanted) + (wanted === 'en' ? '?lang=en' : ''));
+    return;
+  }
+  await useLanguage(wanted);
+  const page = h('div', { class: 'page' });
+  document.body.prepend(page);
   if (!isSupported()) {
-    document.body.append(header(() => location.reload()), h('main', {}, h('p', { class: 'stopped' }, t.tooOld)));
+    page.append(header((next) => void useLanguage(next).then(() => location.reload())), h('main', {}, h('p', { class: 'stopped' }, t.tooOld)));
     return;
   }
   const app = new App();
-  const page = h('div', { class: 'page' });
   const draw = (): void => {
-    document.title = `Dachshot · ${t.title.replace('\n', ' ')}`;
-    page.replaceChildren(header(() => (app.render(), draw())), app.element);
+    if (language !== pageLanguage) document.title = `Dachshot · ${t.title.replace('\n', ' ')}`;
+    const guide = document.querySelector<HTMLElement>('.guide');
+    if (guide) guide.hidden = language !== pageLanguage;
+    page.replaceChildren(header((next) => void choose(next)), app.element);
+  };
+  const choose = async (next: Language): Promise<void> => {
+    rememberLanguage(next);
+    if (import.meta.env.PROD && !app.doc) {
+      location.assign(addressOf(next));
+      return;
+    }
+    // Leaving now would lose the pictures. So only the app changes, and the address for the next visit.
+    await useLanguage(next);
+    if (import.meta.env.PROD) history.replaceState(null, '', addressOf(next));
+    app.render();
+    draw();
   };
   draw();
-  document.body.append(page);
   acceptDrops(app);
 
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-    void navigator.serviceWorker.register('./sw.js').catch((error: unknown) => console.warn('Not available offline', error));
+    void navigator.serviceWorker.register(new URL('sw.js', root)).catch((error: unknown) => console.warn('Not available offline', error));
   }
   const { pixels } = await app.client.call('ready', []);
   if (!pixels) app.element.prepend(h('p', { class: 'stopped' }, t.blocked));
-  else await app.addFiles(await takeShared());
+  else await app.addFiles(shared);
 }
 
 function acceptDrops(app: App): void {
@@ -90,5 +108,6 @@ function acceptDrops(app: App): void {
 
 void start().catch((error: unknown) => {
   console.error(error);
-  toast(t.failed);
+  // Without the texts, there is nothing to say it with.
+  if (t) toast(t.failed);
 });

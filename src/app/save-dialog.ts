@@ -128,8 +128,11 @@ export function openSaveDialog(app: App): void {
     const size = new Intl.NumberFormat(language, { style: 'unit', unit: bytes < 1e6 ? 'kilobyte' : 'megabyte', maximumFractionDigits: bytes < 1e6 ? 0 : 1 }).format(bytes / (bytes < 1e6 ? 1e3 : 1e6));
     const amount = choice.format === 'pdf' ? t.pages(saved.pages) : saved.files.length > 1 ? t.images(saved.files.length) : t.size(plan.width, plan.height);
     const open = openJoins(doc).length;
+    // More than about four screens. Messengers limit the longer side, so the text gets tiny.
+    const isTall = choice.format !== 'pdf' && plan.height / saved.files.length > plan.width * 8;
     state.replaceChildren(
       h('p', { class: 'file' }, `${amount} · ${size}`),
+      ...(isTall ? [h('p', { class: 'hint' }, t.messengerHint)] : []),
       ...(open > 0
         ? [
             h(

@@ -45,8 +45,9 @@ scope.addEventListener('fetch', (event) => {
 async function answer(request: Request): Promise<Response> {
   const cache = await caches.open(CACHE);
   // Servers say `Vary: Origin`, and a page asks with another origin than this worker did. There is only one of each file.
-  const known = await cache.match(request.mode === 'navigate' ? './' : request, { ignoreVary: true });
-  return known ?? fetch(request);
+  const known = await cache.match(request, { ignoreVary: true, ignoreSearch: request.mode === 'navigate' });
+  if (known) return known;
+  return (request.mode === 'navigate' && (await cache.match('./', { ignoreVary: true }))) || fetch(request);
 }
 
 /** Puts shared pictures where the page finds them, and opens the page. */

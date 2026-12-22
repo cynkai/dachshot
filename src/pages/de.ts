@@ -1,0 +1,22 @@
+import type { PageText } from './pages.ts';
+
+export const de: PageText = {
+  title: 'Dachshot · Screenshots zu einem langen Bild verbinden, kostenlos',
+  description: 'Verbindet überlappende Screenshots oder eine Bildschirmaufnahme zu einem langen Bild, direkt im Browser von Handy oder Computer. Kostenlos, ohne Wasserzeichen, ohne Hochladen.',
+  how: 'So geht es',
+  steps: [
+    ['Mach Screenshots beim Scrollen', 'Etwa ein Viertel des letzten Screenshots sollte auf dem nächsten noch einmal zu sehen sein. Eine Bildschirmaufnahme geht auch.'],
+    ['Füge alle auf einmal hinzu', 'Die Reihenfolge ist egal. Dachshot findet sie heraus, verbindet, was passt, und behält von doppelten Leisten nur eine.'],
+    ['Kürzen, abdecken, sichern', 'Nimm heraus, was niemand sehen muss, decke Namen und Profilbilder mit einem Tipp ab und sichere ein PNG, JPEG oder PDF.'],
+  ],
+  questions: 'Fragen und Antworten',
+  answers: [
+    ['Wie mache ich auf dem iPhone einen langen Screenshot?', 'Eine ganze Seite nimmt das iPhone nur in wenigen Apps auf, zum Beispiel in Safari. Für Chats und die meisten anderen Apps machst du mehrere überlappende Screenshots oder nimmst den Bildschirm beim Scrollen auf und fügst alles hier hinzu.'],
+    ['Werden meine Bilder hochgeladen?', 'Nein. Alles geschieht auf deinem Gerät. Diese Seite darf sich mit keinem Server verbinden und könnte sie nicht einmal aus Versehen senden. Schalte den Flugmodus ein und probiere es aus.'],
+    ['Kostet das etwas?', 'Nein. Es gibt keine Werbung, keine Konten, keine Wasserzeichen und keine Grenze für die Zahl der Screenshots. Der Quellcode ist offen.'],
+    ['Und wenn ich ein Stück ausgelassen habe?', 'An dieser Stelle siehst du eine Lücke, auch im gespeicherten Bild. Wo Dachshot nicht sicher ist, bittet es dich nachzusehen.'],
+    ['Lassen sich Namen in einem Chat abdecken?', 'Ja. Eine Taste deckt alle Profilbilder und Namen ab. Tippst du auf etwas anderes, wird alles abgedeckt, was genauso aussieht. Sieh dir das Ergebnis an, bevor du es teilst.'],
+    ['Warum ist ein langes Bild im Messenger unscharf?', 'Viele Messenger verkleinern hohe Bilder. Schick ein PDF, oder sichere das Ergebnis als mehrere Bilder.'],
+    ['Wo läuft es?', 'Auf iPhone und iPad ab iOS 16.4, auf Android-Handys und auf Computern mit einem aktuellen Browser. Vom Home-Bildschirm aus funktioniert es auch ohne Internet.'],
+  ],
+};
