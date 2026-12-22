@@ -146,15 +146,20 @@ describe('what is kept', () => {
 
   it('is removed a day after the tab was closed', async () => {
     const page = await open();
-    // The page would remove everything that does not look finished. So this happens elsewhere.
-    await page.goto(`${address}icon.svg`);
-    await page.evaluate(async (prefix) => {
+    // The page would remove everything that does not look finished. So this happens in another tab. That one
+    // stays open: in a private window, WebKit forgets what is in a cache as soon as nobody uses it any more.
+    const other = await page.context().newPage();
+    await other.goto(`${address}icon.svg`);
+    await other.evaluate(async (prefix) => {
+      const used = [];
       for (const [name, age] of [['old', 25], ['new', 2]] as const) {
         const cache = await caches.open(prefix + name);
         await cache.put('/doc', new Response('?', { headers: { 'X-Time': String(Date.now() - age * 3_600_000) } }));
+        used.push(cache);
       }
+      Object.assign(window, { used });
     }, PREFIX);
-    await page.goto(`${address}?lang=en`);
+    await page.reload();
     await page.waitForSelector('.drop');
     await expect.poll(async () => (await copies(page)).map(({ name }) => name)).toEqual([`${PREFIX}new`]);
   });
