@@ -1,6 +1,6 @@
 import type { Cover } from '../core/cover.ts';
+import type { Everybody } from '../core/everybody.ts';
 import type { Join, Offset } from '../core/layout.ts';
-import type { Found as Person } from '../core/people.ts';
 import type { Place, Plan, Rect, Span } from '../core/plan.ts';
 import type { Bars } from '../core/signature.ts';
 
@@ -49,12 +49,6 @@ export interface Found {
   places: Place[];
   /** Average colour of the spot. */
   tone: [number, number, number];
-}
-
-/** Everybody in a chat, and what the bar above it says about the chat. */
-export interface Everybody {
-  people: Person[];
-  title: Found;
 }
 
 /** Everything the worker can be asked to do. */

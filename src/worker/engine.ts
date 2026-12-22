@@ -1,16 +1,14 @@
 import { NO_BARS } from '../core/align.ts';
 import { average, type Cover, paintArea, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
+import { type Everybody, findEverybody } from '../core/everybody.ts';
 import { isBetter, isGood, type Print, type Table, takePrint, type Tried, waysToLay } from '../core/frame.ts';
 import { Aligner, type Join, type Layout, type Offset } from '../core/layout.ts';
 import { markColor, paintMark } from '../core/mark.ts';
-import { toneOf } from '../core/names.ts';
 import { findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
-import { People } from '../core/people.ts';
 import { type ByImage, type Patch, type Place, type Plan, type Rect, type Span, turn } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
-import { endOfBar, startOfBar, titleIn } from '../core/title.ts';
 import { type Margins, NO_MARGINS, type Pixels, type Strip } from '../core/types.ts';
 import type { RowWriter } from '../encode/bytes.ts';
 import { JPEG_LIMIT, JpegWriter } from '../encode/jpeg.ts';
@@ -18,7 +16,7 @@ import { a4Pages, columnRows, longPage, PdfWriter } from '../encode/pdf.ts';
 import { PngWriter } from '../encode/png.ts';
 import { zip } from '../encode/zip.ts';
 import { canReadPixels, Picture } from './picture.ts';
-import type { Arranged, Everybody, Found, Saved, SavedFile, SaveRequest } from './protocol.ts';
+import type { Arranged, Found, Saved, SavedFile, SaveRequest } from './protocol.ts';
 
 /** Rows that are worked on at a time while saving. */
 const BAND = 256;
@@ -235,36 +233,14 @@ export class Engine {
       const width = full - left - right;
       return { width, height, data: columns(picture.read(0, height), { left, width, full }) };
     };
-    const phone = await this.phoneWidth(ids[0]);
-    const between = (k: number, own: Pixels): [number, number] => {
-      const [top, bottom] = this.turned ? [beside.left, beside.right] : [bars[k].top, bars[k].bottom];
-      return [top || endOfBar(own, phone), own.height - bottom];
-    };
-    // A few screenshots are enough to learn where the pictures stand.
-    const some = [...ids.keys()].filter((k) => k % Math.ceil(ids.length / 8) === 0);
-    const people = new People(phone);
-    const title: Found = { places: [], tone: [0, 0, 0] };
-    for (const k of some) {
-      const own = await pixels(ids[k]);
-      people.look(own, ...between(k, own), starts[ids[k]]);
-    }
-    for (const [k, id] of ids.entries()) {
-      const own = await pixels(id);
-      let [top, end] = between(k, own);
-      if (end === own.height) {
-        const start = startOfBar(own, phone);
-        if (!people.isAnybodyBelow(own, start)) end = start;
-      }
-      people.add(id, own, top, end, starts[id]);
-      const rects = titleIn(own, top, phone);
-      if (title.places.length === 0 && rects.length > 0) title.tone = toneOf(own, rects[0]);
-      title.places.push(...rects.map((rect) => ({ image: id, rect })));
-      task.progress((k + 1) / ids.length);
+    const views = ids.map((id, k) => ({ image: id, ...(this.turned ? { top: beside.left, bottom: beside.right } : { top: bars[k].top, bottom: bars[k].bottom }), start: starts[id], pixels: () => pixels(id) }));
+    const { people, title } = await findEverybody(views, await this.phoneWidth(ids[0]), async (done) => {
+      task.progress(done / ids.length);
       await pause();
       check(task);
-    }
+    });
     const placed = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: this.facing({ ...rect, x: rect.x + left }) }));
-    return { people: people.groups().map((person) => ({ ...person, faces: placed(person.faces), names: placed(person.names) })), title: { ...title, places: placed(title.places) } };
+    return { people: people.map((person) => ({ ...person, faces: placed(person.faces), names: placed(person.names) })), title: { ...title, places: placed(title.places) } };
   }
 
   async search(task: Task, { image, rect: area }: Place, images: number[]): Promise<Found> {

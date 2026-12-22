@@ -43,6 +43,10 @@ export interface Speaker {
   above: Line[];
   /** Whether it is the first picture of its screenshot. Then `above` can begin in the middle of what somebody says. */
   isFirst: boolean;
+  /** Whether a line of text begins below the picture, right where the picture begins. */
+  isOver: boolean;
+  /** Whether it stays at the top of the screen while a long message scrolls by. Any line of that message can be beside it. */
+  isStuck: boolean;
 }
 
 export interface Name extends Place {
@@ -195,7 +199,10 @@ function styleOf(area: Area, rect: Rect, ground: number, { width, data }: Pixels
  * that goes with them may be below the bar. `strangers` are pictures of which so little can be seen
  * that nobody knows whose they are. What is found for them comes with the names of the first person.
  */
-export function findNames(people: Speaker[][], tails: Line[][], strangers: Speaker[]): Name[][] {
+export function findNames(everybody: Speaker[][], tails: Line[][], strangers: Speaker[]): Name[][] {
+  // A name moves with everything else, and a picture that stays loses it.
+  const people = everybody.map((all) => all.filter(({ isStuck }) => !isStuck));
+  const hasStuck = everybody.flat().some(({ isStuck }) => isStuck);
   const others = (k: number): Speaker[][] => people.filter((_, n) => n !== k);
   const [beside, above] = (['beside', 'above'] as const).map((side) => people.map((all, k) => sameNames(all, others(k), side)));
   const count = (list: (Known | null)[]): number => list.reduce((n, one) => n + (one ? bySpot([...one.names.keys()]).length : 0), 0);
@@ -211,18 +218,18 @@ export function findNames(people: Speaker[][], tails: Line[][], strangers: Speak
   } else {
     for (side of ['beside', 'above'] as const) {
       usual = Usual.guess(people, side);
-      if (usual) break;
+      if (usual || hasStuck) break;
     }
   }
   // Many people can share one picture that is there by default. Then they have nothing in common but a date.
-  const heading = Usual.heading(people);
+  const heading = Usual.heading(people, hasStuck ? 1 : 2);
   if (heading && !(usual && side === 'beside' && usual.isFirst(speakers))) {
     [usual, side] = [heading, 'beside'];
     found = beside.map((one) => (one && [...one.names].every(([speaker, name]) => name.rect.y === speaker.beside[0].rect.y) ? one : null));
   }
   if (!usual) return people.map(() => []);
   const bylines = side === 'beside' ? bylinesOf(speakers) : new Map<Speaker, Line[]>();
-  const names = people.map((all, k) =>
+  const names = everybody.map((all, k) =>
     all.flatMap((speaker): Name[] => {
       const one = found[k];
       const sure = one?.names.get(speaker);
@@ -250,6 +257,7 @@ export function findNames(people: Speaker[][], tails: Line[][], strangers: Speak
 /** What is written below a name in a paler colour is no message, but a second name such as the one with an @ in front of it, or a date. */
 const PALER = 0.8;
 
+/** Second names, dates and whatever else is said about somebody below their name. Where messages begin below the pictures, that is everything beside them. */
 function bylinesOf(speakers: Speaker[]): Map<Speaker, Line[]> {
   const contrast = ({ style, ground }: Line): number => Math.abs(style.ink * 60 - ground);
   const below = speakers.flatMap((speaker): [Speaker, Line, Line[]][] => {
@@ -257,8 +265,11 @@ function bylinesOf(speakers: Speaker[]): Map<Speaker, Line[]> {
     const near = lines.filter(({ rect }) => rect.y + rect.h / 2 < speaker.rect.y + speaker.rect.h);
     return name && near.length > 0 ? [[speaker, name, near]] : [];
   });
+  const isUsual = (some: Speaker[], all: Speaker[], share: number): boolean => bySpot(some).length > 1 && some.length >= all.length * share;
   const pale = below.filter(([, name, lines]) => lines.every((line) => contrast(line) < contrast(name) * PALER));
-  return new Map(bySpot(pale.map(([speaker]) => speaker)).length > 1 && pale.length >= below.length * 0.7 ? pale.map(([speaker, , lines]) => [speaker, lines]) : []);
+  const [all, paler] = [below, pale].map((list) => list.map(([speaker]) => speaker));
+  const found = isUsual(speakers.filter(({ isOver }) => isOver), speakers, 0.5) ? below : isUsual(paler, all, 0.7) ? pale : [];
+  return new Map(found.map(([speaker, , lines]) => [speaker, lines]));
 }
 
 const named = ({ image, start }: Area, rect: Rect, tone: Name['tone'], isPoor: boolean): Name => ({ image, rect, tone, isPoor, at: start === null ? null : start + rect.y });
@@ -431,16 +442,17 @@ class Usual {
 
   /**
    * Where the first line beside most pictures is on the page itself, that is the name, whatever it looks
-   * like. Messages without a name are in bubbles.
+   * like. Messages without a name are in bubbles. It takes at least so many.
    */
-  static heading(people: Speaker[][]): Usual | null {
+  static heading(people: Speaker[][], least: number): Usual | null {
     const speakers = people.flat();
     const first = speakers.flatMap((s): [Speaker, Line][] => (s.beside.length > 0 && !s.beside[0].missing ? [[s, s.beside[0]]] : []));
     const names = first.filter(([, line]) => line.isOnPage);
-    if (people.length < 2 || names.length < 2 || names.length < first.length * 0.5) return null;
+    if (people.length < 2 || names.length < least || names.length < first.length * 0.5) return null;
     // A button is the same beside everybody.
     const [[, one]] = names;
-    return names.every(([, line]) => commonStart(one, line).length >= one.rect.w * 0.9) ? null : (Usual.placed('beside', names, speakers)?.usual ?? null);
+    const isButton = names.length > 1 && names.every(([, line]) => commonStart(one, line).length >= one.rect.w * 0.9);
+    return isButton ? null : (Usual.placed('beside', names, speakers)?.usual ?? null);
   }
 
   /** Whether names are what comes first beside the pictures, as far as that is on the page. */
@@ -477,8 +489,13 @@ class Usual {
     return this.isInPlace(speaker, line) && this.isAlike(line);
   }
 
+  /** Whether a line begins as far away from the picture as names do, and is as tall. */
+  private isBeside(speaker: Speaker, line: Line): boolean {
+    return this.isAsTall(line) && Math.abs(line.rect.x - right(speaker) - this.x) <= this.h * 0.5;
+  }
+
   private isInPlace(speaker: Speaker, line: Line): boolean {
-    if (!this.isAsTall(line) || Math.abs(line.rect.x - right(speaker) - this.x) > this.h * 0.5) return false;
+    if (!this.isBeside(speaker, line)) return false;
     // Above the messages, a drawing on the wallpaper can come first. That only matters if names have nothing of their own.
     if (this.side === 'above') return this.traits.length > 0 || (line === speaker.above[0] && !line.missing);
     if (this.isFree && line === speaker.beside[0] && line.isOnPage) return true;
@@ -489,6 +506,11 @@ class Usual {
   nameOf(speaker: Speaker, width: number | null, least = width ?? 0): Name[] {
     // Beside a picture, the place tells more than what a bar leaves of a line.
     const line = speaker[this.side].find((l) => this.fits(speaker, l) && (this.side === 'above' || !l.missing));
+    if (speaker.isStuck) {
+      // The name goes up and away, but for a while it can still be read. It is not written like what is said.
+      const own = speaker.beside.find((l) => this.isBeside(speaker, l) && this.down(speaker, l) < this.y + 0.14 && this.isAlike(l));
+      return own && this.traits.length > 0 ? [nameIn(own)] : [];
+    }
     if (line) return [nameIn(width === null || line.missing ? widened(line, least) : shortened(line, width))];
     const rect = this.placeOf(speaker, width, least);
     const area = speaker.area ?? speaker.above[0]?.area;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { blank, desktop, fill, line, page as makePage, random, type Rgb } from '../pictures.ts';
+import { blank, desktop, fill, line, page as makePage, random, type Rgb, screen } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, useBrowser } from './app.ts';
 
 const { open, problems } = useBrowser();
@@ -90,6 +90,42 @@ describe('on a computer', () => {
       for (let y = 20 + k * 76; y < 32 + k * 76; y++) for (let x = 70; x < 140; x++) if (chat.data[(y * WIDTH + x) * 4] < 130 && result.data[(y * result.width + x - shift) * 4] < 130) ink++;
     }
     expect(ink).toBeLessThan(40);
+  });
+});
+
+describe('comments below an article', () => {
+  it('lose everybody in them, although they are in the middle of the window', async () => {
+    /** A page with a wide margin. Whoever answers stands further to the right, and below every name is a date. */
+    const list = Array.from({ length: 13 }, (_, k) => ({ x: k % 4 === 0 ? 300 : 340 + ((k * 7) % 3) * 20, y: 30 + k * 130 }));
+    const whole = blank(1100, 1800);
+    for (const [k, { x, y }] of list.entries()) {
+      fill(whole, x, y, 32, 32, [90 + ((k * 61) % 130), 80 + ((k * 97) % 120), 90 + ((k * 37) % 140)]);
+      line(whole, random(900 + k), x + 9, y + 8, 24, 16, [255, 255, 255]);
+      line(whole, random(500 + k), x + 46, y + 1, 90 + ((k * 23) % 50), 14);
+      line(whole, random(600 + k), x + 46, y + 21, 90, 11, [150, 154, 160]);
+      for (const n of [0, 1]) line(whole, random(700 + k * 2 + n), x, y + 48 + n * 22, 260 + ((k * 31) % 120), 14);
+    }
+    const page = await open();
+    await add(page, await Promise.all([0, 420, 900].map((y, k) => png(screen(whole, y, HEIGHT), `${k}.png`))));
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    await press(page, 'Hide');
+    await press(page, 'All profile pictures and names');
+    await page.waitForFunction(() => document.querySelector('.toast p')?.textContent?.includes('people hidden in'));
+    await press(page, 'Done');
+    await openSave(page);
+    const result = readPng((await download(page)).bytes);
+    const ink = (image: Pixels, left: number, top: number, w: number, h: number): number => {
+      let n = 0;
+      for (let y = top; y < top + h; y++) for (let x = left; x < left + w; x++) if (image.data[(y * image.width + x) * 4] < 60) n++;
+      return n;
+    };
+    for (const [k, { x, y }] of list.entries()) {
+      if (y + 60 > result.height) continue;
+      expect(ink(whole, x + 46, y, 150, 16), 'the name as it was').toBeGreaterThan(60);
+      expect(ink(result, x + 46, y, 150, 16), `name ${k}`).toBe(0);
+      // What they say is still there.
+      expect(ink(result, x, y + 46, 400, 40)).toBe(ink(whole, x, y + 46, 400, 40));
+    }
   });
 });
 

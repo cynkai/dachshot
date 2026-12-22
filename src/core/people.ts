@@ -91,6 +91,7 @@ export class People {
   /** How wide a phone would be if its pixels were as small as these. Sizes are measured by that. */
   private readonly phone: number;
   private readonly faces: Face[] = [];
+  private readonly images = new Set<number>();
   /** Pictures of which a bar covers more than half, what is left of each, and the row of the whole chat at which it begins. */
   private readonly cut: { speaker: Speaker; rect: Rect; at: number | null; kind: number }[] = [];
   /** The first lines below the last picture of every screenshot. The picture that goes with them may be below the bar, or further down. */
@@ -204,6 +205,7 @@ export class People {
   add(image: number, pixels: Pixels, from = 0, to = pixels.height, start: number | null = null): void {
     const columns = this.columns();
     if (columns.length === 0) return;
+    this.images.add(image);
     const { width } = pixels;
     const { phone, cell } = this;
     const wide = Math.round(phone * WIDEST_NAME);
@@ -228,10 +230,12 @@ export class People {
         const rect = { x: Math.max(0, x - cell), y: y - cell, w: size + 2 * cell, h: size + 2 * cell };
         const edge = rect.x + rect.w;
         const { lines: beside, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), content, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
+        const [under] = isLeft ? linesOf(x - 2 * cell, y + size, y + size * 2, 1) : [];
+        const isOver = under !== undefined && Math.abs(under.rect.x - x) <= under.rect.h * 0.4;
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
           const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
-          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above, isFirst: k === 0 }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above, isFirst: k === 0, isOver, isStuck: false }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
           continue;
         }
         rect.y = Math.max(0, rect.y);
@@ -242,7 +246,7 @@ export class People {
         const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, seen: { ...whole, y: first, h: bottom - first } });
+        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, isOver, isStuck: false, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }
@@ -259,14 +263,15 @@ export class People {
     for (const { rect } of linesOf(x + size + text.dx - 2 * cell, from, to)) {
       const y = Math.round(rect.y + rect.h / 2 - text.dy * size);
       if (Math.abs(rect.x - x - size - text.dx) > 2 * cell + 1 || y < from || y + size > to || [...known, ...found].some((other) => Math.abs(other - y) < size * 0.8)) continue;
-      const isBlank = mask.share(x + size + cell, y, text.dx - 2 * cell, size) < 0.03;
-      const thirds = [0, 1, 2].map((k) => mask.share(x, y + (k * size) / 3, size, size / 3));
-      // A line that leads from one comment to the next is something as well, but not much.
-      if (!isBlank || Math.min(...thirds) < 0.06 || mask.share(x, y, size, size) < 0.15) continue;
-      // The space can also be the one between two words. Then there are letters of the same size on the other side of it.
+      // What touches a bar is the rest of a picture that goes on below it.
+      const isBlank = mask.share(x + size + cell, y, text.dx - 2 * cell, size) < 0.03 && y - size * 0.2 >= from && [-0.2, 1.08].every((down) => mask.share(x, y + down * size, size, size * 0.12) < 0.15);
+      // A line that leads from one comment to the next, or the time of a message, is something as well, but not this tall and wide.
+      const painted = mask.extent(x, y, size);
+      if (!isBlank || Math.min(painted.w, painted.h) < size * 0.45 || mask.share(x, y, size, size) < 0.12) continue;
+      // The space can also be the one between two words. Then there are letters of the same size on the other side of it, and close to it.
       const [center, h] = [(rect.y + rect.h / 2) / cell, rect.h / LINE / cell];
       const before = boxes.filter((b) => b.x1 > (x + size * 0.3) / cell && b.x1 <= rect.x / cell && Math.abs((b.y0 + b.y1) / 2 - center) < h * 0.4 && tall(b) > h * 0.4 && tall(b) < h * 1.4);
-      if (before.length < 2) found.push(y);
+      if (before.length < 2 || before.every((b) => b.x1 < rect.x / cell - h * 0.6)) found.push(y);
     }
     return found;
   }
@@ -353,7 +358,25 @@ export class People {
     return found;
   }
 
+  /**
+   * Some pages keep the picture of whoever writes in view for as long as their message is on the
+   * screen. Then it is at the same place below the bar again and again, each time with another line
+   * beside it. If that line is in the same place as well, it is the first row of a list.
+   */
+  private findStuck(): void {
+    const { cell } = this;
+    const near = 2 * cell;
+    const below = ({ rect, bars }: Face): number => rect.y - bars[0];
+    const top = this.faces.filter((face) => face.isFirst && Math.abs(below(face)) < face.rect.h);
+    for (const face of top) {
+      const alike = top.filter((other) => Math.abs(below(other) - below(face)) <= near && Math.abs(other.rect.x - face.rect.x) <= near);
+      const lines = alike.flatMap(({ rect, beside }) => beside.filter(({ missing }) => !missing).slice(0, 1).map((line) => line.rect.y - rect.y));
+      if (alike.length >= Math.max(2, this.images.size * 0.3) && Math.max(...lines) - Math.min(...lines) > near) for (const one of alike) one.isStuck = true;
+    }
+  }
+
   groups(): Found[] {
+    this.findStuck();
     // Where names stand beside the pictures is the same for all of one size.
     return [...new Set([...this.faces, ...this.cut].map(({ kind }) => kind))].sort((a, b) => a - b).flatMap((kind) => this.groupsOf(kind));
   }
@@ -481,6 +504,17 @@ class Mask {
     return (sum(x1, y1) - sum(x0, y1) - sum(x1, y0) + sum(x0, y0)) / Math.max(1, (w * h) / this.cell ** 2);
   }
 
+  /** How wide and how tall everything together is that is painted in a square. A speck does not count. */
+  extent(x: number, y: number, size: number): { w: number; h: number } {
+    const { cell } = this;
+    const steps = Array.from({ length: Math.floor(size / cell) }, (_, k) => k * cell);
+    const reach = (isPainted: (step: number) => boolean): number => {
+      const some = steps.filter(isPainted);
+      return some.length > 0 ? some[some.length - 1] - some[0] + cell : 0;
+    };
+    return { w: reach((step) => this.share(x + step, y, cell, size) > 0.04), h: reach((step) => this.share(x, y + step, size, cell) > 0.04) };
+  }
+
   /** The rows at which pictures begin of which a bar covers about half or more. From the bar on, the middle of the column is painted up to where the picture ends. */
   pieces(x: number, size: number, from: number, to: number): number[] {
     const { cell } = this;
@@ -526,7 +560,8 @@ class Mask {
     }
     found.sort((a, b) => b.score - a.score);
     const kept: typeof found = [];
-    for (const one of found) if (kept.every((other) => Math.abs(other.y - one.y) > size * 0.7)) kept.push(one);
+    // One picture never covers a part of the next one.
+    for (const one of found) if (kept.every((other) => Math.abs(other.y - one.y) > size * 0.9)) kept.push(one);
     return kept.map(({ y }) => y).sort((a, b) => a - b);
   }
 }

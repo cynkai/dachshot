@@ -285,10 +285,12 @@ describe('finding people below an article', () => {
     /** Draws a line from one picture to the next. */
     linked?: boolean;
     ground?: Rgb;
+    /** The colour of the second line beside a picture. */
+    second?: Rgb;
   }
 
   /** Comments with a name, a date below or behind it, and a text that begins below the picture. */
-  function comments(seed: number, width: number, height: number, list: Person[], { isWhite = false, linked = false, ground = [255, 255, 255] }: Style = {}): Pixels {
+  function comments(seed: number, width: number, height: number, list: Person[], { isWhite = false, linked = false, ground = [255, 255, 255], second = GREY }: Style = {}): Pixels {
     const image = blank(width, height, ground);
     const rand = random(seed);
     for (const { who, x, y, size } of list) {
@@ -300,7 +302,7 @@ describe('finding people below an article', () => {
       else fill(image, x, y, size, size, color);
       if (!isWhite) line(image, random(900 + who), x + size / 2 - 7, y + size / 2 - 8, 24, 16, [255, 255, 255]);
       line(image, random(500 + who), x + size + 14, y + 2, 78 + ((who * 23) % 60), 14, DARK);
-      line(image, rand, x + size + 14, y + 23, 90, 11, GREY);
+      line(image, rand, x + size + 14, y + 23, 90, 11, second);
       for (const k of [0, 1]) line(image, rand, x, y + size + 14 + k * 22, 200 + rand() * 180, 14, DARK);
     }
     return image;
@@ -322,7 +324,7 @@ describe('finding people below an article', () => {
     }
     expect(faces).toHaveLength(list.length);
     // Nothing of what they say is hidden.
-    for (const { rect } of names) expect(list.some(({ y, size }) => rect.y >= y - 6 && rect.y + rect.h <= y + size)).toBe(true);
+    for (const { rect } of names) expect(list.some(({ y, size }) => rect.y >= y - 6 && rect.y + rect.h <= y + size + 12)).toBe(true);
   };
 
   test('finds them in the middle of a wide screen, and answers further to the right', () => {
@@ -350,6 +352,67 @@ describe('finding people below an article', () => {
       expect(isCovered(faces, x + 4, y + 1, 28, 38), `the picture of ${who}`).toBe(true);
       expect(isCovered(names, x + 54, y + 2, 56 + ((who * 23) % 60), 11), `the name of ${who}`).toBe(true);
     }
+  });
+
+  test('hides a second name that is written like everything else', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const names = look(comments(36, 480, 640, list, { second: DARK })).flatMap((p) => p.names);
+    for (const { who, x, y } of list) expect(isCovered(names, x + 54, y + 23, 76, 8), `the second name of ${who}`).toBe(true);
+    for (const { rect } of names) expect(list.some(({ y, size }) => rect.y >= y - 6 && rect.y + rect.h <= y + size)).toBe(true);
+  });
+
+  test('finds a small picture on a white square among others', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const image = comments(37, 480, 640, list);
+    // Something round with two wings. Below it, the square is empty.
+    fill(image, 40, 190, 40, 40, [255, 255, 255]);
+    for (const [x, y, w, h] of [[53, 197, 14, 18], [44, 194, 9, 5], [67, 194, 9, 5]]) fill(image, x, y, w, h, [130, 90, 220]);
+    const found = look(image);
+    expect(isCovered(found.flatMap((p) => p.faces), 44, 194, 32, 21)).toBe(true);
+    expect(isCovered(found.flatMap((p) => p.names), 94, 192, 90, 11)).toBe(true);
+  });
+
+  test('finds every picture once, whatever is below it', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const image = comments(38, 480, 640, list);
+    for (const { x, y } of list) {
+      fill(image, x, y + 41, 420, 40, [255, 255, 255]);
+      fill(image, x, y + 50, 120, 18, [222, 224, 228]);
+      line(image, random(y), x + 6, y + 53, 104, 12, DARK);
+    }
+    const faces = look(image).flatMap((p) => p.faces);
+    expect(rows(faces).map((y) => Math.round(y / 10))).toEqual([4, 19, 34, 49]);
+  });
+
+  describe('if the picture stays in view for as long as the message', () => {
+    /** Long messages beside the pictures. Three screenshots show how the page moves below a bar. */
+    const [SIZE, BAR, STUCK] = [40, 50, 62];
+    const list = [40, 700, 1080].map((y, k) => ({ who: k + 1, y, lines: [26, 12, 20][k] }));
+    const starts = [0, 330, 660];
+    const shots = starts.map((start) => {
+      const image = blank(480, 640);
+      const rand = random(40);
+      for (const { who, y, lines } of list) {
+        const top = Math.min(Math.max(y - start, STUCK), y - start + 40 + lines * 24 - SIZE);
+        fill(image, 40, top, SIZE, SIZE, [90 + ((who * 61) % 130), 80 + ((who * 97) % 120), 200]);
+        line(image, random(900 + who), 53, top + 12, 24, 16, [255, 255, 255]);
+        line(image, random(500 + who), 94, y - start + 3, 90, 14, [30, 110, 190]);
+        for (let k = 0; k < lines; k++) line(image, rand, 94, y - start + 30 + k * 24, 220 + rand() * 120, 14, DARK);
+      }
+      fill(image, 0, 0, 480, BAR, [30, 110, 120]);
+      return image;
+    });
+
+    test('hides the picture wherever it is, but no line of the message', () => {
+      const people = new People(400);
+      shots.forEach((shot, k) => people.look(shot, BAR, 640, starts[k]));
+      shots.forEach((shot, k) => people.add(k, shot, BAR, 640, starts[k]));
+      const found = people.groups();
+      for (const k of [0, 1, 2]) expect(isCovered(found.flatMap((p) => p.faces).filter(({ image }) => image === k), 40, STUCK, SIZE, SIZE), `the picture at the top of ${k}`).toBe(true);
+      const names = found.flatMap((p) => p.names).map(({ image, rect }) => rect.y + rect.h / 2 + starts[image]);
+      for (const { y } of list.slice(1)) expect(names.some((at) => Math.abs(at - y - 10) < 6), `the name at ${y}`).toBe(true);
+      for (const at of names) expect(list.some(({ y }) => Math.abs(at - y - 10) < 6), `something at ${at}`).toBe(true);
+    });
   });
 
   test('takes neither an emoji nor a drawing for a person', () => {
