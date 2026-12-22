@@ -219,37 +219,70 @@ export function busyCells(brightness: Uint8Array, width: number, cell: number, c
 }
 
 export function components(busy: Uint8Array, cols: number, rows: number): Component[] {
-  const seen = new Uint8Array(busy.length);
-  const stack: number[] = [];
-  const found: Component[] = [];
-  for (let start = 0; start < busy.length; start++) {
-    if (!busy[start] || seen[start]) continue;
-    const box: Box = { x0: cols, y0: rows, x1: 0, y1: 0 };
-    let count = 0;
-    seen[start] = 1;
-    stack.push(start);
-    while (stack.length) {
-      const i = stack.pop()!;
-      const x = i % cols;
-      const y = (i - x) / cols;
-      count++;
-      box.x0 = Math.min(box.x0, x);
-      box.y0 = Math.min(box.y0, y);
-      box.x1 = Math.max(box.x1, x + 1);
-      box.y1 = Math.max(box.y1, y + 1);
-      for (let ny = Math.max(0, y - 1); ny <= Math.min(rows - 1, y + 1); ny++) {
-        for (let nx = Math.max(0, x - 1); nx <= Math.min(cols - 1, x + 1); nx++) {
-          const n = ny * cols + nx;
-          if (busy[n] && !seen[n]) {
-            seen[n] = 1;
-            stack.push(n);
-          }
-        }
+  return areasOf(busy, 1, cols, rows, 1).map(({ x0, y0, x1, y1, count }) => ({ x0, y0, x1, y1, filled: count / ((x1 - x0) * (y1 - y0)) }));
+}
+
+/** Cells that touch each other: where they are, how many there are, and in which parts of the rows, each with its first cell and the one after its last. */
+export interface Area extends Box {
+  count: number;
+  runs: number[];
+}
+
+/**
+ * Puts all cells together that have the same value and touch each other, in the order in which they
+ * begin. With a reach of 1, a corner is enough. This goes from row to row instead of from cell to cell,
+ * because most of a screenshot is empty.
+ */
+export function areasOf(cells: Uint8Array, value: 0 | 1, cols: number, rows: number, reach: 0 | 1): Area[] {
+  const from: number[] = [];
+  const to: number[] = [];
+  const parent: number[] = [];
+  const rootOf = (k: number): number => {
+    while (parent[k] !== k) k = parent[k] = parent[parent[k]];
+    return k;
+  };
+  let before = 0;
+  for (let y = 0; y < rows; y++) {
+    const first = from.length;
+    const end = (y + 1) * cols;
+    let above = before;
+    for (let i = y * cols; i < end; i++) {
+      if (cells[i] !== value) continue;
+      const start = i;
+      while (i < end && cells[i] === value) i++;
+      const k = from.length;
+      from.push(start);
+      to.push(i);
+      parent.push(k);
+      while (above < first && to[above] + cols <= start - reach) above++;
+      for (let n = above; n < first && from[n] + cols < i + reach; n++) {
+        const p = rootOf(n);
+        const q = rootOf(k);
+        if (p < q) parent[q] = p;
+        else parent[p] = q;
       }
     }
-    found.push({ ...box, filled: count / area(box) });
+    before = first;
   }
-  return found;
+  const areas: Area[] = [];
+  const places = new Int32Array(from.length).fill(-1);
+  for (let k = 0; k < from.length; k++) {
+    const root = rootOf(k);
+    const y = Math.floor(from[k] / cols);
+    const x0 = from[k] - y * cols;
+    const x1 = to[k] - y * cols;
+    if (places[root] < 0) {
+      places[root] = areas.length;
+      areas.push({ x0, x1, y0: y, y1: y + 1, count: 0, runs: [] });
+    }
+    const area = areas[places[root]];
+    if (x0 < area.x0) area.x0 = x0;
+    if (x1 > area.x1) area.x1 = x1;
+    area.y1 = y + 1;
+    area.count += x1 - x0;
+    area.runs.push(from[k], to[k]);
+  }
+  return areas;
 }
 
 function outside(b: Box, x: number, y: number): number {

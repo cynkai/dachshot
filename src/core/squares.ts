@@ -1,4 +1,4 @@
-import { type Box, components, tall, wide } from './patch.ts';
+import { type Area, areasOf, components, tall, wide } from './patch.ts';
 import type { Pixels } from './types.ts';
 
 /** Colours that differ by less than this are the same. */
@@ -87,86 +87,96 @@ function isOutline({ width, height, data }: Pixels, { x, y, size }: Square): boo
  */
 function offGround({ width, height, data }: Pixels, cell: number, cols: number, rows: number, vast: number): Uint8Array[] {
   const busy = new Uint8Array(cols * rows);
+  const line = width * 4;
   for (let y = 0; y < rows * cell; y++) {
-    const row = Math.floor(y / cell) * cols;
-    const below = y + 1 < height ? width * 4 : 0;
-    for (let x = 0, p = y * width * 4; x < cols * cell; x++, p += 4) {
-      const i = row + Math.floor(x / cell);
-      if (busy[i]) continue;
-      const right = x + 1 < width ? 4 : 0;
-      for (let c = 0; c < 3; c++) {
-        const [a, b] = [data[p + right + c] - data[p + c], data[p + below + c] - data[p + c]];
-        if (a > FLAT || a < -FLAT || b > FLAT || b < -FLAT) busy[i] = 1;
+    const below = y + 1 < height ? line : 0;
+    let i = Math.floor(y / cell) * cols;
+    for (let x = 0, p = y * line, within = 0; x < cols * cell; x++, p += 4) {
+      if (busy[i] === 0) {
+        const right = x + 1 < width ? 4 : 0;
+        const r = data[p];
+        const g = data[p + 1];
+        const b = data[p + 2];
+        if (Math.abs(data[p + right] - r) > FLAT || Math.abs(data[p + below] - r) > FLAT || Math.abs(data[p + right + 1] - g) > FLAT || Math.abs(data[p + below + 1] - g) > FLAT || Math.abs(data[p + right + 2] - b) > FLAT || Math.abs(data[p + below + 2] - b) > FLAT) busy[i] = 1;
+      }
+      if (++within === cell) {
+        within = 0;
+        i++;
       }
     }
   }
   const all = new Uint8Array(busy.length).fill(1);
-  const small: { box: Box; cells: Uint32Array }[] = [];
-  const seen = busy.slice();
-  const area = new Uint32Array(busy.length);
-  for (let start = 0; start < busy.length; start++) {
-    if (seen[start]) continue;
-    const box: Box = { x0: cols, y0: rows, x1: 0, y1: 0 };
-    let count = 1;
-    area[0] = start;
-    seen[start] = 1;
-    for (let k = 0; k < count; k++) {
-      const i = area[k];
-      const x = i % cols;
-      const y = (i - x) / cols;
-      box.x0 = Math.min(box.x0, x);
-      box.x1 = Math.max(box.x1, x + 1);
-      box.y0 = Math.min(box.y0, y);
-      box.y1 = Math.max(box.y1, y + 1);
-      if (x > 0 && !seen[i - 1]) (seen[i - 1] = 1), (area[count++] = i - 1);
-      if (x < cols - 1 && !seen[i + 1]) (seen[i + 1] = 1), (area[count++] = i + 1);
-      if (y > 0 && !seen[i - cols]) (seen[i - cols] = 1), (area[count++] = i - cols);
-      if (y < rows - 1 && !seen[i + cols]) (seen[i + cols] = 1), (area[count++] = i + cols);
-    }
-    if (wide(box) >= vast || tall(box) >= vast) for (let k = 0; k < count; k++) all[area[k]] = 0;
+  const small: Area[] = [];
+  for (const area of areasOf(busy, 0, cols, rows, 0)) {
+    if (wide(area) >= vast || tall(area) >= vast) fillRuns(all, area.runs);
     // The inside of a letter is too small to matter.
-    else if (count > 12) small.push({ box, cells: area.slice(0, count) });
+    else if (area.count > 12) small.push(area);
   }
+  const color = (i: number): number => (Math.floor(i / cols) * width + (i % cols)) * cell * 4;
+  const isLike = (i: number, own: number): boolean => Math.abs(data[color(i)] - data[own]) <= FLAT && Math.abs(data[color(i) + 1] - data[own + 1]) <= FLAT && Math.abs(data[color(i) + 2] - data[own + 2]) <= FLAT;
   const others = all.slice();
-  for (const { box, cells } of small) {
-    const color = (i: number): number => (Math.floor(i / cols) * width + (i % cols)) * cell * 4;
-    const own = color(cells[cells.length >> 1]);
-    const [x, y] = [(box.x0 + box.x1) >> 1, (box.y0 + box.y1) >> 1];
-    /** The closest cell in one direction that belongs to a large area. */
-    const next = (dx: number, dy: number): number | null => {
-      let [col, row] = [dx > 0 ? box.x1 : dx < 0 ? box.x0 - 1 : x, dy > 0 ? box.y1 : dy < 0 ? box.y0 - 1 : y];
-      for (let k = 0; k < vast / 3 && col >= 0 && row >= 0 && col < cols && row < rows; k++, col += dx, row += dy) if (!all[row * cols + col]) return row * cols + col;
-      return null;
+  let changed = 0;
+  for (const { x0, y0, x1, y1, count, runs } of small) {
+    const middle = (runs.length >> 2) * 2;
+    const own = color((runs[middle] + runs[middle + 1]) >> 1);
+    const [x, y] = [(x0 + x1) >> 1, (y0 + y1) >> 1];
+    /** Whether the closest large area in one direction has the same colour. */
+    const isSame = (dx: number, dy: number): boolean => {
+      let [col, row] = [dx > 0 ? x1 : dx < 0 ? x0 - 1 : x, dy > 0 ? y1 : dy < 0 ? y0 - 1 : y];
+      for (let k = 0; k < vast / 3 && col >= 0 && row >= 0 && col < cols && row < rows; k++, col += dx, row += dy) if (!all[row * cols + col]) return isLike(row * cols + col, own);
+      return false;
     };
-    const isSame = [next(1, 0), next(-1, 0), next(0, 1), next(0, -1)].some((i) => i !== null && [0, 1, 2].every((c) => Math.abs(data[color(i) + c] - data[own + c]) <= FLAT));
-    if (isSame) for (const i of cells) others[i] = 0;
+    if (!isSame(1, 0) && !isSame(-1, 0) && !isSame(0, 1) && !isSame(0, -1)) continue;
+    changed += count;
+    fillRuns(others, runs);
   }
-  return small.length > 0 ? [all, others] : [all];
+  return changed > 0 ? [all, others] : [all];
 }
 
-/** Leaves out everything that is as thin as a line. */
+/** Clears all cells in some parts of rows. */
+function fillRuns(cells: Uint8Array, runs: number[]): void {
+  for (let k = 0; k < runs.length; k += 2) for (let i = runs[k]; i < runs[k + 1]; i++) cells[i] = 0;
+}
+
+/**
+ * Leaves out everything that is as thin as a line: a cell stays if it is in a square of marked cells,
+ * `reach` cells to every side of its middle.
+ */
 export function withoutLines(cells: Uint8Array, cols: number, rows: number, reach = 2): Uint8Array {
-  /** Marks every cell around which at least so many others are marked. */
-  const around = (marked: Uint8Array, least: number): Uint8Array => {
-    const width = cols + 1;
-    const sums = new Uint32Array(width * (rows + 1));
-    for (let row = 0; row < rows; row++) {
-      let line = 0;
-      for (let col = 0; col < cols; col++) {
-        line += marked[row * cols + col];
-        sums[(row + 1) * width + col + 1] = sums[row * width + col + 1] + line;
-      }
+  const size = 2 * reach + 1;
+  /** The middles of all such squares, and later everything that is no further away from one on the same row. */
+  const near = new Uint8Array(cells.length);
+  const down = new Uint16Array(cols);
+  for (let y = 0, i = 0; y < rows; y++) {
+    let across = 0;
+    for (let x = 0; x < cols; x++, i++) {
+      across = cells[i] === 0 ? 0 : across + 1;
+      if (x < size - 1) continue;
+      const middle = x - reach;
+      down[middle] = across >= size ? down[middle] + 1 : 0;
+      if (down[middle] >= size) near[i - reach - reach * cols] = 1;
     }
-    const out = new Uint8Array(cells.length);
-    for (let row = 0; row < rows; row++) {
-      const [y0, y1] = [Math.max(0, row - reach) * width, Math.min(rows, row + reach + 1) * width];
-      for (let col = 0; col < cols; col++) {
-        if (!cells[row * cols + col]) continue;
-        const [x0, x1] = [Math.max(0, col - reach), Math.min(cols, col + reach + 1)];
-        if (sums[y1 + x1] - sums[y0 + x1] - sums[y1 + x0] + sums[y0 + x0] >= least) out[row * cols + col] = 1;
-      }
+  }
+  for (let y = 0; y < rows; y++) {
+    let last = -1;
+    // Backwards at first, because what is marked on the way must not count as a middle.
+    for (let x = cols - 1, i = (y + 1) * cols - 1, next = cols + size; x >= 0; x--, i--) {
+      if (near[i] === 1) next = x;
+      else if (next - x <= reach) near[i] = 2;
     }
-    return out;
-  };
-  return around(around(cells, (2 * reach + 1) ** 2), 1);
+    for (let x = 0, i = y * cols; x < cols; x++, i++) {
+      if (near[i] === 1) last = x;
+      else if (last >= 0 && x - last <= reach) near[i] = 2;
+    }
+  }
+  const out = new Uint8Array(cells.length);
+  const until = new Int32Array(cols).fill(-1);
+  for (let y = -reach, i = -reach * cols; y < rows; y++) {
+    const ahead = y + reach < rows ? reach * cols : -1;
+    for (let x = 0; x < cols; x++, i++) {
+      if (ahead >= 0 && near[i + ahead] !== 0) until[x] = y + 2 * reach;
+      if (y >= 0 && y <= until[x] && cells[i] !== 0) out[i] = 1;
+    }
+  }
+  return out;
 }

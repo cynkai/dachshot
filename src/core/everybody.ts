@@ -40,7 +40,7 @@ export async function findEverybody(views: View[], phone: number, beside: { left
   // Where a line runs from one side to the other, a bar can end. Between two comments, there is one as well, but never at the same height again.
   const isSingle = views.length === 1;
   const lines = { top: [] as number[], bottom: [] as number[] };
-  for (const view of isSingle ? [] : some) {
+  for (const view of isSingle ? [] : some.filter(({ top, bottom }) => top === 0 || bottom < 3)) {
     const own = await chatOf(view);
     if (view.top === 0) lines.top.push(endOfBar(own, phone));
     if (view.bottom < 3) lines.bottom.push(own.height - startOfBar(own, phone));
