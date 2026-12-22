@@ -37,27 +37,56 @@ export async function findEverybody(views: View[], phone: number, beside: { left
     if (beside.right > 0) right = Math.min(right, own.width - edge(own.width - beside.right, 1));
   }
   const chatOf = async (view: View): Promise<Pixels> => between(await view.pixels(), left, right);
-  /** The rows between the bars. On a single screenshot, only a line tells where the one at the top ends. */
-  const rowsOf = ({ top, bottom }: View, own: Pixels): [number, number] => [top || endOfBar(own, phone), own.height - bottom];
+  // Several screenshots show where a bar is. On a single one, only a line tells, and that can also be the one between two comments.
+  const isSingle = views.length === 1;
+  const rowsOf = ({ top, bottom }: View, own: Pixels): Rows => [top || (isSingle ? endOfBar(own, phone) : 0), own.height - bottom];
+  const room = Math.round(phone * ROOM);
   for (const view of some) {
     const own = await chatOf(view);
-    people.look(own, ...rowsOf(view, own), view.start);
+    const { pixels, rows, above } = withRoom(own, rowsOf(view, own), room);
+    people.look(pixels, ...rows, view.start === undefined ? null : view.start - above);
   }
+  const moved = new Map<number, { above: number; height: number }>();
   for (const [k, view] of views.entries()) {
     const own = await chatOf(view);
     let [top, end] = rowsOf(view, own);
-    if (end === own.height) {
+    if (isSingle && end === own.height) {
       const start = startOfBar(own, phone);
       if (!people.isAnybodyBelow(own, start)) end = start;
     }
-    people.add(view.image, own, top, end, view.start);
+    const { pixels, rows, above } = withRoom(own, [top, end], room);
+    moved.set(view.image, { above, height: own.height });
+    people.add(view.image, pixels, ...rows, view.start === undefined ? null : view.start - above);
     const rects = titleIn(own, top, phone);
     if (title.places.length === 0 && rects.length > 0) title.tone = toneOf(own, rects[0]);
-    title.places.push(...rects.map((rect) => ({ image: view.image, rect })));
+    title.places.push(...rects.map((rect) => ({ image: view.image, rect: { ...rect, x: rect.x + left } })));
     await next(k + 1);
   }
-  const placed = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: { ...rect, x: rect.x + left } }));
-  return { people: people.groups().map((one) => ({ ...one, faces: placed(one.faces), names: placed(one.names) })), title: { ...title, places: placed(title.places) } };
+  const placed = (places: Place[]): Place[] =>
+    places.flatMap(({ image, rect }) => {
+      const { above, height } = moved.get(image)!;
+      const [y, end] = [Math.max(0, rect.y - above), Math.min(height, rect.y - above + rect.h)];
+      return end > y ? [{ image, rect: { ...rect, x: rect.x + left, y, h: end - y } }] : [];
+    });
+  return { people: people.groups().map((one) => ({ ...one, faces: placed(one.faces), names: placed(one.names) })), title };
+}
+
+type Rows = [from: number, to: number];
+
+/** A picture and a name fit into this part of the width of a phone. */
+const ROOM = 0.25;
+
+/**
+ * Whoever cuts out a screenshot by hand often cuts through a picture. With empty rows above and below,
+ * the edge is like a bar that covers the rest of it.
+ */
+function withRoom(own: Pixels, [from, to]: Rows, room: number): { pixels: Pixels; rows: Rows; above: number } {
+  const { width, height, data } = own;
+  const [above, below] = [from === 0 ? room : 0, to === height ? room : 0];
+  if (above + below === 0) return { pixels: own, rows: [from, to], above };
+  const out = new Uint8ClampedArray(width * (above + height + below) * 4).fill(255);
+  out.set(data, above * width * 4);
+  return { pixels: { width, height: above + height + below, data: out }, rows: [from + above, to + above], above };
 }
 
 /** What is left of a screenshot without the columns on both sides. */
