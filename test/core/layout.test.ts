@@ -69,6 +69,7 @@ describe('joining by hand', () => {
 
   test('only the detected offset is called exact', () => {
     expect(aligner.join(0, 1, 380).confidence).toBe('exact');
+    expect(aligner.join(0, 1, 381).confidence).toBe('check');
     expect(aligner.join(0, 1, 300).confidence).toBe('check');
     expect(aligner.join(0, 1, 300).alternatives[0]).toBe(380);
   });

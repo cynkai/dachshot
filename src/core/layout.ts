@@ -87,11 +87,17 @@ export class Aligner {
     for (const section of sections) {
       const kept = this.withoutDuplicates(section, duplicates);
       kept.forEach((place, k) => {
-        if (order.length > 0) offsets.push(k === 0 ? null : place.y - kept[k - 1].y);
+        if (order.length > 0) offsets.push(k === 0 ? null : this.settled(kept[k - 1].image, place.image, place.y - kept[k - 1].y));
         order.push(place.image);
       });
     }
     return { order, joins: this.stitch(order, offsets), bars: this.bars, duplicates };
+  }
+
+  /** Neighbours may owe their places to other images in between. What the two say themselves is a pixel more exact. */
+  private settled(upper: number, lower: number, offset: number): number {
+    const best = this.match(upper, lower).best;
+    return best && Math.abs(best.offset - offset) <= 1 ? best.offset : offset;
   }
 
   /** Works out the joins for a given order. */
@@ -122,8 +128,8 @@ export class Aligner {
   join(upper: number, lower: number, offset: number, entered = 0): Join {
     const result = this.match(upper, lower);
     const best = result.best;
-    const same = best !== null && Math.abs(best.offset - offset) <= 1;
-    const others = (best && !same ? [best, ...result.others] : result.others).filter((m) => m.offset > 0 && Math.abs(m.offset - offset) > 1);
+    const same = best !== null && best.offset === offset;
+    const others = (best && !same ? [best, ...result.others] : result.others).filter((m) => m.offset > 0 && m.offset !== offset);
     return {
       upper,
       lower,

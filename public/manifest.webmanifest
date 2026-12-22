@@ -1,0 +1,26 @@
+{
+  "name": "Dachshot",
+  "short_name": "Dachshot",
+  "description": "Joins overlapping screenshots into one long image, right on your device.",
+  "id": "dachshot",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dfe9f1",
+  "theme_color": "#dfe9f1",
+  "categories": ["photo", "productivity", "utilities"],
+  "icons": [
+    { "src": "icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "icon-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "icon-maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "files", "accept": ["image/*", "video/*"] }]
+    }
+  }
+}

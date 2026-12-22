@@ -1,0 +1,227 @@
+import { inflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { readPng } from '../../bench/png-read.ts';
+import type { Pixels } from '../../src/core/types.ts';
+import { blank, line, page as makePage, random, screen } from '../pictures.ts';
+import { add, clickPicture, download, openSave, png, press, type Upload, useBrowser } from './app.ts';
+
+const { open, problems } = useBrowser();
+const [WIDTH, HEIGHT] = [390, 844];
+const chrome = { top: 80, bottom: 60 };
+const VISIBLE = HEIGHT - chrome.top - chrome.bottom;
+const content = makePage(5, WIDTH, 9000);
+const shoot = (scrolls: number[], from = content): Promise<Upload[]> => Promise.all(scrolls.map((y, k) => png(screen(from, y, HEIGHT, chrome), `shot-${k}.png`)));
+
+/** The picture that should come out: both bars once, and everything in between. */
+function expected(from: Pixels, first: number, last: number): Pixels {
+  const image = screen(from, 0, chrome.top + last - first + VISIBLE + chrome.bottom, chrome);
+  const row = WIDTH * 4;
+  image.data.set(from.data.subarray(first * row, (last + VISIBLE) * row), chrome.top * row);
+  return image;
+}
+
+const differs = (a: Pixels, b: Pixels): number => {
+  if (a.width !== b.width || a.height !== b.height) return Infinity;
+  let n = 0;
+  for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) n++;
+  return n;
+};
+
+describe('joining', () => {
+  it('turns shuffled screenshots into the original page, to the last pixel', async () => {
+    const page = await open();
+    await add(page, await shoot([1480, 0, 1000, 480, 2050]));
+    expect(await page.textContent('.words h1')).toBe('5 screenshots joined');
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    await openSave(page);
+    const { name, bytes } = await download(page);
+    expect(name).toMatch(/^dachshot-\d{8}-\d{4}\.png$/);
+    expect(differs(readPng(bytes), expected(content, 0, 2050))).toBe(0);
+  });
+
+  it('makes files of every kind, without ever using a large canvas', async () => {
+    const page = await open();
+    await page.waitForFunction(() => document.querySelector('.drop'));
+    const [worker] = page.workers();
+    // Phones refuse large canvases, so this records the largest one.
+    await worker.evaluate(() => {
+      const Canvas = self.OffscreenCanvas;
+      const seen = self as unknown as { largest: number };
+      seen.largest = 0;
+      self.OffscreenCanvas = class extends Canvas {
+        constructor(w: number, h: number) {
+          super(w, h);
+          seen.largest = Math.max(seen.largest, w * h);
+        }
+      };
+    });
+    const scrolls = Array.from({ length: 16 }, (_, k) => k * 500);
+    await add(page, await shoot(scrolls));
+    const rows = chrome.top + 7500 + VISIBLE + chrome.bottom;
+    expect(await page.textContent('.measure')).toBe(`${WIDTH} × ${rows.toLocaleString('en')} pixels`);
+
+    await openSave(page, 'JPEG');
+    const jpeg = await download(page);
+    expect(jpeg.name).toMatch(/\.jpg$/);
+    const wanted = await png(expected(content, 0, 7500), '');
+    const error = await page.evaluate(
+      async ([a, b]) => {
+        const pixels = async (data: string, y: number): Promise<Uint8ClampedArray> => {
+          const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]), 0, y, 390, 400);
+          const g = new OffscreenCanvas(390, 400).getContext('2d')!;
+          g.drawImage(bitmap, 0, 0);
+          return g.getImageData(0, 0, 390, 400).data;
+        };
+        let sum = 0;
+        for (const y of [0, 4000, 7800]) {
+          const [p, q] = [await pixels(a, y), await pixels(b, y)];
+          for (let i = 0; i < p.length; i++) sum += (p[i] - q[i]) ** 2;
+        }
+        return Math.sqrt(sum / (3 * 390 * 400 * 4));
+      },
+      [jpeg.bytes.toString('base64'), wanted.buffer.toString('base64')],
+    );
+    expect(error).toBeLessThan(4);
+
+    await page.locator('.save-dialog label', { hasText: 'PDF' }).click();
+    await page.waitForFunction(() => /pages/.test(document.querySelector('.save-state .file')?.textContent ?? ''));
+    const pages = Number.parseInt((await page.textContent('.save-state .file'))!, 10);
+    const pdf = await download(page);
+    expect(pdf.bytes.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdf.bytes.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(pages);
+
+    await page.locator('.save-dialog label', { hasText: 'PNG' }).click();
+    for (let n = 0; n < 3; n++) await page.getByRole('button', { name: 'More' }).click();
+    await page.waitForFunction(() => /^4 images/.test(document.querySelector('.save-state .file')?.textContent ?? ''));
+    const archive = await download(page);
+    expect(archive.name).toMatch(/\.zip$/);
+    const parts = unzip(archive.bytes).map(readPng);
+    expect(parts).toHaveLength(4);
+    expect(parts.reduce((sum, p) => sum + p.height, 0)).toBe(rows);
+    const together = { width: WIDTH, height: rows, data: Buffer.concat(parts.map((p) => Buffer.from(p.data.buffer))) };
+    expect(differs(together, expected(content, 0, 7500))).toBe(0);
+
+    expect(await worker.evaluate(() => (self as unknown as { largest: number }).largest)).toBeLessThan(2_000_000);
+  });
+
+  it('says where something is missing, and lets a person decide', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 450, 2600, 3000]));
+    await page.locator('.fact-gap').click();
+    await page.waitForSelector('.join-dialog');
+    expect(await page.textContent('.join-dialog h2')).toBe('Between 2 and 3');
+    expect(await page.textContent('.join-state')).toContain('No overlap was found');
+    await page.getByRole('button', { name: 'Looks right' }).click();
+    await page.waitForSelector('.join-dialog', { state: 'detached' });
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    // The mark stays in the picture until somebody takes it out.
+    expect(await page.locator('.strip .mark').count()).toBe(1);
+    await openSave(page);
+    await page.locator('.save-dialog label', { hasText: 'Mark where parts are missing' }).click();
+    expect(await page.locator('.strip .mark').count()).toBe(0);
+  });
+
+  it('lets a join be moved by hand', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 500]));
+    await page.locator('.join-exact').click();
+    expect(await page.textContent('.join-state')).toBe('These two fit exactly.');
+    await page.getByRole('button', { name: 'Down one pixel' }).click();
+    await page.waitForFunction(() => document.querySelector('.join-state')?.textContent !== 'These two fit exactly.');
+    await page.locator('.join-dialog').getByRole('button', { name: 'Close' }).click();
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+
+    // Dropped close to where it belongs, the picture jumps into place.
+    await page.locator('.join-exact').click();
+    for (let n = 0; n < 5; n++) await page.locator('.meet').press('PageDown');
+    const box = (await page.locator('.meet').boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - (97 * box.width) / WIDTH, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('.join-state')?.textContent === 'These two fit exactly.');
+  });
+
+  it('changes the order and takes screenshots out', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 300, 550]));
+    await press(page, 'Order');
+    const list = page.locator('.order-dialog .shots > li');
+    expect(await list.count()).toBe(3);
+    await page.getByRole('button', { name: 'Remove: Screenshot 2' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.order-dialog .shots > li').length === 2);
+    await page.locator('.order-dialog').getByRole('button', { name: 'Close' }).click();
+    // Screenshots 1 and 3 still share a little.
+    expect(await page.textContent('.words h1')).toBe('2 screenshots joined');
+    expect(await page.textContent('.measure')).toBe(`${WIDTH} × ${(chrome.top + 550 + VISIBLE + chrome.bottom).toLocaleString('en')} pixels`);
+
+    // What was taken out does not come back with the next screenshot.
+    await add(page, [await png(screen(content, 1000, HEIGHT, chrome), 'later.png')]);
+    await page.waitForFunction(() => document.querySelector('.words h1')?.textContent === '3 screenshots joined');
+    for (let n = 0; n < 2; n++) await page.getByRole('button', { name: 'Undo' }).click();
+    await page.waitForFunction(() => document.querySelector('.measure')?.textContent?.startsWith('390 ×') && document.querySelectorAll('.strip .slice').length === 3);
+    expect(await page.getByRole('button', { name: 'Undo' }).isDisabled()).toBe(true);
+  });
+});
+
+describe('hiding', () => {
+  it('hides a name everywhere at once, and nothing of it is left in the file', async () => {
+    // The same name above every message, and another one that is nearly as long.
+    const chat = blank(WIDTH, 3000, [236, 240, 243]);
+    const name = (y: number, seed: number): void => line(chat, random(seed), 30, y, 70, 14, [70, 80, 92]);
+    const rand = random(8);
+    const ys = Array.from({ length: 24 }, (_, k) => 20 + k * 120);
+    ys.forEach((y, k) => {
+      name(y, k % 3 === 2 ? 501 : 500);
+      line(chat, rand, 30, y + 34, 200 + rand() * 100, 14);
+      line(chat, rand, 30, y + 60, 100 + rand() * 180, 14);
+    });
+    const page = await open();
+    await add(page, await shoot([0, 480, 960, 1440], chat));
+    await press(page, 'Hide');
+    await clickPicture(page, 60, chrome.top + ys[3] + 7);
+    const visible = ys.filter((y, k) => k % 3 !== 2 && y + 14 < 1440 + VISIBLE).length;
+    await page.waitForFunction((n) => document.querySelector('.toast')?.textContent?.startsWith(`Hidden in ${n} places.`), visible);
+    await press(page, 'Done');
+
+    await openSave(page);
+    const result = readPng((await download(page)).bytes);
+    const original = expected(chat, 0, 1440);
+    const inkLeft = (y: number): number => {
+      let n = 0;
+      for (let row = chrome.top + y; row < chrome.top + y + 14; row++) {
+        for (let x = 30; x < 100; x++) {
+          const p = (row * WIDTH + x) * 4;
+          if (original.data[p] < 120 && result.data[p] === original.data[p] && result.data[p + 1] === original.data[p + 1]) n++;
+        }
+      }
+      return n;
+    };
+    for (const [k, y] of ys.entries()) {
+      if (y + 14 >= 1440 + VISIBLE) continue;
+      if (k % 3 === 2) expect(inkLeft(y), `the other name at ${y}`).toBeGreaterThan(50);
+      else expect(inkLeft(y), `the name at ${y}`).toBe(0);
+    }
+  });
+});
+
+it('reported no errors along the way', () => {
+  expect(problems).toEqual([]);
+});
+
+/** Unpacks an archive the way any other program would. */
+function unzip(bytes: Buffer): Buffer[] {
+  const files: Buffer[] = [];
+  let at = bytes.readUInt32LE(bytes.length - 6);
+  while (bytes.readUInt32LE(at) === 0x02014b50) {
+    const [method, size] = [bytes.readUInt16LE(at + 10), bytes.readUInt32LE(at + 20)];
+    const [nameLength, extra, comment] = [bytes.readUInt16LE(at + 28), bytes.readUInt16LE(at + 30), bytes.readUInt16LE(at + 32)];
+    const local = bytes.readUInt32LE(at + 42);
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    const data = bytes.subarray(start, start + size);
+    files.push(method === 0 ? data : inflateRawSync(data));
+    at += 46 + nameLength + extra + comment;
+  }
+  return files;
+}

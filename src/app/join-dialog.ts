@@ -9,10 +9,14 @@ export function openJoinDialog(app: App, position: number): void {
   const original = doc.joins[position];
   const { upper, lower } = original;
   let join = original;
+  /** Where the lower picture was last put. The join follows as soon as the worker has answered. */
+  let target = original.offset;
+  let settled = Promise.resolve();
   /** Offset while the picture is being moved, before the join is worked out again. */
   let moving: number | null = null;
   let turn = 0;
   let checks = 0;
+  let steps = 0;
 
   const picture = (id: number, name: string): HTMLImageElement => h('img', { src: app.shots.get(id)!.url, alt: '', class: name, draggable: 'false' });
   const above = picture(upper, 'meet-upper');
@@ -66,14 +70,22 @@ export function openJoinDialog(app: App, position: number): void {
     if (check === checks) agreement.textContent = t.agreement(Math.max(0, Math.round(share * 100)));
   }
 
-  async function place(offset: number | null): Promise<void> {
-    [join] = await app.client.call('stitch', [[upper, lower], [offset]]);
-    moving = null;
-    draw();
+  function place(offset: number | null): Promise<void> {
+    const step = ++steps;
+    if (offset !== null) target = offset;
+    const answer = app.client.call('stitch', [[upper, lower], [offset]]);
+    settled = answer.then(([next]) => {
+      if (step !== steps) return;
+      join = next;
+      target = next.offset;
+      moving = null;
+      draw();
+    });
+    return settled;
   }
 
-  async function nudge(by: number): Promise<void> {
-    await place(clamp(join.offset + by));
+  function nudge(by: number): Promise<void> {
+    return place(clamp(target + by));
   }
 
   async function tryAnother(): Promise<void> {
@@ -83,6 +95,7 @@ export function openJoinDialog(app: App, position: number): void {
 
   async function finish(): Promise<void> {
     accept.disabled = true;
+    await settled;
     await app.setJoin(position, join.confidence === 'none' ? null : join.offset);
     dialog.close();
     const next = openJoins(app.doc!)[0];
@@ -96,7 +109,7 @@ export function openJoinDialog(app: App, position: number): void {
   let grab: { y: number; offset: number } | null = null;
   view.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
-    grab = { y: event.clientY, offset: join.offset };
+    grab = { y: event.clientY, offset: target };
     view.setPointerCapture(event.pointerId);
   });
   view.addEventListener('pointermove', (event) => {
@@ -123,4 +136,5 @@ export function openJoinDialog(app: App, position: number): void {
   const resize = new ResizeObserver(draw);
   resize.observe(view);
   dialog.addEventListener('close', () => resize.disconnect());
+  draw();
 }

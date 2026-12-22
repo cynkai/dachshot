@@ -2,6 +2,7 @@ import './styles.css';
 import { App } from './app.ts';
 import { LOGO } from './dog.ts';
 import { h, icon, svg } from './dom.ts';
+import { takeShared } from '../offline/shared.ts';
 import { chooseLanguage, detectLanguage, type Language, language, LANGUAGES, t, useLanguage } from './language.ts';
 import { toast } from './toast.ts';
 
@@ -47,8 +48,12 @@ async function start(): Promise<void> {
   document.body.append(page);
   acceptDrops(app);
 
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.register('./sw.js').catch((error: unknown) => console.warn('Not available offline', error));
+  }
   const { pixels } = await app.client.call('ready', []);
   if (!pixels) app.element.prepend(h('p', { class: 'stopped' }, t.blocked));
+  else await app.addFiles(await takeShared());
 }
 
 function acceptDrops(app: App): void {

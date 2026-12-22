@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>.ear{fill:#5b2f1a}.fur{fill:#8b5030}.tan{fill:#dba36f}.dark{fill:#24150e}</style>
+  <path class="ear" d="M20 14C11 13 4 22 3 33c-1 9 2 16 8 16s10-8 11-19z"/><path class="ear" d="M44 14c9-1 16 8 17 19 1 9-2 16-8 16s-10-8-11-19z"/>
+  <path class="fur" d="M32 6c-11 0-18 8-18 19 0 9 3 14 6 19 3 6 6 13 12 13s9-7 12-13c3-5 6-10 6-19C50 14 43 6 32 6z"/>
+  <path class="tan" d="M32 31c-6 0-9 6-9 12s4 13 9 13 9-7 9-13-3-12-9-12z"/>
+  <ellipse class="dark" cx="24" cy="26" rx="3" ry="3.600"/><ellipse class="dark" cx="40" cy="26" rx="3" ry="3.600"/>
+  <path class="dark" d="M32 35c4 0 6 1.800 6 4s-3 5-6 5-6-2.800-6-5 2-4 6-4z"/>
+</svg>

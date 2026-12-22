@@ -20,7 +20,8 @@ export function blank(width: number, height: number, color: Rgb = [255, 255, 255
   return image;
 }
 
-export function fill(image: Pixels, x: number, y: number, w: number, h: number, [r, g, b]: Rgb): void {
+export function fill(image: Pixels, left: number, top: number, w: number, h: number, [r, g, b]: Rgb): void {
+  const [x, y] = [Math.round(left), Math.round(top)];
   for (let row = Math.max(0, y); row < Math.min(image.height, y + h); row++) {
     for (let col = Math.max(0, x); col < Math.min(image.width, x + w); col++) {
       const p = (row * image.width + col) * 4;
