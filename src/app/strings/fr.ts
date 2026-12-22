@@ -117,7 +117,7 @@ export const fr: Strings = {
     keepTopBar: 'Garder la colonne de gauche',
     topBar: 'Colonne de gauche',
     bottomBar: 'Colonne de droite',
-    columns: 'Barres du haut et du bas une seule fois',
+    columns: 'Barres une seule fois',
     cutColumns: 'Retirer les barres du haut et du bas',
     joinView: 'Les deux captures là où elles se rejoignent. Les flèches déplacent celle de droite.',
     joinDrag: 'Si le texte semble dédoublé, faites glisser l’image de droite jusqu’à ce qu’il soit net.',
