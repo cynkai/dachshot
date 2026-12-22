@@ -9,181 +9,239 @@ export interface Frames {
   still: number;
 }
 
-/** Width of the small copies on which movement is measured. */
+/** Seconds from one frame that is looked at to the next: when jumping, and at least when playing. */
+const JUMP = 0.2;
+const PLAY = 0.12;
+/** Milliseconds for one jump, above which it is quicker to let the recording play. */
+const SLOW = 40;
+const FASTEST = 10;
+/** Width of the small copies on which movement is measured, and how many of their columns are joined into one. */
 const SMALL = 360;
+const GROUP = 2;
 /** The longest that a single step may take, in milliseconds, before the recording counts as broken. */
 const PATIENCE = 20_000;
 
 /** Picks still pictures from a screen recording that together show everything that was scrolled. */
 export async function framesOf(file: Blob, signal: AbortSignal, progress: (value: number) => void): Promise<Frames> {
-  const video = h('video', { playsinline: true, preload: 'auto' });
-  video.muted = true;
-  const url = URL.createObjectURL(file);
+  const film = new Film(signal);
   try {
-    const loaded = event(video, 'loadeddata', signal);
-    video.src = url;
-    await loaded;
-    // Some phones do not decode anything until a video has been started once.
-    await video.play().catch(() => {});
-    video.pause();
-    const duration = await lengthOf(video, signal);
-    const { videoWidth: width, videoHeight: height } = video;
-
-    const small = h('canvas', { width: SMALL, height: Math.round((SMALL * height) / width) });
-    const pen = small.getContext('2d', { willReadFrequently: true })!;
-    const shown = (): Strip => {
-      pen.drawImage(video, 0, 0, small.width, small.height);
-      return toStrip(pen.getImageData(0, 0, small.width, small.height), 1);
-    };
-    const look = async (time: number): Promise<Strip> => {
-      video.pause();
-      await seek(video, time, signal);
-      return shown();
-    };
-    const { times, still } = await chooseMoments(watch(video, duration, shown, signal, (share) => progress(share * 0.8)), look);
-
-    const large = h('canvas', { width, height });
-    const pictures: Blob[] = [];
-    for (const time of times) {
-      await seek(video, time, signal);
-      large.getContext('2d')!.drawImage(video, 0, 0);
-      const blob = await new Promise<Blob | null>((resolve) => large.toBlob(resolve, 'image/jpeg', 0.95));
-      if (blob) pictures.push(blob);
-      progress(0.8 + (0.2 * pictures.length) / times.length);
+    await film.open(file);
+    try {
+      return await pick(film, true, progress);
+    } catch (error) {
+      signal.throwIfAborted();
+      // Some pictures were not where they had been while the recording was playing. Jumping is slower, but exact.
+      if (!film.played) throw error;
+      return await pick(film, false, progress);
     }
-    return { pictures, still };
   } finally {
-    video.removeAttribute('src');
-    video.load();
-    URL.revokeObjectURL(url);
+    film.close();
   }
 }
 
-/** Seconds between two frames that are looked at. */
-const STEP = 0.12;
-const FASTEST = 10;
+async function pick(film: Film, mayPlay: boolean, progress: (value: number) => void): Promise<Frames> {
+  const pictures = new Map<number, Blob>();
+  const take = async (time: number, share: number): Promise<Strip> => {
+    const strip = await film.at(time);
+    pictures.set(time, await film.picture());
+    progress(0.8 + 0.2 * share);
+    return strip;
+  };
+  const { times, still } = await chooseMoments(watch(film, mayPlay, (share) => progress(share * 0.8)), (time) => film.at(time), take);
+  return { pictures: times.map((time) => pictures.get(time)!), still };
+}
 
 /**
- * Runs through the recording at several times its speed. That is far quicker than jumping from one
- * time to the next, for which a video has to be decoded from its last complete frame every time.
+ * Runs through the recording, some frames per second. Which way is quicker depends on the browser:
+ * Safari jumps to any time at once, but shows next to nothing while it plays fast. Chrome plays fast
+ * without trouble, but for every jump it decodes the video again from its last complete frame.
  */
-async function* watch(video: HTMLVideoElement, duration: number, shown: () => Strip, signal: AbortSignal, progress: (share: number) => void): AsyncGenerator<Frame> {
-  const end = Math.max(0, duration - 0.05);
+async function* watch(film: Film, mayPlay: boolean, progress: (share: number) => void): AsyncGenerator<Frame> {
   let time = 0;
-  await seek(video, 0, signal);
-  yield { time, strip: shown() };
-  for (;;) {
-    for await (const frame of play(video, time, shown, signal)) {
-      time = frame.time;
-      yield frame;
-      progress(Math.min(1, time / end));
-    }
-    signal.throwIfAborted();
-    // Playing can stop early, for example when the page is hidden. Then the way there is on foot.
-    if (time + STEP * 2 >= end) break;
-    time += STEP * 2;
-    await seek(video, time, signal);
-    yield { time, strip: shown() };
-    progress(Math.min(1, time / end));
-  }
-  if (time < end) {
-    await seek(video, end, signal);
-    yield { time: end, strip: shown() };
-  }
-}
-
-/** Plays from a given time and hands out frames for as long as they keep coming. */
-async function* play(video: HTMLVideoElement, from: number, shown: () => Strip, signal: AbortSignal): AsyncGenerator<Frame> {
-  if (!('requestVideoFrameCallback' in video)) return;
-  const frames: Frame[] = [];
-  let last = from;
-  let over = false;
-  let wake = (): void => {};
-  const take = (_: number, { mediaTime }: VideoFrameCallbackMetadata): void => {
-    if (over) return;
-    video.requestVideoFrameCallback(take);
-    const gap = mediaTime - last;
-    if (gap < STEP) return;
-    // As fast as the device can decode, but not so fast that too much is skipped.
-    const rate = gap > STEP * 2 ? video.playbackRate / 1.5 : gap < STEP * 1.4 ? video.playbackRate * 1.1 : video.playbackRate;
-    video.playbackRate = Math.max(1, Math.min(FASTEST, rate));
-    last = mediaTime;
-    frames.push({ time: mediaTime, strip: shown() });
-    if (frames.length > 30) video.pause();
-    wake();
-  };
-  video.requestVideoFrameCallback(take);
-  try {
-    video.playbackRate = 4;
-    for (;;) {
-      signal.throwIfAborted();
-      const frame = frames.shift();
-      if (frame) {
+  /** Milliseconds that a jump took lately. */
+  let cost = 0;
+  yield { time, strip: await film.at(time) };
+  while (time < film.end) {
+    if (mayPlay && cost > SLOW) {
+      const [from, started] = [time, performance.now()];
+      for await (const frame of film.play(time)) {
+        time = frame.time;
         yield frame;
-        continue;
+        progress(Math.min(1, time / film.end));
       }
-      if (video.ended) return;
-      const started = !video.paused || (await video.play().then(() => true, () => false));
-      const more = started && (await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(false), 700);
-        wake = () => {
-          clearTimeout(timer);
-          resolve(true);
-        };
-        if (frames.length > 0) wake();
-      }));
-      if (!more && frames.length === 0) return;
+      mayPlay = (time - from) / (performance.now() - started) > JUMP / cost;
     }
-  } finally {
-    over = true;
-    video.pause();
-    video.playbackRate = 1;
+    time = Math.min(film.end, time + JUMP);
+    const strip = await film.at(time);
+    cost += (film.took - cost) * 0.3;
+    yield { time, strip };
+    progress(time / film.end);
   }
 }
 
-/** Recordings made by a web page often do not know how long they are until someone looks for the end. */
-async function lengthOf(video: HTMLVideoElement, signal: AbortSignal): Promise<number> {
-  if (video.duration === Infinity) {
-    const known = event(video, 'durationchange', signal);
-    video.currentTime = 1e9;
+/** A recording that shows whichever frame is asked for. */
+class Film {
+  /** The last time at which there is something to see. */
+  end = 0;
+  /** Milliseconds that the latest jump took. */
+  took = 0;
+  /** Whether any frame was handed out while the recording was playing. */
+  played = false;
+  private readonly signal: AbortSignal;
+  private readonly video = h('video', { playsinline: true, preload: 'auto' });
+  private readonly small = h('canvas', { width: SMALL });
+  private readonly pen = this.small.getContext('2d', { willReadFrequently: true })!;
+  private readonly large = h('canvas');
+  private url = '';
+  /** Whether the latest jump brought up another picture than the one before. */
+  private lively = true;
+
+  constructor(signal: AbortSignal) {
+    this.signal = signal;
+    this.video.muted = true;
+  }
+
+  async open(file: Blob): Promise<void> {
+    const { video, small, large } = this;
+    const known = this.event('loadedmetadata');
+    this.url = URL.createObjectURL(file);
+    video.src = this.url;
     await known;
+    // Phones load no picture before a video has been started once. When they do not allow that, a jump will do.
+    await Promise.race([video.play().catch(() => {}), wait(2000)]);
+    video.pause();
+    if (video.duration === Infinity) {
+      // Recordings made by a web page often do not know how long they are until someone looks for the end.
+      const measured = this.event('durationchange');
+      video.currentTime = 1e9;
+      await measured;
+    }
+    this.end = Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.05) : 0;
+    [large.width, large.height] = [video.videoWidth, video.videoHeight];
+    small.height = Math.round((SMALL * video.videoHeight) / video.videoWidth);
   }
-  return Number.isFinite(video.duration) ? video.duration : 0;
-}
 
-async function seek(video: HTMLVideoElement, time: number, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted();
-  if (Math.abs(video.currentTime - time) < 0.001 && video.readyState >= 2 && !video.seeking) return;
-  let drawn = false;
-  const frame = new Promise<void>((resolve) => {
-    if (!('requestVideoFrameCallback' in video)) return;
-    video.requestVideoFrameCallback(() => {
-      drawn = true;
-      resolve();
+  close(): void {
+    this.video.removeAttribute('src');
+    this.video.load();
+    URL.revokeObjectURL(this.url);
+  }
+
+  /** Jumps to a time and returns a small copy of what is there. */
+  async at(time: number): Promise<Strip> {
+    const { video, signal } = this;
+    signal.throwIfAborted();
+    video.pause();
+    if (Math.abs(video.currentTime - time) < 0.001 && video.readyState >= 2 && !video.seeking) return this.copy();
+    let drawn = false;
+    const frame = new Promise<void>((resolve) => {
+      if (!('requestVideoFrameCallback' in video)) return;
+      video.requestVideoFrameCallback(() => {
+        drawn = true;
+        resolve();
+      });
     });
-  });
-  const arrived = event(video, 'seeked', signal);
-  video.currentTime = time;
-  await arrived;
-  // Safari reports the end of a seek before it shows the new frame. When the frame stays the same, it says nothing.
-  if (!drawn) await Promise.race([frame, new Promise((resolve) => setTimeout(resolve, 60))]);
+    const started = performance.now();
+    const arrived = this.event('seeked');
+    video.currentTime = time;
+    await arrived;
+    this.took = performance.now() - started;
+    // Safari ends a jump before it shows the new frame, and says nothing when the frame stays the same.
+    // So this waits, but not for long again and again while nothing changes.
+    if (!drawn) await Promise.race([frame, wait(this.lively ? 100 : 25)]);
+    this.lively = drawn;
+    return this.copy();
+  }
+
+  /** The current frame in full size. */
+  async picture(): Promise<Blob> {
+    this.large.getContext('2d')!.drawImage(this.video, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) => this.large.toBlob(resolve, 'image/jpeg', 0.95));
+    if (!blob) throw new Error('The browser could not keep a picture');
+    return blob;
+  }
+
+  /** Plays on from a given time and hands out frames until the end, or until nothing moves on any more. */
+  async *play(from: number): AsyncGenerator<Frame> {
+    const { video, signal } = this;
+    if (!('requestVideoFrameCallback' in video)) return;
+    const frames: Frame[] = [];
+    let last = from;
+    let over = false;
+    let wake = (): void => {};
+    const keep = (time: number): void => {
+      last = time;
+      frames.push({ time, strip: this.copy() });
+      wake();
+    };
+    const take = (_: number, { mediaTime }: VideoFrameCallbackMetadata): void => {
+      if (over) return;
+      video.requestVideoFrameCallback(take);
+      const gap = mediaTime - last;
+      if (gap < PLAY) return;
+      // As fast as the device can decode, but not so fast that too much is skipped.
+      const skips = gap > PLAY * 2 && gap < PLAY * 5;
+      const rate = skips ? video.playbackRate / 1.5 : gap < PLAY * 1.4 ? video.playbackRate * 1.1 : video.playbackRate;
+      video.playbackRate = Math.max(1, Math.min(FASTEST, rate));
+      // Slightly more, so that a jump to this time does not end up at the frame before.
+      keep(mediaTime + 0.002);
+      if (frames.length > 30) video.pause();
+    };
+    video.requestVideoFrameCallback(take);
+    try {
+      video.playbackRate = 4;
+      let idle = 0;
+      while (idle < 5) {
+        signal.throwIfAborted();
+        const frame = frames.shift();
+        if (frame) {
+          idle = 0;
+          this.played = true;
+          yield frame;
+          continue;
+        }
+        if (video.ended) return;
+        if (video.paused && !(await video.play().then(() => true, () => false))) return;
+        await Promise.race([new Promise<void>((resolve) => (wake = resolve)), wait(150)]);
+        if (frames.length > 0) continue;
+        // Phones record no new frame while nothing changes on the screen, so there may be none for a while.
+        idle++;
+        if (video.currentTime > last + PLAY) keep(video.currentTime);
+      }
+    } finally {
+      over = true;
+      video.pause();
+      video.playbackRate = 1;
+    }
+  }
+
+  private copy(): Strip {
+    const { small, pen } = this;
+    pen.drawImage(this.video, 0, 0, small.width, small.height);
+    return toStrip(pen.getImageData(0, 0, small.width, small.height), GROUP);
+  }
+
+  private event(name: string): Promise<void> {
+    const { video, signal } = this;
+    return new Promise((resolve, reject) => {
+      const settle = (end: () => void) => (): void => {
+        clearTimeout(timer);
+        video.removeEventListener(name, done);
+        video.removeEventListener('error', failed);
+        signal.removeEventListener('abort', stopped);
+        end();
+      };
+      const done = settle(resolve);
+      const failed = settle(() => reject(new Error(video.error?.message || 'The recording cannot be played')));
+      const stopped = settle(() => reject(signal.reason as Error));
+      const timer = setTimeout(failed, PATIENCE);
+      video.addEventListener(name, done);
+      video.addEventListener('error', failed);
+      signal.addEventListener('abort', stopped);
+    });
+  }
 }
 
-function event(video: HTMLVideoElement, name: string, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const settle = (end: () => void) => (): void => {
-      clearTimeout(timer);
-      video.removeEventListener(name, done);
-      video.removeEventListener('error', failed);
-      signal.removeEventListener('abort', stopped);
-      end();
-    };
-    const done = settle(resolve);
-    const failed = settle(() => reject(new Error(video.error?.message || 'The recording cannot be played')));
-    const stopped = settle(() => reject(signal.reason as Error));
-    const timer = setTimeout(failed, PATIENCE);
-    video.addEventListener(name, done);
-    video.addEventListener('error', failed);
-    signal.addEventListener('abort', stopped);
-  });
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

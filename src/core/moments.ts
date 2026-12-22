@@ -9,6 +9,11 @@ const RESTING_STEP = 0.78;
 const MOVING_STEP = 0.6;
 /** Screens that are kept to find out where the bars are. */
 const SAMPLES = 10;
+/** Seconds between two frames, and how many of them a browser can be wrong about the time of a picture. */
+const FRAME = 1 / 60;
+const FRAMES_OFF = 18;
+/** Part of the screen by which a picture may be off. Neighbours overlap by far more than that. */
+const TOLERANCE = 0.05;
 
 /** The screen at one second of the recording. A small copy of it is enough. */
 export interface Frame {
@@ -22,6 +27,8 @@ interface Look {
   y: number;
   /** For every row of the screen, whether there is anything on it. */
   marked: Uint8Array;
+  /** Mean brightness of every row, by which the screen is recognised. */
+  light: Uint8Array;
 }
 
 /** A stretch of the recording in which the page can be followed without a break. */
@@ -43,9 +50,15 @@ export interface Moments {
 /**
  * Chooses the moments of a screen recording that show the whole page in as few pictures as sensible.
  * `frames` runs through the recording a few times per second. Where the page moves too fast for
- * that, `look` is asked for the screen at a time in between.
+ * that, `look` is asked for the screen at a time in between. In the end, `take` is asked for the
+ * picture of every chosen moment, together with the share that is done. It returns the screen that it
+ * got, because browsers can be wrong about the time of a picture that they showed while playing fast.
  */
-export async function chooseMoments(frames: AsyncIterable<Frame>, look: (time: number) => Promise<Strip>): Promise<Moments> {
+export async function chooseMoments(
+  frames: AsyncIterable<Frame>,
+  look: (time: number) => Promise<Strip>,
+  take: (time: number, share: number) => Promise<Strip> = look,
+): Promise<Moments> {
   const scenes: Scene[] = [];
   let scene: Scene | undefined;
 
@@ -79,25 +92,42 @@ export async function chooseMoments(frames: AsyncIterable<Frame>, look: (time: n
   for await (const frame of frames) await follow(frame);
 
   const times: number[] = [];
-  let still = 0;
-  for (const { looks, samples } of scenes) {
-    if (samples.length > 1) {
-      const strips = samples.map((s) => s.strip);
-      times.push(...choose(looks, measureBars(strips, fixedMasks(strips))));
-    } else if (looks[looks.length - 1].time - looks[0].time >= 1) still++;
+  const scrolled = scenes.filter((s) => s.samples.length > 1);
+  for (const [k, { looks, samples }] of scrolled.entries()) {
+    const strips = samples.map((s) => s.strip);
+    const bars = measureBars(strips, fixedMasks(strips));
+    const chosen = choose(looks, bars);
+    for (const [n, one] of chosen.entries()) {
+      const share = (k + (n + 1) / chosen.length) / scrolled.length;
+      times.push(await find(one, bars, (time) => take(time, share)));
+    }
   }
+  const still = scenes.filter(({ looks, samples }) => samples.length === 1 && looks[looks.length - 1].time - looks[0].time >= 1).length;
   return { times, still };
 }
 
+/** Takes the picture of a chosen look, if need be some frames later or earlier. */
+async function find(wanted: Look, bars: Bars, take: (time: number) => Promise<Strip>): Promise<number> {
+  for (let k = 0; k <= FRAMES_OFF * 2; k++) {
+    const time = Math.max(0, wanted.time + FRAME * (k > FRAMES_OFF ? FRAMES_OFF - k : k));
+    if (isSamePlace(rowLight(await take(time)), wanted.light, bars)) return time;
+  }
+  throw new Error('The recording did not show the same picture again');
+}
+
 function begin(time: number, strip: Strip): Scene {
-  return { looks: [{ time, y: 0, marked: markedRows(strip) }], last: strip, samples: [{ y: 0, strip }], heading: 1 };
+  return { looks: [lookAt(time, 0, strip)], last: strip, samples: [{ y: 0, strip }], heading: 1 };
+}
+
+function lookAt(time: number, y: number, strip: Strip): Look {
+  return { time, y, marked: markedRows(strip), light: rowLight(strip) };
 }
 
 function extend(scene: Scene, time: number, y: number, strip: Strip): void {
   const { looks, samples } = scene;
   const moved = y - looks[looks.length - 1].y;
   if (moved !== 0) scene.heading = Math.sign(moved);
-  looks.push({ time, y, marked: markedRows(strip) });
+  looks.push(lookAt(time, y, strip));
   scene.last = strip;
   const nearest = Math.min(...samples.map((s) => Math.abs(s.y - y)));
   if (samples.length < SAMPLES && nearest > strip.rows * 0.04) samples.push({ y, strip });
@@ -134,6 +164,32 @@ function isSame(a: Strip, b: Strip): boolean {
   return differs < a.data.length * 0.001;
 }
 
+function rowLight({ cols, rows, data }: Strip): Uint8Array {
+  const light = new Uint8Array(rows);
+  for (let y = 0; y < rows; y++) {
+    let sum = 0;
+    for (let i = y * cols, stop = i + cols; i < stop; i++) sum += data[i];
+    light[y] = sum / cols;
+  }
+  return light;
+}
+
+/** Whether two screens show about the same part of a page. */
+function isSamePlace(a: Uint8Array, b: Uint8Array, bars: Bars): boolean {
+  const reach = Math.round(b.length * TOLERANCE);
+  const [from, to] = [bars.top + reach, b.length - bars.bottom - reach];
+  let least = Infinity;
+  for (let shift = -reach; shift <= reach && least > 0; shift++) {
+    let apart = 0;
+    for (let y = from; y < to; y++) apart += Math.abs(a[y + shift] - b[y]);
+    least = Math.min(least, apart);
+  }
+  // As a measure: what a movement by three rows would do to this screen.
+  let threeRows = 0;
+  for (let y = from; y < to - 3; y++) threeRows += Math.abs(b[y] - b[y + 3]);
+  return least <= threeRows * 0.6 + (to - from) * 0.5;
+}
+
 function markedRows({ cols, rows, data }: Strip): Uint8Array {
   const marked = new Uint8Array(rows);
   const margin = Math.round(cols * 0.04);
@@ -149,39 +205,56 @@ function markedRows({ cols, rows, data }: Strip): Uint8Array {
 }
 
 /** Picks the looks that cover everything the scene showed, preferring those at which the page stood still. */
-function choose(looks: Look[], bars: Bars): number[] {
+function choose(looks: Look[], bars: Bars): Look[] {
   const rows = looks[0].marked.length;
   const height = rows - bars.top - bars.bottom;
+  const rests = restsOf(looks);
   const views = looks.map((look, k) => {
     // Pulled beyond its end, a page shows an empty area. That is not worth a picture.
     const first = look.marked.indexOf(1, bars.top);
     const last = look.marked.lastIndexOf(1, rows - bars.bottom - 1);
-    const rests = (other: Look | undefined): boolean => other === undefined || Math.abs(other.y - look.y) <= 1;
     return {
-      time: look.time,
+      look,
       y: look.y,
       top: look.y + (first < 0 ? rows : first),
       end: look.y + (last < 0 ? 0 : last),
-      // A page at rest is sharper, because video needs a moment to catch up after a movement.
-      rests: rests(looks[k - 1]) && rests(looks[k + 1]),
+      rest: rests[k],
     };
   });
   type View = (typeof views)[number];
-  const best = (list: View[]): View => list.reduce((a, b) => (Number(b.rests) - Number(a.rests) || b.y - a.y || b.time - a.time) > 0 ? b : a);
+  const pick = (list: View[], order: (a: View, b: View) => number): View => list.reduce((a, b) => (order(a, b) < 0 ? b : a));
+  // At both ends, the page is where it belongs when it stays there. It can be pulled further, but not for long.
+  const steadiest = (list: View[]): View => pick(list, (a, b) => a.rest - b.rest || a.look.time - b.look.time);
+  // In between, a page at rest is sharper, because video needs a moment to catch up after a movement.
+  const farthest = (list: View[]): View => pick(list, (a, b) => Number(a.rest > 0) - Number(b.rest > 0) || a.y - b.y || a.look.time - b.look.time);
 
   const start = Math.min(...views.map((v) => v.top));
   const end = Math.max(...views.map((v) => v.end));
-  let current = best(views.filter((v) => v.top <= start + 2));
-  const times = [current.time];
+  let current = steadiest(views.filter((v) => v.top <= start + 2));
+  const chosen = [current.look];
   while (current.end < end - 2) {
     const below = views.filter((v) => v.y > current.y + 1);
     if (below.length === 0) break;
-    const near = below.filter((v) => v.y <= current.y + height * (v.rests ? RESTING_STEP : MOVING_STEP));
+    const near = below.filter((v) => v.y <= current.y + height * (v.rest > 0 ? RESTING_STEP : MOVING_STEP));
     const finishing = near.filter((v) => v.end >= end - 2);
     // Not too small a step just because the page happened to rest there.
     const far = near.filter((v) => v.y >= current.y + height * 0.25);
-    current = finishing.length > 0 ? best(finishing) : near.length > 0 ? best(far.length > 0 ? far : near) : below.reduce((a, b) => (b.y < a.y ? b : a));
-    times.push(current.time);
+    current = finishing.length > 0 ? steadiest(finishing) : near.length > 0 ? farthest(far.length > 0 ? far : near) : below.reduce((a, b) => (b.y < a.y ? b : a));
+    chosen.push(current.look);
   }
-  return times;
+  return chosen;
+}
+
+/** For every look, how many seconds the page stood still around it. */
+function restsOf(looks: Look[]): number[] {
+  const rests: number[] = [];
+  for (let k = 0; k < looks.length; ) {
+    let end = k;
+    while (end + 1 < looks.length && Math.abs(looks[end + 1].y - looks[end].y) <= 1) end++;
+    const rest = looks[end].time - looks[k].time;
+    // The first picture of a rest may still be blurred by the movement.
+    for (let i = k; i <= end; i++) rests.push(i > k ? rest : 0);
+    k = end + 1;
+  }
+  return rests;
 }

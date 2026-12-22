@@ -21,17 +21,20 @@ function path(...points: [number, number][]): (time: number) => number {
   };
 }
 
-async function run(duration: number, show: (time: number) => Pixels, step = 0.2): Promise<Moments & { extra: number }> {
+/** `late` is how much newer the pictures of the first run are than the browser says. */
+async function run(duration: number, show: (time: number) => Pixels, step = 0.2, late = 0): Promise<Moments & { extra: number }> {
   let extra = 0;
-  const strip = (time: number): Strip => toStrip(show(time), 1);
+  // Sixty frames per second, like a real recording.
+  const strip = (time: number): Strip => toStrip(show(Math.floor(time * 60 + 0.01) / 60), 1);
   async function* frames(): AsyncGenerator<Frame> {
-    for (let time = 0; time < duration; time += step) yield { time, strip: strip(time) };
+    for (let time = 0; time < duration; time += step) yield { time, strip: strip(Math.min(duration, time + late)) };
     yield { time: duration, strip: strip(duration) };
   }
-  const found = await chooseMoments(frames(), async (time) => {
+  const look = async (time: number): Promise<Strip> => {
     extra++;
     return strip(time);
-  });
+  };
+  const found = await chooseMoments(frames(), look, async (time) => strip(time));
   return { ...found, extra };
 }
 
@@ -102,13 +105,17 @@ describe('chooseMoments', () => {
     };
     const { times } = await run(4, show);
     expect(y(times[0])).toBe(0);
+    // The same, but held there for a moment.
+    const held = path([0.5, 900], [1.5, 0], [1.8, -120], [2.2, -120], [2.6, 0], [4, 0]);
+    const pulled = await run(4, (t) => show(held(t) < 0 ? 1.5 - (0.3 * held(t)) / 120 : 0.5 + (900 - held(t)) / 900));
+    expect(held(pulled.times[0])).toBe(0);
   });
 
   it('leaves out other apps at the start and at the end', async () => {
     const y = path([3, 0], [4, 900], [6, 900]);
     const other = page(99, WIDTH, HEIGHT);
     const { times, still } = await run(8, (t) => (t < 2 || t > 6 ? other : at(y(t))));
-    expect(times.every((t) => t >= 2 && t <= 6)).toBe(true);
+    expect(times.every((t) => t >= 2 && t < 6.02)).toBe(true);
     expect(times.map(y).at(-1)).toBe(900);
     expect(still).toBe(2);
     // The usual half second of a closing menu is not worth mentioning.
@@ -129,6 +136,25 @@ describe('chooseMoments', () => {
     expect(ys).toContain(600);
     expect(ys).toContain(5000);
     expect(ys.at(-1)).toBe(5500);
+  });
+
+  it('takes the right pictures even when the browser is wrong about their times', async () => {
+    const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);
+    for (const late of [0, 0.05, 0.13, 0.2]) {
+      const ys = (await run(4.5, (t) => at(y(t)), 0.2, late)).times.map(y);
+      expect(ys[0]).toBeLessThan(5);
+      expect(ys.at(-1)).toBeGreaterThan(2095);
+      expect(holes(ys)).toBe(0);
+    }
+  });
+
+  it('gives up when a picture cannot be found again', async () => {
+    const y = path([1, 0], [2, 900], [3, 900]);
+    async function* frames(): AsyncGenerator<Frame> {
+      for (let time = 0; time < 3; time += 0.2) yield { time, strip: toStrip(at(y(time)), 1) };
+    }
+    const elsewhere = toStrip(at(5000), 1);
+    await expect(chooseMoments(frames(), async (time) => toStrip(at(y(time)), 1), async () => elsewhere)).rejects.toThrow('same picture');
   });
 
   it('looks more closely only where the page moves fast', async () => {
