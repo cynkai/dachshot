@@ -149,6 +149,20 @@ describe('arranging screenshots', () => {
     }
   });
 
+  test('is not put off by a message that comes in from another app', () => {
+    const tall = (y: number): Pixels => screen(content, y, 1200, chrome);
+    const notified = tall(900);
+    fill(notified, 8, 62, 304, 150, [250, 250, 252]);
+    for (const n of [0, 1, 2, 3, 4, 5]) line(notified, random(60 + n), 20, 70 + n * 23, 280);
+    // The first and the third one share just the rows over which the message lies.
+    const { order, joins } = align([tall(0), tall(500), notified, tall(1360)]).arrange();
+    expect(order).toEqual([0, 1, 2, 3]);
+    expect(joins.map((j) => j.offset)).toEqual([500, 400, 460]);
+    expect(joins.map((j) => j.confidence)).toEqual(['exact', 'exact', 'exact']);
+    // The third one comes into view below it.
+    expect(joins[1].seam - joins[1].offset).toBeGreaterThanOrEqual(212);
+  });
+
   test('is never certain because of a message that is there twice', () => {
     // The first screenshot ends with the message with which the second one begins, and nothing else is the same.
     const shot = (own: number, repeated: number[]): Pixels => {

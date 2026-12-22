@@ -41,6 +41,8 @@ const TRY_ALL_UP_TO = 8;
 const LIKELY = 10;
 /** How much better than any other a weak link has to be. */
 const AHEAD = 1.5;
+/** A message that just came in lies over this part of a phone's screen. */
+const NEWS = 0.19;
 
 export class Aligner {
   readonly images: Prepared[];
@@ -149,7 +151,7 @@ export class Aligner {
   }
 
   private connect(links: Link[]): Place[][] {
-    return connect(this.images.length, links, (a, b, offset) => this.contradicts(a, b, offset));
+    return connect(this.images.length, links, (a, b, offset, isCertain) => this.contradicts(a, b, offset, isCertain));
   }
 
   /**
@@ -351,10 +353,12 @@ export class Aligner {
 
   /**
    * True when two images would share a good part of the screen at this offset but show different things.
-   * What lies below a see-through bar looks different on every image, so that does not count.
+   * What lies below a see-through bar looks different on every image, so that does not count. And if the
+   * offset follows from a certain join, neither does the place where phones show messages that just came in.
    */
-  private contradicts(a: number, b: number, offset: number): boolean {
-    const { softTop: top, softBottom: bottom } = this.shared;
+  private contradicts(a: number, b: number, offset: number, isCertain: boolean): boolean {
+    const { softTop, softBottom: bottom } = this.shared;
+    const top = isCertain ? Math.max(softTop, Math.round(this.images[a].strip.rows * NEWS)) : softTop;
     const shared = this.images[a].strip.rows - top - bottom - Math.abs(offset);
     if (shared < 60) return false;
     const m = verify(this.images[a], this.images[b], offset, { ...this.shared, top, bottom }, 4, true);
@@ -444,7 +448,7 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
 }
 
 /** Joins images along the most reliable links and sorts each connected group from top to bottom. */
-function connect(n: number, links: Link[], contradicts: (a: number, b: number, offset: number) => boolean): Place[][] {
+function connect(n: number, links: Link[], contradicts: (a: number, b: number, offset: number, isCertain: boolean) => boolean): Place[][] {
   const parent = Array.from({ length: n }, (_, i) => i);
   const shift = new Array<number>(n).fill(0);
   const find = (i: number): number => {
@@ -455,7 +459,7 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
     return root;
   };
   const rank = (l: Link): number => (l.confidence === 'exact' ? 1e9 : 0) + l.match.score;
-  for (const { a, b, match } of [...links].sort((p, q) => rank(q) - rank(p))) {
+  for (const { a, b, match, confidence } of [...links].sort((p, q) => rank(q) - rank(p))) {
     const ra = find(a);
     const rb = find(b);
     if (ra === rb) continue;
@@ -463,7 +467,7 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
     const move = shift[a] + match.offset - shift[b];
     const upper = Array.from({ length: n }, (_, i) => i).filter((i) => find(i) === ra);
     const lower = Array.from({ length: n }, (_, i) => i).filter((i) => find(i) === rb);
-    if (upper.some((i) => lower.some((j) => (i !== a || j !== b) && contradicts(i, j, shift[j] + move - shift[i])))) continue;
+    if (upper.some((i) => lower.some((j) => (i !== a || j !== b) && contradicts(i, j, shift[j] + move - shift[i], confidence === 'exact')))) continue;
     parent[rb] = ra;
     shift[rb] = move;
   }
