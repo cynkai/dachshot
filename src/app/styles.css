@@ -296,6 +296,12 @@ h1.small {
   color: var(--soft);
 }
 
+/* The space around its words is there for a finger. The words themselves begin where the text does. */
+.facts .link {
+  margin: -8px -16px;
+  padding-inline: 16px;
+}
+
 .stopped {
   padding: 16px 18px;
   border-radius: 14px;
