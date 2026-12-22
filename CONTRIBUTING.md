@@ -38,9 +38,13 @@ If you change `src/core`, measure before and after:
 npm run bench               # draws 240 sequences the first time, then measures joins, in order and shuffled
 node bench/run.ts dev docs  # only the sequences whose name contains a word
 node bench/many.ts          # thirty screenshots of one page at a time
+node bench/hand.ts          # the same screenshots, cut out by hand. `window` cuts around the whole window, and `shuffled` mixes them
 node bench/hide.ts 1 60     # tapping one name or profile picture. Add `wide` for computers and tablets
 node bench/people.ts 1 12   # hiding everybody at once. The same goes for this one. `single` uses one screenshot per chat, and `others` draws chats that nothing should be adjusted to
+node bench/discussions.ts phone seed=1     # hiding everybody in public discussions on the web. Another seed takes others. `desktop` for computers
 node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it. Or screen=desktop, screen=tablet
 ```
 
 "Wrong without warning" has to stay at 0. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.
+
+`bench/discussions.ts` takes screenshots of what real people have written. They stay in `bench/.data`, which is not part of the repository. Please do not share them, and delete them when you are done.
