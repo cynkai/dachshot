@@ -142,9 +142,15 @@ describe('chooseMoments', () => {
     const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);
     for (const late of [-0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2]) {
       const ys = (await run(4.5, (t) => at(y(t)), 0.2, late)).times.map(y);
-      // Close enough is good enough in the middle, but not where nothing else shows the rest.
       expect([late, ys[0], ys.at(-1)]).toEqual([late, 0, 2100]);
       expect(holes(ys)).toBe(0);
+    }
+    // Pictures that share less than planned are harder to join.
+    const far = path([1, 0], [1.5, 500], [2.5, 500], [3, 1000], [4, 1000], [4.5, 1500], [5.5, 1500]);
+    for (const late of [-0.2, -0.1, 0.1, 0.2]) {
+      const ys = (await run(5.5, (t) => at(far(t)), 0.2, late)).times.map(far);
+      const steps = ys.slice(1).map((row, k) => Math.round(row - ys[k]));
+      expect([late, Math.max(...steps) <= 510]).toEqual([late, true]);
     }
   });
 

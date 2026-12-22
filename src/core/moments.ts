@@ -12,8 +12,9 @@ const SAMPLES = 10;
 /** Seconds between two frames, and how many of them a browser can be wrong about the time of a picture. */
 const FRAME = 1 / 60;
 const FRAMES_OFF = 18;
-/** Part of the screen by which a picture may be off if it has neighbours on both sides. They overlap by far more than that. */
+/** Part of the screen by which a picture may be off at most, and by how much it may be off without looking for a better one. */
 const TOLERANCE = 0.05;
+const NEAR = 0.01;
 
 /** The screen at one second of the recording. A small copy of it is enough. */
 export interface Frame {
@@ -108,8 +109,8 @@ export async function chooseMoments(
 }
 
 /**
- * Takes the picture of a chosen look, if need be some frames later or earlier. At both ends of the
- * page nothing else shows what is missing from it, so there it has to be at exactly the same place.
+ * Takes the picture of a chosen look, if need be some frames later or earlier. Between two others a
+ * few rows do not matter. At both ends of the page nothing else shows what is missing.
  */
 async function find(wanted: Look, bars: Bars, isEnd: boolean, take: (time: number) => Promise<Strip>): Promise<number> {
   let closest: { time: number; off: number } | undefined;
@@ -117,7 +118,7 @@ async function find(wanted: Look, bars: Bars, isEnd: boolean, take: (time: numbe
     const time = Math.max(0, wanted.time + FRAME * (k > FRAMES_OFF ? FRAMES_OFF - k : k));
     const off = rowsOff(rowLight(await take(time)), wanted.light, bars);
     if (off === null) continue;
-    if (off === 0 || !isEnd) return time;
+    if (off <= (isEnd ? 0 : wanted.light.length * NEAR)) return time;
     if (!closest || off < closest.off) closest = { time, off };
   }
   if (!closest) throw new Error('The recording did not show the same picture again');
