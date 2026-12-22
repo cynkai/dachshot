@@ -1,4 +1,4 @@
-import { type Box, busyCells, compare, components, DIFFERENCE, luminance, makePatch, type Patch, searchable, tall, wide } from './patch.ts';
+import { type Box, busyCells, compare, components, DIFFERENCE, findSame, luminance, makePatch, type Patch, searchable, tall, wide } from './patch.ts';
 import type { Place, Rect } from './plan.ts';
 import type { Pixels } from './types.ts';
 
@@ -26,6 +26,8 @@ export interface Found {
 interface Face extends Piece {
   /** Lines of text next to its upper half, which may be a name, a message or drawings on a wallpaper. */
   lines: Piece[];
+  /** What can be seen of the picture itself, in `around`. A bar may cover the rest. */
+  seen: Rect;
 }
 
 /** Everything that belongs to one person. */
@@ -86,11 +88,15 @@ export class People {
       const isLeft = x < width / 2;
       const start = Math.max(0, Math.floor(x - size * 0.2));
       const mask = new Mask(pixels, start, Math.min(width - start, Math.ceil(size * 1.4)), cell);
-      for (const y of mask.squares(x, size)) {
-        if (y + size / 2 < from || y + size / 2 > to) continue;
+      for (const y of mask.squares(x, size, from, to)) {
         const rect = { x: Math.max(0, x - cell), y: Math.max(0, y - cell), w: size + 2 * cell, h: size + 2 * cell };
         const lines = isLeft ? linesBeside(rect, letters, cell, width) : [];
-        this.faces.push({ ...cutOut(image, pixels, rect), lines: lines.map((line) => cutOut(image, pixels, line)) });
+        const piece = cutOut(image, pixels, rect);
+        const whole = center(piece.inner);
+        // Compressed pictures are not quite themselves right next to a bar.
+        const blur = Math.ceil(size * 0.04);
+        const [first, last] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
+        this.faces.push({ ...piece, lines: lines.map((line) => cutOut(image, pixels, line)), seen: { ...whole, y: first, h: last - first } });
       }
     }
   }
@@ -114,8 +120,10 @@ export class People {
 
   groups(): Found[] {
     const people: (Person & { patch: Patch | null })[] = [];
-    for (const face of this.faces) {
-      const known = people.find((p) => sameAs(p.patch, p.faces[0], face));
+    const isWhole = (face: Face): boolean => face.seen.h === center(face.inner).h;
+    // First those that can be seen as a whole, so that the others have something to be compared with.
+    for (const face of [...this.faces.filter(isWhole), ...this.faces.filter((f) => !isWhole(f))]) {
+      const known = people.find((p) => sameAs(p.patch, p.faces[0], face)) ?? (isWhole(face) ? undefined : people.find((p) => showsPart(p.faces[0], face)));
       if (known) known.faces.push(face);
       else people.push({ faces: [face], names: [], patch: makePatch(face.around, center(face.inner)) });
     }
@@ -194,18 +202,26 @@ class Mask {
     return (sum(x1, y1) - sum(x0, y1) - sum(x1, y0) + sum(x0, y0)) / Math.max(1, (w * h) / this.cell ** 2);
   }
 
-  /** The rows at which a painted square of the given size stands by itself. */
-  squares(x: number, size: number): number[] {
+  /** The rows at which a painted square of the given size stands by itself. Bars may cover almost half of it: only what is between two rows counts. */
+  squares(x: number, size: number, from: number, to: number): number[] {
     const { cell } = this;
     const found: { y: number; score: number }[] = [];
     const rim = Math.max(2, Math.round(size / cell / 14)) * cell;
-    for (let y = rim; y + size + rim < this.rows * cell; y += cell) {
-      const inside = this.share(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7);
+    /** Mean of what can be seen of some rectangles. */
+    const seen = (...parts: [x: number, y: number, w: number, h: number][]): number => {
+      const open = parts.map(([dx, y, w, h]) => ({ dx, w, top: Math.max(y, from), end: Math.min(y + h, to), h })).filter(({ top, end, h }) => end - top >= h / 2);
+      return open.reduce((sum, { dx, w, top, end }) => sum + this.share(x + dx, top, w, end - top), 0) / Math.max(1, open.length);
+    };
+    const [first, last] = [Math.max(rim, from - size / 2), Math.min(this.rows * cell - size - rim, to - size / 2)];
+    for (let y = Math.ceil(first / cell) * cell; y < last; y += cell) {
+      const inside = seen([size * 0.15, y + size * 0.15, size * 0.7, size * 0.7]);
       if (inside < 0.6) continue;
       // The first and the last rows of a round picture are short, so this looks at their middle.
-      const ends = (this.share(x + size * 0.35, y, size * 0.3, rim) + this.share(x + size * 0.35, y + size - rim, size * 0.3, rim)) / 2;
-      const beyond = (this.share(x + size * 0.2, y - rim, size * 0.6, rim) + this.share(x + size * 0.2, y + size, size * 0.6, rim)) / 2;
+      const ends = seen([size * 0.35, y, size * 0.3, rim], [size * 0.35, y + size - rim, size * 0.3, rim]);
+      const beyond = seen([size * 0.2, y - rim, size * 0.6, rim], [size * 0.2, y + size, size * 0.6, rim]);
       if (ends < 0.45 || beyond > 0.45) continue;
+      // There is a little space next to every profile picture. Anything wider is something else.
+      if (seen([size + cell, y + size * 0.2, size * 0.12, size * 0.6]) > 0.5) continue;
       found.push({ y, score: inside + ends - beyond });
     }
     found.sort((a, b) => b.score - a.score);
@@ -291,6 +307,12 @@ function sameAs(patch: Patch | null, original: Piece, piece: Piece): boolean {
     }
   }
   return false;
+}
+
+/** Whether another picture contains what a bar leaves of this one. */
+function showsPart(whole: Face, { around, seen, inner }: Face): boolean {
+  const patch = seen.h > inner.h * 0.25 ? makePatch(around, seen) : null;
+  return patch !== null && findSame(searchable(whole.around), patch).length > 0;
 }
 
 /**

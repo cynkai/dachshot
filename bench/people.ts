@@ -19,6 +19,7 @@ const TREATMENTS = ['png', 'jpeg', 'messenger'] as const;
 
 interface Spot extends Rect {
   kind: 'picture' | 'name' | 'text';
+  who: string;
   whole: boolean;
 }
 
@@ -33,7 +34,7 @@ function chat(style: Style, seed: number): string {
     const dots = Array.from({ length: 6 }, () => `radial-gradient(circle at ${q() * 100}% ${q() * 100}%, hsl(${q() * 360} 60% ${25 + q() * 60}%) ${8 + q() * 20}%, transparent ${30 + q() * 20}%)`);
     return `background:${dots.join(',')}, hsl(${q() * 360} 40% ${40 + q() * 40}%)`;
   };
-  const face = (who: number): string => `<i data-kind="picture" style="${picture(who)}">${photos ? '' : NAMES[who][0]}</i>`;
+  const face = (who: number): string => `<i data-kind="picture" data-who="${who}" style="${picture(who)}">${photos ? '' : NAMES[who][0]}</i>`;
   const text = (): string => Array.from({ length: 1 + Math.floor(r() * (r() < 0.3 ? 16 : 5)) }, () => pick(WORDS)).join(' ');
   const time = (): string => `${1 + Math.floor(r() * 12)}:${String(Math.floor(r() * 60)).padStart(2, '0')}`;
   const name = (who: number): string => `<b data-kind="name">${NAMES[who]}</b>`;
@@ -76,7 +77,7 @@ const [first = 1, last = 12] = process.argv.slice(2).map(Number);
 const verbose = process.argv.includes('-v');
 const jobs = STYLES.flatMap((style) => Array.from({ length: last - first + 1 }, (_, k) => ({ style, seed: first + k })));
 const browser = await launch();
-const total = new Map<string, { faces: number; found: number; names: number; named: number; stray: number; text: number; people: number; ms: number }>();
+const total = new Map<string, { faces: number; found: number; names: number; named: number; stray: number; text: number; counted: number; chats: number; ms: number }>();
 await Promise.all(
   Array.from({ length: 5 }, async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
@@ -98,7 +99,7 @@ await Promise.all(
             const range = document.createRange();
             range.selectNodeContents(e);
             const boxes = e.dataset.kind === 'picture' ? [e.getBoundingClientRect()] : [...range.getClientRects()];
-            return boxes.map((b) => ({ kind: e.dataset.kind, x: b.x, y: b.y, w: b.width, h: b.height }));
+            return boxes.map((b) => ({ kind: e.dataset.kind, who: e.dataset.who, x: b.x, y: b.y, w: b.width, h: b.height }));
           });
         }, shot * device.height * 0.62)) as Spot[];
         let png = await page.screenshot({ type: 'png' });
@@ -115,15 +116,22 @@ await Promise.all(
         );
         images.push(image);
       }
+      const [top, bottom] = [88, 78].map((bar) => (bar * images[0].width) / device.width);
       const started = performance.now();
       for (const image of images) people.look(image);
-      images.forEach((image, k) => people.add(k, image));
+      images.forEach((image, k) => people.add(k, image, top, image.height - bottom));
       const groups = people.groups();
       ms += performance.now() - started;
-      const t = total.get(style) ?? { faces: 0, found: 0, names: 0, named: 0, stray: 0, text: 0, people: 0, ms: 0 };
+      const t = total.get(style) ?? { faces: 0, found: 0, names: 0, named: 0, stray: 0, text: 0, counted: 0, chats: 0, ms: 0 };
       total.set(style, t);
       t.ms = Math.max(t.ms, ms / 3);
       const [faces, names] = [groups.flatMap((g) => g.faces), groups.flatMap((g) => g.names)];
+      // Everybody of whom at least half a picture can be seen somewhere.
+      const visible = real.flat().filter((s) => s.kind === 'picture' && s.y + s.h / 2 >= top && s.y + s.h / 2 <= images[0].height - bottom);
+      const present = new Set(visible.map((s) => s.who)).size;
+      t.chats++;
+      const counted = groups.length === present;
+      if (counted) t.counted++;
       const before = { ...t };
       real.forEach((spots, image) => {
         const here = (list: typeof faces): Rect[] => list.filter((p) => p.image === image).map((p) => p.rect);
@@ -134,8 +142,8 @@ await Promise.all(
         }
         for (const h of [...here(faces), ...here(names)]) if (!spots.some((s) => covers(s, h, 0.2) || covers(h, s, 0.3))) t.stray++;
       });
-      if (verbose && (t.found - before.found < t.faces - before.faces || t.named - before.named < t.names - before.names || t.text > before.text)) {
-        console.log(`${style}-${seed} ${treatment}: pictures ${t.found - before.found}/${t.faces - before.faces} names ${t.named - before.named}/${t.names - before.names} text ${t.text - before.text}`);
+      if (verbose && (!counted || t.found - before.found < t.faces - before.faces || t.named - before.named < t.names - before.names || t.text > before.text || t.stray > before.stray)) {
+        console.log(`${style}-${seed} ${treatment}: pictures ${t.found - before.found}/${t.faces - before.faces} names ${t.named - before.named}/${t.names - before.names} text ${t.text - before.text} other ${t.stray - before.stray} people ${groups.length}/${present}`);
         mkdirSync('bench/.out', { recursive: true });
         pictures.forEach((png, k) => writeFileSync(`bench/.out/people-${style}-${seed}-${k}.png`, png));
       }
@@ -144,4 +152,4 @@ await Promise.all(
   }),
 );
 await browser.close();
-for (const [style, t] of total) console.log(`${style.padEnd(10)} pictures found ${t.found}/${t.faces}   names found ${t.named}/${t.names}   messages hidden by mistake ${t.text}   other things hidden ${t.stray}   ${t.ms.toFixed(0)} ms per screenshot`);
+for (const [style, t] of total) console.log(`${style.padEnd(10)} pictures found ${t.found}/${t.faces}   names found ${t.named}/${t.names}   messages hidden by mistake ${t.text}   other things hidden ${t.stray}   people counted right in ${t.counted}/${t.chats} chats   ${t.ms.toFixed(0)} ms per screenshot`);

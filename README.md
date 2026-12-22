@@ -42,7 +42,7 @@ Measured on test screens that played no part in the development:
 | Wrong joins that were called certain | **0** |
 | Joins that you would be asked to check | 86, of which 77 were right |
 | Everybody at once: profile pictures hidden | 2,894 of 2,894 |
-| Everybody at once: names hidden | 2,713 of 2,744 |
+| Everybody at once: names hidden | 2,732 of 2,744 |
 | Tapping one: identical names and pictures found | 2,271 of 2,281 |
 | Tapping one: others hidden by mistake | 3 of 17,526 |
 

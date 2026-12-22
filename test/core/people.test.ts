@@ -95,6 +95,26 @@ describe('finding the people in a chat', () => {
     expect(find([blank(400, 740)])).toEqual([]);
   });
 
+  test('recognises somebody whose picture is almost half below a bar', () => {
+    const shots = [chat(8), chat(9)];
+    // The upper bar ends within the picture at row 130, the lower one starts within the one at row 610.
+    for (const shot of shots) {
+      fill(shot, 0, 0, 400, 146, [250, 250, 250]);
+      fill(shot, 0, 632, 400, 108, [250, 250, 250]);
+    }
+    const found = find(shots, 146, 632);
+    expect(found.map((p) => rows(p.faces).map((y) => Math.round(y / 10) * 10))).toEqual([[260, 260, 610, 610], [370, 370], [130, 130, 480, 480]]);
+    for (const y of rows(found.flatMap((p) => p.faces))) expect(SPEAKERS.some(([, at]) => Math.abs(at - y) <= 3)).toBe(true);
+  });
+
+  test('takes nothing wide for a picture, even if a bar covers its upper half', () => {
+    const shot = chat(10);
+    fill(shot, 12, 100, 180, 72, [180, 140, 90]);
+    fill(shot, 0, 0, 400, 146, [250, 250, 250]);
+    expect(rows(find([shot, chat(11)], 146, 700)[1].faces)).not.toContain(expect.closeTo(130, -1));
+    expect(find([shot, chat(11)], 146, 700).flatMap((p) => p.faces).filter((f) => f.image === 0 && f.rect.y < 200)).toEqual([]);
+  });
+
   test('only looks between the bars', () => {
     const found = find([chat(8), chat(9)], 100, 460);
     expect(rows(found.flatMap((p) => p.faces)).every((y) => y > 100 && y < 440)).toBe(true);
