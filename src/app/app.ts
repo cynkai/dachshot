@@ -2,7 +2,7 @@ import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Offset } from '../core/layout.ts';
 import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
-import type { Arranged } from '../worker/protocol.ts';
+import type { Arranged, Found } from '../worker/protocol.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
@@ -446,24 +446,26 @@ export class App {
     toast(t.searching, [], true);
     return this.inTurn(async () => {
       const doc = this.doc!;
-      const people = withoutHalves(await this.client.call('people', [doc.ids, columnsOf(doc)]), doc);
+      const { people: all, title } = await this.client.call('people', [doc.ids, columnsOf(doc)]);
+      const people = withoutHalves(all, doc);
       if (this.mode !== 'hide') return;
       const covered = coversOf(doc);
       const isNew = ({ image, rect }: Place): boolean => !covered.some((c) => c.image === image && Math.abs(c.x - rect.x) < rect.h * 0.4 && Math.abs(c.y - rect.y) < rect.h * 0.4);
-      const items = people.flatMap(({ faces, names, tone, nameTone }) =>
-        [
-          { places: faces.filter(isNew), tone },
-          { places: names.filter(isNew), tone: nameTone },
-        ]
+      const itemsFor = (found: Found[]): HiddenItem[] =>
+        found
+          .map(({ places, tone }) => ({ places: places.filter(isNew), tone }))
           .filter(({ places }) => places.length > 0)
-          .map((found): HiddenItem => ({ ...found, group: this.nextGroup++, style: this.style, origin: found.places[0], everywhere: true })),
-      );
-      if (items.length === 0) {
-        toast(people.length > 0 ? t.peopleHiddenAlready : t.nobody);
+          .map((one) => ({ ...one, group: this.nextGroup++, style: this.style, origin: one.places[0], everywhere: true }));
+      const items = itemsFor(people.flatMap(({ faces, names, tone, nameTone }) => [{ places: faces, tone }, { places: names, tone: nameTone }]));
+      // The name of the other person can be in the title and nowhere else.
+      const above = itemsFor([title]);
+      if (items.length + above.length === 0) {
+        toast(people.length > 0 || title.places.length > 0 ? t.peopleHiddenAlready : t.nobody);
         return;
       }
-      this.commit({ ...doc, hidden: [...doc.hidden, ...items] });
-      toast(t.peopleHidden(people.length, this.countShown(items)), [{ label: t.undo, run: () => void this.undo() }]);
+      this.commit({ ...doc, hidden: [...doc.hidden, ...above, ...items] });
+      const advice = people.some(({ names }) => names.length > 0) ? t.lookThrough : t.noNames;
+      toast(people.length > 0 ? `${t.peopleHidden(people.length, this.countShown(items))} ${advice}` : t.titleHidden, [{ label: t.undo, run: () => void this.undo() }]);
     });
   }
 

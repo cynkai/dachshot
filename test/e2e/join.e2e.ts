@@ -282,14 +282,15 @@ describe('hiding', () => {
         await page.locator('.tools > button').click();
         await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
         const numbers = (await page.textContent('.toast p'))!.match(/\d+/g)!.map(Number);
+        numbers.push(await page.locator('.strip .cover').count());
         // Undo brings everybody back.
         await page.locator('.toast button').click();
         await page.waitForFunction(() => document.querySelectorAll('.strip .cover').length === 0);
         return numbers.sort((a, b) => a - b);
       }),
     );
-    // Three people, who begin to speak twelve times.
-    expect(found).toEqual(Array(4).fill([3, 24]));
+    // Three people, who begin to speak twelve times. The title of the chat is hidden with them.
+    expect(found).toEqual(Array(4).fill([3, 24, 25]));
   });
 
   it('finds an initial on a plain colour at once, in the sample of every language', async () => {

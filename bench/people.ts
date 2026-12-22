@@ -10,6 +10,7 @@ import { isMainThread, parentPort } from 'node:worker_threads';
 import { phoneWidth } from '../src/core/patch.ts';
 import { People } from '../src/core/people.ts';
 import type { Rect } from '../src/core/plan.ts';
+import { titleIn } from '../src/core/title.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
@@ -107,7 +108,7 @@ function chat(style: Style, seed: number): string {
     discord: `<s style="left:14px">☰</s><div style="text-align:left;padding-left:44px"><b data-kind="title"># ${room}</b></div>${icons}`,
     wechat: `<s style="left:12px">‹</s><b data-kind="title">${room}(${people.length + 1})</b><s style="right:14px">···</s>`,
     imessage: `<s style="left:12px;color:#0b84fe">‹ 12</s><b data-kind="title" style="font-size:12px">${room} ›</b>`,
-    telegram: `<s style="left:12px">‹ 12</s><div style="line-height:1.1;margin-top:-4px"><b data-kind="title">${room}</b><br><small>${people.length + 1} members, 2 online</small></div>`,
+    telegram: `<s style="left:12px">‹ 12</s><div style="line-height:1.1;margin-top:-4px"><b data-kind="title">${room}</b><br><small data-kind="title">${people.length + 1} members, 2 online</small></div>`,
     instagram: `<s style="left:12px">‹</s><i data-kind="picture" data-who="room" style="position:absolute;left:40px;top:50px;background:linear-gradient(135deg,#f9a,#639)"></i><div style="text-align:left;padding-left:78px"><b data-kind="title">${room}</b></div>${icons}`,
     slack: `<s style="left:14px">‹</s><div style="text-align:left;padding-left:44px"><b data-kind="title"># ${room}</b></div>${icons}`,
     x: `<s style="left:14px">←</s><div style="text-align:left;padding-left:52px"><b data-kind="title">Post</b></div>`,
@@ -164,7 +165,7 @@ async function draw(jobs: { style: Style; seed: number }[], wide: boolean): Prom
         const page = await context.newPage();
         await page.setContent(chat(style, seed));
         if (wide) {
-          await page.addStyleTag({ content: `body{padding-left:${BESIDE}px}header,footer{left:${BESIDE}px}aside{position:fixed;left:0;top:0;bottom:0;width:${BESIDE - 1}px;background:#f4f5f7;border-right:1px solid #ddd;color:#222}aside div{display:flex;gap:10px;padding:10px}aside s{width:40px;height:40px;border-radius:50%;background:#7a9}.row{padding:0 16px}` });
+          await page.addStyleTag({ content: `body{padding-left:${BESIDE}px}header,footer{left:${BESIDE}px}header em{display:none}aside{position:fixed;left:0;top:0;bottom:0;width:${BESIDE - 1}px;background:#f4f5f7;border-right:1px solid #ddd;color:#222}aside div{display:flex;gap:10px;padding:10px}aside s{width:40px;height:40px;border-radius:50%;background:#7a9}.row{padding:0 16px}` });
           await page.evaluate((names) => document.body.insertAdjacentHTML('beforeend', `<aside>${names.map((n) => `<div><s></s><div>${n}</div></div>`).join('')}</aside>`), NAMES);
         }
         const dir = folder(style, seed, wide);
@@ -202,7 +203,7 @@ async function draw(jobs: { style: Style; seed: number }[], wide: boolean): Prom
   await browser.close();
 }
 
-const NOTHING = { faces: 0, found: 0, names: 0, named: 0, partly: 0, titles: 0, titled: 0, text: 0, stray: 0, counted: 0, chats: 0, ms: 0 };
+const NOTHING = { faces: 0, found: 0, names: 0, named: 0, partly: 0, titles: 0, titled: 0, buttons: 0, text: 0, stray: 0, counted: 0, chats: 0, ms: 0 };
 type Counts = typeof NOTHING;
 
 function evaluate(dir: string): { chat: Omit<Chat, 'spots'>; counts: Counts; missed: string[] } {
@@ -221,11 +222,17 @@ function evaluate(dir: string): { chat: Omit<Chat, 'spots'>; counts: Counts; mis
   const visible = real.flat().filter((s) => s.kind === 'picture' && s.who !== 'room' && s.y + s.h / 2 >= told.top && s.y + s.h / 2 <= images[0].height - told.bottom);
   if (groups.length === new Set(visible.map((s) => s.who)).size) t.counted++;
   const missed: string[] = [];
+  const titles = images.map((image) => titleIn(image, told.top, phone));
   real.forEach((spots, image) => {
     const here = (list: typeof faces): Rect[] => list.filter((p) => p.image === image).map((p) => p.rect);
     for (const s of spots.filter((spot) => spot.whole)) {
       const miss = (what: string): void => void missed.push(`${what} ${image}.png at ${Math.round(s.x)},${Math.round(s.y)}`);
-      if (s.kind === 'picture' && s.who !== 'room') {
+      if (s.kind === 'title' || s.who === 'room') {
+        t.titles++;
+        const ink = s.kind === 'title' ? inkOf(images[image], s) : s;
+        if (titles[image].some((h) => h.x <= ink.x + 1 && h.x + h.w >= ink.x + ink.w - 1 && covers(h, ink, 0.9))) t.titled++;
+        else miss(s.kind === 'title' ? 'title' : 'picture of the group');
+      } else if (s.kind === 'picture') {
         t.faces++;
         if (here(faces).some((h) => covers(h, s))) t.found++;
         else miss('picture');
@@ -240,6 +247,7 @@ function evaluate(dir: string): { chat: Omit<Chat, 'spots'>; counts: Counts; mis
       }
       if (s.kind === 'text' && here([...names, ...faces]).some((h) => covers(h, s, 0.3))) (t.text++, miss('message hidden'));
     }
+    for (const h of titles[image]) if (!spots.some((s) => (s.kind === 'title' || s.who === 'room') && (covers(s, h, 0.2) || covers(h, s, 0.3)))) (t.buttons++, missed.push(`button hidden ${image}.png at ${Math.round(h.x)},${Math.round(h.y)} ${Math.round(h.w)}x${Math.round(h.h)}`));
     for (const h of [...here(faces), ...here(names)]) if (!spots.some((s) => covers(s, h, 0.2) || covers(h, s, 0.3))) t.stray++;
   });
   return { chat: told, counts: t, missed };
@@ -260,7 +268,7 @@ if (isMainThread) {
   const results = await runPool<string, ReturnType<typeof evaluate>>(import.meta.filename, jobs.map(({ style, seed }) => folder(style, seed, wide)));
   const sum = (list: typeof results): Counts => list.reduce((all, { counts }) => Object.fromEntries(Object.entries(all).map(([key, n]) => [key, key === 'ms' ? Math.max(n, counts.ms) : n + counts[key as keyof Counts]])) as Counts, NOTHING);
   const line = (name: string, t: Counts): void =>
-    console.log(`${name.padEnd(9)} pictures ${t.found}/${t.faces}   names ${t.named}/${t.names}, ${t.partly} only in part   messages hidden by mistake ${t.text}   other things ${t.stray}   people counted right in ${t.counted}/${t.chats}   ${t.ms.toFixed(0)} ms per screenshot`);
+    console.log(`${name.padEnd(9)} pictures ${t.found}/${t.faces}   names ${t.named}/${t.names}, ${t.partly} only in part   titles ${t.titled}/${t.titles}, ${t.buttons} buttons   messages hidden by mistake ${t.text}   other things ${t.stray}   people counted right in ${t.counted}/${t.chats}   ${t.ms.toFixed(0)} ms per screenshot`);
   for (const style of STYLES) line(style, sum(results.filter((r) => r.chat.style === style)));
   line('all', sum(results));
   if (process.argv.includes('-v')) for (const { chat: { style, seed, treatment }, missed } of results) if (missed.length > 0) console.log(`  ${style}-${seed} [${treatment}] ${missed.join('; ')}`);
