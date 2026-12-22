@@ -443,7 +443,7 @@ export class App {
     const next = (): void => this.showJoin(open[0]);
     const facts: Node[] = [];
     if (doc.order.length === 1) facts.push(h('p', {}, t.addMore));
-    else if (open.length === 0) facts.push(h('p', { class: 'fact fact-good' }, icon('check'), t.allCertain));
+    else if (open.length === 0) facts.push(h('p', { class: 'fact fact-good' }, icon('check'), doc.joins.every((j) => j.confidence === 'exact') ? t.allCertain : t.allChecked));
     if (checks > 0) facts.push(h('button', { type: 'button', class: 'fact fact-check', onclick: next }, icon('question'), h('span', {}, t.toCheck(checks))));
     if (gaps > 0) facts.push(h('button', { type: 'button', class: 'fact fact-gap', onclick: () => this.showJoin(open.find((k) => doc.joins[k].confidence === 'none')!) }, icon('gap'), h('span', {}, t.missing(gaps))));
     if (doc.duplicates.length > 0) facts.push(h('p', { class: 'hint' }, t.duplicates(doc.duplicates.length)));

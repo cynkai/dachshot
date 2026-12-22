@@ -1,10 +1,10 @@
 import type { Strings } from './en.ts';
 
 export const ja: Strings = {
-  title: '何枚ものスクリーンショットを、長い1枚に',
+  title: '何枚ものスクショを、\n長い1枚に',
   intro: '少しずつ重なるように撮ったスクリーンショットを、順番を気にせず追加してください。合う位置を見つけてつなぎ、繰り返し写るバーを取り除き、抜けている部分があればお知らせします。',
-  choose: 'スクリーンショットを選ぶ',
-  dropHint: 'ここにドロップ、または貼り付けもできます',
+  choose: '画像を選ぶ',
+  dropHint: 'ドロップや貼り付けもできます',
   dropNow: '犬の上にドロップしてください',
   recording: '画面収録の動画も使えます。',
   sample: 'サンプルで試す',
@@ -16,10 +16,11 @@ export const ja: Strings = {
   arranging: '合う位置を探しています',
   cancel: 'キャンセル',
 
-  joined: (n) => (n === 1 ? 'スクリーンショットが1枚あります' : `${n}枚のスクリーンショットをつなぎました`),
+  joined: (n) => (n === 1 ? '画像が1枚あります' : `${n}枚をつなぎました`),
   addMore: '前後に続くスクリーンショットを追加してください。',
   size: (w, h) => `${w.toLocaleString('ja')} × ${h.toLocaleString('ja')} ピクセル`,
   allCertain: 'すべてのつなぎ目が確実です。',
+  allChecked: '不確かなつなぎ目をすべて確認しました。',
   toCheck: (n) => `確認が必要なつなぎ目 ${n}か所`,
   missing: (n) => `抜けている可能性がある場所 ${n}か所`,
   duplicates: (n) => `${n}枚は、内容がすべてほかの画像に含まれているため除きました。`,

@@ -1,7 +1,7 @@
 import type { Strings } from './en.ts';
 
 export const zh: Strings = {
-  title: '把多张截图拼成一张长图',
+  title: '把多张截图\n拼成一张长图',
   intro: '截图时让相邻两张稍微重叠，然后不分顺序地全部放进来。Dachshot 会找到吻合的位置，去掉重复的上下栏，并在缺少内容时提醒你。',
   choose: '选择截图',
   dropHint: '也可以拖到这里或直接粘贴',
@@ -20,6 +20,7 @@ export const zh: Strings = {
   addMore: '请继续添加前后相连的截图。',
   size: (w, h) => `${w.toLocaleString('zh')} × ${h.toLocaleString('zh')} 像素`,
   allCertain: '所有接缝都已确定。',
+  allChecked: '不确定的接缝都已检查。',
   toCheck: (n) => `${n} 处接缝需要确认`,
   missing: (n) => `${n} 处可能缺少内容`,
   duplicates: (n) => `有 ${n} 张截图的内容已全部包含在其他截图中，因此没有使用。`,

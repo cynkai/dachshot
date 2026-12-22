@@ -41,7 +41,7 @@ async function start(): Promise<void> {
   const app = new App();
   const page = h('div', { class: 'page' });
   const draw = (): void => {
-    document.title = `Dachshot · ${t.title}`;
+    document.title = `Dachshot · ${t.title.replace('\n', ' ')}`;
     page.replaceChildren(header(() => (app.render(), draw())), app.element);
   };
   draw();

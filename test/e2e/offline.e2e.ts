@@ -90,7 +90,7 @@ describe('the first page', () => {
     const page = await open({ locale: 'ja-JP' }, '');
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('ja');
     await page.selectOption('.top select', 'ko');
-    expect(await page.textContent('h1')).toBe('스크린샷 여러 장을 긴 사진 한 장으로');
+    expect(await page.textContent('h1')).toBe('스크린샷 여러 장을\n긴 사진 한 장으로');
     await page.reload();
     await page.waitForSelector('.drop');
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('ko');

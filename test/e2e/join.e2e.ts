@@ -113,7 +113,7 @@ describe('joining', () => {
     expect(await page.textContent('.join-state')).toContain('No overlap was found');
     await page.getByRole('button', { name: 'Looks right' }).click();
     await page.waitForSelector('.join-dialog', { state: 'detached' });
-    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    expect(await page.textContent('.facts')).toBe('You have checked every join that was not certain.');
     // The mark stays in the picture until somebody takes it out.
     expect(await page.locator('.strip .mark').count()).toBe(1);
     await openSave(page);

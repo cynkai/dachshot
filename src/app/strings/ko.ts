@@ -1,7 +1,7 @@
 import type { Strings } from './en.ts';
 
 export const ko: Strings = {
-  title: '스크린샷 여러 장을 긴 사진 한 장으로',
+  title: '스크린샷 여러 장을\n긴 사진 한 장으로',
   intro: '조금씩 겹치게 찍은 스크린샷을 순서 상관없이 넣으세요. 맞는 자리를 찾아 잇고, 반복되는 위아래 막대는 지우고, 빠진 부분이 있으면 알려 드립니다.',
   choose: '스크린샷 고르기',
   dropHint: '여기에 끌어다 놓거나 붙여 넣어도 됩니다',
@@ -20,6 +20,7 @@ export const ko: Strings = {
   addMore: '앞뒤로 이어지는 스크린샷을 더 넣어 주세요.',
   size: (w, h) => `${w.toLocaleString('ko')} × ${h.toLocaleString('ko')} 픽셀`,
   allCertain: '이음새가 모두 확실합니다.',
+  allChecked: '확실하지 않던 이음새를 모두 확인했습니다.',
   toCheck: (n) => `확인할 이음새 ${n}곳`,
   missing: (n) => `빠진 내용이 있을 수 있는 곳 ${n}곳`,
   duplicates: (n) => `스크린샷 ${n}장은 모든 내용이 다른 사진에 있어서 뺐습니다.`,

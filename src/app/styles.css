@@ -145,9 +145,10 @@ button.primary:hover:not(:disabled) {
 
 button.big {
   min-height: 56px;
-  padding-inline: 1.4em;
+  padding-inline: 1.3em;
   border-radius: 16px;
   font-size: 1.1rem;
+  white-space: nowrap;
 }
 
 button.round {
@@ -233,10 +234,11 @@ main {
 }
 
 h1 {
-  font-size: clamp(1.9rem, 1.2rem + 3.2vw, 3.3rem);
+  font-size: clamp(1.9rem, 1.3rem + 2.2vw, 2.8rem);
   font-weight: 800;
   line-height: 1.12;
   letter-spacing: -0.03em;
+  white-space: pre-line;
   text-wrap: balance;
 }
 
@@ -401,6 +403,10 @@ body[data-stage='empty'] .dog {
   border-radius: 20px;
   background: var(--paper);
   text-align: center;
+}
+
+.drop p {
+  text-wrap: balance;
 }
 
 .drop-now {
@@ -1011,6 +1017,35 @@ progress {
 /* Small screens: the actions move to the bottom, where the thumb is. */
 
 @media (max-width: 859px) {
+  /* The button comes before the small print, so that it can be seen without scrolling. */
+  body[data-stage='empty'] main {
+    gap: 14px;
+  }
+
+  body[data-stage='empty'] .words {
+    display: contents;
+  }
+
+  body[data-stage='empty'] .stage {
+    order: 1;
+    margin-block: 6px 14px;
+  }
+
+  body[data-stage='empty'] .privacy {
+    order: 2;
+  }
+
+  .drop {
+    align-content: start;
+    min-height: 17rem;
+    padding: 2.6rem 10px;
+  }
+
+  .drop .big {
+    padding-inline: 1em;
+    font-size: 1.02rem;
+  }
+
   body[data-stage='ready'] .page {
     padding-bottom: calc(120px + env(safe-area-inset-bottom));
   }

@@ -2,7 +2,7 @@ const many = (n: number, one: string, more: string): string => `${n.toLocaleStri
 
 /** English is the reference. Every other language has to offer the same entries. */
 export const en = {
-  title: 'Many screenshots in. One long image out.',
+  title: 'Many screenshots in.\nOne long image out.',
   intro: 'Take screenshots that overlap a little and add them in any order. Dachshot finds where they fit, removes the bars that repeat, and tells you when a part is missing.',
   choose: 'Choose screenshots',
   dropHint: 'or drop or paste them here',
@@ -21,6 +21,7 @@ export const en = {
   addMore: 'Add the screenshots that come before or after it.',
   size: (w: number, h: number) => `${w.toLocaleString('en')} × ${h.toLocaleString('en')} pixels`,
   allCertain: 'Every join is certain.',
+  allChecked: 'You have checked every join that was not certain.',
   toCheck: (n: number) => many(n, 'join to check', 'joins to check'),
   missing: (n: number) => (n === 1 ? 'Something may be missing in one place' : `Something may be missing in ${n} places`),
   duplicates: (n: number) => `${many(n, 'screenshot was', 'screenshots were')} left out, because other ones already show everything on it.`,
