@@ -23,6 +23,8 @@ const copies = (page: Page): Promise<{ name: string; entries: { address: string;
     }
     return found;
   }, PREFIX);
+/** Only the names. Opening a copy that is just being removed would make a new one. */
+const names = (page: Page): Promise<string[]> => page.evaluate(async (prefix) => (await caches.keys()).filter((name) => name.startsWith(prefix)), PREFIX);
 /** Waits until everything on the screen has been written down, which is when nothing has changed for a while. */
 async function written(page: Page, pictures: number): Promise<void> {
   await expect.poll(async () => (await copies(page)).map(({ entries }) => entries.length), { timeout: 8000 }).toEqual([pictures + 1]);
@@ -76,13 +78,13 @@ describe('when the page is loaded again', () => {
     await written(page, 3);
     await page.getByRole('button', { name: 'Start over' }).click();
     await page.waitForSelector('.drop');
-    await expect.poll(() => copies(page)).toEqual([]);
+    await expect.poll(() => names(page)).toEqual([]);
     // Until it is brought back.
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
     await page.waitForSelector('.strip');
     await written(page, 3);
     await page.getByRole('button', { name: 'Start over' }).click();
-    await expect.poll(() => copies(page)).toEqual([]);
+    await expect.poll(() => names(page)).toEqual([]);
     await page.reload();
     await page.waitForSelector('.drop');
     expect(await page.locator('.toast').count()).toBe(0);
@@ -99,7 +101,7 @@ describe('when the page is loaded again', () => {
     await page.reload();
     await page.waitForFunction(() => document.querySelector('.toast p')?.textContent === 'Your work could not be brought back.');
     expect(await page.locator('.drop').count()).toBe(1);
-    await expect.poll(() => copies(page)).toEqual([]);
+    await expect.poll(() => names(page)).toEqual([]);
     await add(page, shots.slice(0, 2));
     await written(page, 2);
   });

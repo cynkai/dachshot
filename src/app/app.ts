@@ -47,6 +47,9 @@ export class App {
   /** The pictures the worker currently compares, and in which direction. */
   private known: { ids: number[]; turned: boolean } = { ids: [], turned: false };
   private last: Promise<void> = Promise.resolve();
+  /** Whether somebody is about to press one of the buttons below the headline, and what has to be shown there afterwards. */
+  private isPressing = false;
+  private waiting: Node[] | null = null;
 
   constructor() {
     this.preview = new Preview({
@@ -78,7 +81,32 @@ export class App {
       },
     });
     this.element.append(this.words, this.stage, this.picker);
+    this.keepPressed();
     this.render();
+  }
+
+  /** A button that is replaced after a finger came down on it, and before it is gone, is never clicked. So whatever is new has to wait that long. */
+  private keepPressed(): void {
+    let press = 0;
+    const letGo = (): void => {
+      this.isPressing = false;
+      const words = this.waiting;
+      this.waiting = null;
+      if (words) this.write(words);
+    };
+    this.words.addEventListener('pointerdown', () => {
+      press++;
+      this.isPressing = true;
+    });
+    // By the time a click arrives here, the button knows about it.
+    addEventListener('click', letGo);
+    // There is none if somebody scrolls, or lets go somewhere else.
+    for (const type of ['pointerup', 'pointercancel']) {
+      addEventListener(type, () => {
+        const own = press;
+        if (this.isPressing) setTimeout(() => own === press && letGo(), 100);
+      });
+    }
   }
 
   get doc(): Doc | null {
@@ -607,6 +635,10 @@ export class App {
 
   /** Replaces the words without taking the focus away from what was just pressed. */
   private write(words: Node[]): void {
+    if (this.isPressing) {
+      this.waiting = words;
+      return;
+    }
     const nameOf = (node: Element): string => (node instanceof HTMLInputElement ? node.value : (node.getAttribute('aria-label') ?? node.textContent!));
     const active = document.activeElement;
     const name = active && this.words.contains(active) ? nameOf(active) : null;

@@ -262,6 +262,33 @@ describe('hiding', () => {
     }
   });
 
+  it('does not lose a click if something changes while a button is being pressed', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 480, 960]));
+    await press(page, 'Hide');
+    await clickPicture(page, 100, 300);
+    await page.waitForFunction(() => document.querySelectorAll('.strip .cover').length > 0);
+    await press(page, 'Done');
+    const box = (await page.locator('.actions').getByRole('button', { name: 'Save' }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelectorAll('.strip .cover').length === 0);
+    await page.mouse.up();
+    await page.waitForSelector('.save-dialog');
+    // What has changed is shown as soon as the button is let go.
+    expect(await page.locator('.history button').first().isDisabled()).toBe(true);
+    await page.keyboard.press('Escape');
+    // Letting go somewhere else is no click, and does not keep the page from changing either.
+    await page.mouse.down();
+    await page.keyboard.press('Control+Shift+z');
+    await page.waitForFunction(() => document.querySelectorAll('.strip .cover').length > 0);
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.history button')!.disabled);
+    expect(await page.locator('.save-dialog').count()).toBe(0);
+  });
+
   it('hides the title of a chat without touching the messages', async () => {
     const page = await open();
     await add(page, await shoot([0, 480, 960]));
