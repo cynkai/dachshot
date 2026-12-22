@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { asTheyAre, directionOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaledPlace, scaledTrim, trimWithout, turnedItems, withoutHalves } from '../../src/app/model.ts';
+import { asTheyAre, directionOf, type Doc, evenSides, type HiddenItem, History, isEvened, isLaidLike, joinKey, movedItems, movedPlace, movedTrim, offsetsFor, openJoins, planOf, SHOW_ALL, trimWithout, withoutHalves } from '../../src/app/model.ts';
 import { placesIn } from '../../src/app/preview.ts';
 import type { Join } from '../../src/core/layout.ts';
 import type { Found as Person } from '../../src/core/people.ts';
-import { type Place, UNCUT } from '../../src/core/plan.ts';
+import { type Place, type Span, UNCUT } from '../../src/core/plan.ts';
 import { NO_COLUMNS } from '../../src/core/sides.ts';
 
 const join = (upper: number, lower: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset: 600, seam: 800, confidence, alternatives: [], still: NO_COLUMNS });
+
+const span = (left: number, width: number): Span => ({ left, width, top: 0, color: [255, 255, 255] });
 
 function makeDoc(joins: Join[], more: Partial<Doc> = {}): Doc {
   const order = joins.length > 0 ? [joins[0].upper, ...joins.map((j) => j.lower)] : [1];
@@ -69,7 +71,16 @@ describe('cuts', () => {
   });
 
   it('grow and shrink with the screenshots', () => {
-    expect(scaledTrim(trim, 0.5)).toEqual({ cuts: [{ from: { image: 1, row: 250 }, to: { image: 2, row: 150 } }], left: 10, right: 5 });
+    const doc = makeDoc([join(1, 2)], { trim });
+    expect(movedTrim(trim, doc, { ...doc, width: 200, rows: { 1: 500, 2: 500 } })).toEqual({ cuts: [{ from: { image: 1, row: 250 }, to: { image: 2, row: 150 } }], left: 10, right: 5 });
+  });
+
+  it('stay where they are when a picture comes in that reaches further to the side', () => {
+    const doc = makeDoc([join(1, 2)], { trim });
+    const next = { ...doc, width: 440, spans: { 1: span(30, 400), 2: span(30, 400), 3: span(0, 440) } };
+    expect(movedTrim(trim, doc, next)).toMatchObject({ left: 50, right: 20 });
+    // Where nothing was cut off, all of the new one is shown.
+    expect(movedTrim(UNCUT, doc, next)).toEqual(UNCUT);
   });
 
   it('are counted in when something is hidden', () => {
@@ -105,21 +116,72 @@ describe('pictures that have nothing in common', () => {
   });
 });
 
-describe('turnedItems', () => {
-  it('finds what is hidden again, on pictures that have another size then', () => {
+describe('what is hidden', () => {
+  it('is found again when the pictures are put side by side, and have another size then', () => {
     const place: Place = { image: 1, rect: { x: 40, y: 300, w: 100, h: 20 } };
     const item: HiddenItem = { origin: place, places: [place, { ...place, image: 2 }], style: 'mosaic', tone: [0, 0, 0], everywhere: true } as HiddenItem;
     // Both are 400 wide. Side by side, both are 1000 high, so the second one grows to twice its size.
     const below = { turned: false, width: 400, rows: { 1: 1000, 2: 500 } };
     const beside = { turned: true, width: 1000, rows: { 1: 400, 2: 800 } };
-    const [moved] = turnedItems([item], below, beside);
+    const [moved] = movedItems([item], below, beside);
     expect(moved.origin.rect).toEqual({ x: 300, y: 40, w: 20, h: 100 });
     expect(moved.places[1].rect).toEqual({ x: 600, y: 80, w: 41, h: 201 });
-    const [back] = turnedItems([moved], beside, below);
+    const [back] = movedItems([moved], beside, below);
     expect(back.origin.rect).toEqual(place.rect);
     // Never smaller than before.
     const { x, y, w, h } = back.places[1].rect;
     expect([x <= 40, y <= 300, x + w >= 140, y + h >= 320]).toEqual([true, true, true, true]);
+  });
+
+  it('covers at least as much as before', () => {
+    const { rect } = movedPlace({ image: 1, rect: { x: 11, y: 21, w: 31, h: 13 } }, { turned: false, width: 400, rows: { 1: 1000 } }, { turned: false, width: 200, rows: { 1: 500 } });
+    expect(rect.x).toBeLessThanOrEqual(5.5);
+    expect(rect.y).toBeLessThanOrEqual(10.5);
+    expect(rect.x + rect.w).toBeGreaterThanOrEqual(21);
+    expect(rect.y + rect.h).toBeGreaterThanOrEqual(17);
+  });
+
+  it('moves along when a picture lies further to the side, to the pixel', () => {
+    const place: Place = { image: 1, rect: { x: 40, y: 300, w: 100, h: 20 } };
+    const before = { turned: false, width: 400, rows: { 1: 1000 } };
+    const next = { turned: false, width: 440, rows: { 1: 1000 }, spans: { 1: span(25, 400) } };
+    expect(movedPlace(place, before, next).rect).toEqual({ x: 65, y: 300, w: 100, h: 20 });
+    expect(movedPlace(movedPlace(place, before, next), next, before)).toEqual(place);
+    // One that has been taken out in the meantime has no place there.
+    expect(movedPlace({ ...place, image: 9 }, before, next)).toEqual({ ...place, image: 9 });
+  });
+});
+
+describe('pictures that were cut out by hand', () => {
+  const uneven = { left: 12, right: 0 };
+  const spans = { 1: span(0, 400), 2: span(12, 388) };
+
+  it('show at the sides what all of them have, unless that would be a lot less', () => {
+    const doc = makeDoc([join(1, 2)], { spans, uneven });
+    const evened = { ...doc, trim: evenSides(doc, null) };
+    expect(evened.trim).toEqual({ cuts: [], left: 12, right: 0 });
+    expect([isEvened(evened), isEvened(doc)]).toEqual([true, false]);
+    expect(evenSides({ ...doc, uneven: { left: 90, right: 8 } }, null)).toEqual({ cuts: [], left: 0, right: 8 });
+    // Nobody has to be told about it where nothing is missing.
+    expect(isEvened(makeDoc([join(1, 2)]))).toBe(false);
+  });
+
+  it('leave the sides alone once somebody has changed them', () => {
+    const next = makeDoc([join(1, 2), join(2, 3)], { spans: { ...spans, 3: span(20, 380) }, uneven: { left: 20, right: 0 } });
+    const before = makeDoc([join(1, 2)], { spans, uneven });
+    // As long as nobody has, they follow what all pictures show.
+    expect(evenSides(next, { ...before, trim: { ...UNCUT, left: 12 } }).left).toBe(20);
+    expect(evenSides(next, before).left).toBe(0);
+    expect(evenSides({ ...next, trim: { ...UNCUT, left: 70 } }, { ...before, trim: { ...UNCUT, left: 70 } }).left).toBe(70);
+  });
+
+  it('are recognised when the worker lays them out in another way', () => {
+    const doc = makeDoc([join(1, 2)], { spans });
+    expect(isLaidLike(doc, { ...doc, spans: { ...spans } })).toBe(true);
+    expect(isLaidLike(doc, { ...doc, spans: undefined })).toBe(false);
+    expect(isLaidLike(doc, { ...doc, rows: { 1: 1000, 2: 999 } })).toBe(false);
+    const plain = makeDoc([join(1, 2)]);
+    expect(isLaidLike(plain, { ...plain, spans: { 1: span(0, 400), 2: span(0, 400) } })).toBe(true);
   });
 });
 
@@ -134,16 +196,6 @@ describe('withoutHalves', () => {
     // Somebody at the very edge is on no other screenshot.
     const edge = person(face(1, 80));
     expect(withoutHalves([whole, edge], doc)).toEqual([whole, edge]);
-  });
-});
-
-describe('scaledPlace', () => {
-  it('covers at least as much as before', () => {
-    const { rect } = scaledPlace({ image: 1, rect: { x: 11, y: 21, w: 31, h: 13 } }, 0.5);
-    expect(rect.x).toBeLessThanOrEqual(5.5);
-    expect(rect.y).toBeLessThanOrEqual(10.5);
-    expect(rect.x + rect.w).toBeGreaterThanOrEqual(21);
-    expect(rect.y + rect.h).toBeGreaterThanOrEqual(17);
   });
 });
 

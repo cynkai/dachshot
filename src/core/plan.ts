@@ -97,12 +97,26 @@ export interface Trim {
 
 export const UNCUT: Trim = { cuts: [], left: 0, right: 0 };
 
+/**
+ * Where a picture is that somebody has cut out by hand, among others that begin and end elsewhere: its
+ * first column and its width, and the row of the screen from which it was taken, as far as that is known.
+ */
+export interface Span {
+  left: number;
+  width: number;
+  top: number;
+  /** Colour of what is beside it, where others are wider. */
+  color: [number, number, number];
+}
+
 /** Everything that decides where each row of each screenshot ends up. */
 export interface Arrangement {
   order: number[];
   joins: Join[];
   rows: ByImage<number>;
   bars: ByImage<Bars>;
+  /** Without them, every screenshot takes all of the width. */
+  spans?: ByImage<Span>;
 }
 
 /** For every screenshot, the row of the whole picture at which it starts. Nothing is cut away yet. */
@@ -303,15 +317,17 @@ export function sliceAt(plan: Pick<Plan, 'slices'>, y: number): Slice | undefine
  * Finds the same spot on every screenshot that shows it. Neighbours overlap, so something hidden on
  * one of them would come back as soon as a seam moves.
  */
-export function sameSpot({ image, rect }: Place, full: number, order: number[], joins: Join[], rows: ByImage<number>, bars: ByImage<Bars>): Place[] {
+export function sameSpot({ image, rect }: Place, full: number, { order, joins, rows, bars, spans }: Arrangement): Place[] {
   const at = order.indexOf(image);
   const found = [{ image, rect }];
   const middle = rect.y + rect.h / 2;
   // What is on a bar does not belong to the page, so it is nowhere on the pages of the others.
   if (at < 0 || middle < bars[image].top || middle >= rows[image] - bars[image].bottom) return found;
   const across = rect.x + rect.w / 2;
-  /** Columns beside the content do not scroll, so everything on them is in the same place again. */
+  /** Columns beside the content do not scroll, so everything on them is in the same place of the screen again. */
   const isStill = ({ still: { left, right } }: Join): boolean => (left !== null && across < left.width) || (right !== null && across >= full - right.width);
+  const top = (k: number): number => spans?.[order[k]].top ?? 0;
+  const step = (k: number): number => (isStill(joins[k]) ? top(k + 1) - top(k) : joins[k].offset);
   const add = (k: number, y: number): boolean => {
     // Content that lies under a bar of the other screenshot is not visible there.
     const { top, bottom } = bars[order[k]];
@@ -320,11 +336,11 @@ export function sameSpot({ image, rect }: Place, full: number, order: number[], 
     return visible;
   };
   for (let k = at, y = rect.y; k + 1 < order.length && (joins[k].confidence !== 'none' || isStill(joins[k])); k++) {
-    if (!isStill(joins[k])) y -= joins[k].offset;
+    y -= step(k);
     if (!add(k + 1, y)) break;
   }
   for (let k = at, y = rect.y; k > 0 && (joins[k - 1].confidence !== 'none' || isStill(joins[k - 1])); k--) {
-    if (!isStill(joins[k - 1])) y += joins[k - 1].offset;
+    y += step(k - 1);
     if (!add(k - 1, y)) break;
   }
   return found;

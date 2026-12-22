@@ -5,7 +5,7 @@ import { type Edge, locate, type Patch, patchAt, type Place, type Plan, type Rec
 import { type CutEvents, cutLayer } from './cut-layer.ts';
 import { h, icon } from './dom.ts';
 import { t } from './language.ts';
-import { type Doc, joinKey, type Shot } from './model.ts';
+import { type Doc, joinKey, type Shot, spanOf } from './model.ts';
 
 interface PreviewEvents extends CutEvents {
   openJoin(position: number): void;
@@ -350,34 +350,40 @@ export function placesIn(plan: Plan, area: Rect): Place[] {
 }
 
 /** Moves the picture in an element so that it shows an area of the screenshot, and lays over it what is hidden there. */
-function fill(node: HTMLElement, { width, rows, turned }: Doc, image: number, area: Rect, covers: Cover[]): void {
+function fill(node: HTMLElement, doc: Doc, image: number, area: Rect, covers: Cover[]): void {
   // The screenshot itself is never turned, so this works with what one sees of it.
-  const [w, h] = turned ? [rows[image], width] : [width, rows[image]];
-  const seen = turned ? turn(area) : area;
+  const look = (rect: Rect): Rect => (doc.turned ? turn(rect) : rect);
+  const span = spanOf(doc, image);
+  const [seen, whole] = [look(area), look({ x: span.left, y: 0, w: span.width, h: doc.rows[image] })];
   const [picture, ...old] = [...node.children] as HTMLImageElement[];
   old.forEach((cover) => cover.remove());
-  [picture.width, picture.height] = [w, h];
-  picture.style.setProperty('width', percent(w, seen.w));
-  picture.style.setProperty('transform', `translate(-${percent(seen.x, w)}, -${percent(seen.y, h)})`);
+  [picture.width, picture.height] = [whole.w, whole.h];
+  picture.style.setProperty('width', percent(whole.w, seen.w));
+  picture.style.setProperty('transform', `translate(${percent(whole.x - seen.x, whole.w)}, ${percent(whole.y - seen.y, whole.h)})`);
+  // Only one that was cut out by hand can end before the others do.
+  const color = doc.spans?.[image].color;
+  if (color) node.style.setProperty('background', `rgb(${color.join(' ')})`);
+  else node.style.removeProperty('background');
   for (const cover of covers) {
-    const { x, y, w: wide, h: tall } = turned ? turn(cover) : cover;
-    if (cover.image !== image || y >= seen.y + seen.h || y + tall <= seen.y || x >= seen.x + seen.w || x + wide <= seen.x) continue;
-    const element = coverElement({ ...cover, x, y, w: wide, h: tall });
-    put(element, { x: x - seen.x, y: y - seen.y, w: wide, h: tall }, { width: seen.w, height: seen.h, turned: false });
+    const { x, y, w, h } = look(cover);
+    if (cover.image !== image || y >= seen.y + seen.h || y + h <= seen.y || x >= seen.x + seen.w || x + w <= seen.x) continue;
+    const element = coverElement({ ...cover, x, y, w, h });
+    put(element, { x: x - seen.x, y: y - seen.y, w, h }, { width: seen.w, height: seen.h, turned: false });
     node.append(element);
   }
 }
 
 /** One row of a screenshot, which the browser draws out to any height. */
-function emptyRow(url: string, { width, rows, turned }: Doc, { image: id, x, w, from }: Patch): HTMLCanvasElement {
-  const area = { x, y: from, w, h: 1 };
-  const seen = turned ? turn(area) : area;
+function emptyRow(url: string, doc: Doc, { image: id, x, w, from }: Patch): HTMLCanvasElement {
+  const span = spanOf(doc, id);
+  const area = { x: x - span.left, y: from, w, h: 1 };
+  const seen = doc.turned ? turn(area) : area;
   const canvas = h('canvas', { width: seen.w, height: seen.h });
   const image = new Image();
   image.src = url;
   void image.decode().then(
     () => {
-      const scale = image.naturalWidth / (turned ? rows[id] : width);
+      const scale = image.naturalWidth / (doc.turned ? doc.rows[id] : span.width);
       canvas.getContext('2d')!.drawImage(image, seen.x * scale, seen.y * scale, Math.max(1, seen.w * scale), Math.max(1, seen.h * scale), 0, 0, seen.w, seen.h);
     },
     () => {},

@@ -1,4 +1,4 @@
-import type { Strip } from './types.ts';
+import { NO_MARGINS, type Strip } from './types.ts';
 
 /**
  * A column at one side of the screen that stays where it is while everything else scrolls: the menu
@@ -21,10 +21,10 @@ export interface Still {
 export const NO_COLUMNS: Still = { left: null, right: null };
 
 /** The same in pixels of a picture. What is left over when columns are averaged is at the right. */
-export function inPixels({ left, right }: Still, { cols, group }: Strip, width: number): Still {
+export function inPixels({ left, right }: Still, { cols, group, margins = NO_MARGINS }: Strip, width: number): Still {
   return {
-    left: left && { ...left, width: left.width * group },
-    right: right && { ...right, width: right.width * group + width - cols * group },
+    left: left && { ...left, width: margins.left + left.width * group },
+    right: right && { ...right, width: right.width * group + width - margins.left - cols * group },
   };
 }
 

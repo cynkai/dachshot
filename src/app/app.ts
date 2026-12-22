@@ -11,7 +11,7 @@ import { canInstall, install } from './install.ts';
 import { openJoinDialog } from './join-dialog.ts';
 import { Keeper } from './keep.ts';
 import { t, words } from './language.ts';
-import { asTheyAre, columnsOf, coversOf, directionOf, type Doc, type HiddenItem, History, isApart, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, turnedItems, withoutHalves } from './model.ts';
+import { asTheyAre, columnsOf, coversOf, directionOf, type Doc, evenSides, type HiddenItem, History, isApart, isEvened, isLaidLike, isSameSize, joinKey, movedItems, movedPlace, movedTrim, offsetsFor, openJoins, planOf, SHOW_ALL, type Shot, trimWithout, withoutHalves } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
 import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
@@ -240,17 +240,18 @@ export class App {
       next.plain ||= side && isApart(found);
     } else if (before) {
       next.approved = before.approved;
-      next.trim = scaledTrim(before.trim, next.width / before.width);
+      next.trim = movedTrim(before.trim, before, next);
       // What the user placed by hand stays where it is.
       const offsets = next.joins.map((join): Offset => {
         const old = before.joins.find((j) => j.upper === join.upper && j.lower === join.lower);
-        if (old && before.width === next.width && before.approved.includes(joinKey(old))) return old.confidence === 'none' ? null : old.offset;
+        if (old && [join.upper, join.lower].every((id) => isSameSize(id, before, next)) && before.approved.includes(joinKey(old))) return old.confidence === 'none' ? null : old.offset;
         return join.confidence === 'none' ? null : join.offset;
       });
       next.joins = await this.client.call('stitch', [next.order, offsets], { signal });
     }
+    next.trim = evenSides(next, isTurned ? null : before);
     // Something that is hidden everywhere has to be hidden on the new pictures too.
-    for (const item of before ? (isTurned ? turnedItems(before.hidden, before, next) : scaled(before.hidden, next.width / before.width)) : []) {
+    for (const item of before ? movedItems(before.hidden, before, next) : []) {
       const more = item.everywhere && added.length > 0 ? await this.client.call('search', [item.origin, added], { signal }) : null;
       next.hidden.push({ ...item, places: [...item.places, ...(more?.places.slice(1) ?? [])] });
     }
@@ -301,8 +302,8 @@ export class App {
       const order = doc.order.filter((other) => other !== id);
       if (order.length === doc.order.length) return;
       const rest = { ...doc, hidden: withoutImage(doc.hidden, id, doc.width, doc) as HiddenItem[], trim: trimWithout(id, doc) };
-      // Something may have been left out only because this picture showed it too.
-      if (doc.duplicates.length > 0) await this.working((work) => this.arrange([...order, ...doc.duplicates], [], work, rest));
+      // Something may have been left out only because this picture showed it too, or the others may not be as wide as this one.
+      if (doc.duplicates.length > 0 || doc.spans) await this.working((work) => this.arrange([...order, ...doc.duplicates], [], work, rest));
       else await this.reorder(rest, order);
     });
   }
@@ -390,7 +391,7 @@ export class App {
   }
 
   private restoreCuts(): void {
-    void this.change((doc) => ({ ...doc, trim: UNCUT, options: { ...doc.options, topBar: true, bottomBar: true } }));
+    void this.change((doc) => ({ ...doc, trim: evenSides({ ...doc, trim: UNCUT }, null), options: { ...doc.options, topBar: true, bottomBar: true } }));
   }
 
   // ---- Hiding
@@ -418,11 +419,11 @@ export class App {
     else this.offerToShow(group);
   }
 
-  private async hideTheRest(group: number, origin: Place, { ids, width }: Doc): Promise<void> {
+  private async hideTheRest(group: number, origin: Place, searched: Doc): Promise<void> {
     toast(t.searching, [], true);
     try {
-      const { places } = await this.client.call('search', [origin, ids]);
-      const more = (doc: Doc, item: HiddenItem): HiddenItem => ({ ...item, places: [...item.places, ...places.slice(1).map((p) => scaledPlace(p, doc.width / width))] });
+      const { places } = await this.client.call('search', [origin, searched.ids]);
+      const more = (doc: Doc, item: HiddenItem): HiddenItem => ({ ...item, places: [...item.places, ...places.slice(1).map((p) => movedPlace(p, searched, doc))] });
       // Every state in the history gets the full list, so that undoing something else cannot uncover it.
       this.history.rewrite((doc) => ({ ...doc, hidden: doc.hidden.map((item) => (item.group === group && item.everywhere ? more(doc, item) : item)) }));
       this.changed();
@@ -526,8 +527,10 @@ export class App {
     if (!this.doc) return;
     const { ids, turned } = this.doc;
     if (turned === this.known.turned && ids.join() === this.known.ids.join()) return;
-    await this.client.call('arrange', [ids, turned]);
+    const found = await this.client.call('arrange', [ids, turned]);
     this.known = { ids, turned };
+    // What an older version has kept can be laid out in another way. Whatever is hidden has to move along.
+    if (!isLaidLike(this.doc, found)) await this.arrange(ids, [], { text: '', progress: 0, controller: new AbortController() }, this.doc, turned);
   }
 
   private commit(doc: Doc | null): void {
@@ -666,6 +669,7 @@ export class App {
       );
     } else if (gaps > 0) facts.push(h('button', { type: 'button', class: 'fact fact-gap', onclick: () => this.showJoin(open.find((k) => doc.joins[k].confidence === 'none')!) }, icon('gap'), h('span', {}, t.missing(gaps))));
     if (doc.duplicates.length > 0) facts.push(h('p', { class: 'hint' }, t.duplicates(doc.duplicates.length)));
+    if (isEvened(doc)) facts.push(h('p', { class: 'hint' }, words(doc.turned).evened, ' ', button(t.showSides, { class: 'link', onclick: () => void this.change((now) => ({ ...now, trim: { ...now.trim, left: 0, right: 0 } })) })));
 
     return [
       h('h1', { class: 'small' }, t.joined(doc.order.length)),
@@ -742,8 +746,13 @@ export class App {
                 }, cutBars),
             }),
           ];
-    const trimmed = doc.trim.cuts.length > 0 || doc.trim.left > 0 || doc.trim.right > 0;
+    const { trim, uneven = { left: 0, right: 0 } } = doc;
+    const sides = ['left', 'right'] as const;
+    const trimmed = trim.cuts.length > 0 || sides.some((side) => trim[side] > 0 && trim[side] !== uneven[side]);
+    const isUneven = sides.some((side) => trim[side] < uneven[side]);
+    const evenOut = (): void => void this.change((now) => ({ ...now, trim: { ...now.trim, left: Math.max(now.trim.left, uneven.left), right: Math.max(now.trim.right, uneven.right) } }));
     const dropColumns = this.cutColumns(doc);
+    const offer = dropColumns ? button(t.cutColumns, { onclick: dropColumns }) : isUneven ? button(t.evenOut, { onclick: evenOut }) : trimmed && button(t.uncut, { onclick: () => this.restoreCuts() });
     const clear = (): void => {
       this.lines = [];
       this.render();
@@ -757,7 +766,7 @@ export class App {
         { class: 'row' },
         ...(lines.length > 0
           ? [...choices, button(t.cancel, { icon: 'close', quiet: true, class: 'round', onclick: clear })]
-          : [dropColumns ? button(t.cutColumns, { onclick: dropColumns }) : trimmed && button(t.uncut, { onclick: () => this.restoreCuts() }), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
+          : [offer, button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
       ),
     );
   }

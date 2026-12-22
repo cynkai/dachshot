@@ -1,7 +1,7 @@
 import type { App } from './app.ts';
 import { button, h, openDialog } from './dom.ts';
 import { words } from './language.ts';
-import { joinKey, openJoins } from './model.ts';
+import { joinKey, openJoins, spanOf } from './model.ts';
 
 /** Shows where two screenshots meet and lets the user move the lower one. */
 export function openJoinDialog(app: App, position: number): void {
@@ -53,7 +53,9 @@ export function openJoinDialog(app: App, position: number): void {
     /** Shows rows `from` up to `to` of one picture, with its first row at `y` of the upper one. */
     const show = (image: HTMLElement, rows: number, y: number, from: number, to: number): void => {
       const [start, end] = [from, Math.max(0, rows - Math.max(from, to))].map((n) => `${n * scale}px`);
-      image.style.setProperty('transform', `translate${turned ? 'X' : 'Y'}(${top + y * scale}px)`);
+      const { left, width } = spanOf(doc, image === above ? upper : lower);
+      image.style.setProperty(turned ? 'height' : 'width', `${width * scale}px`);
+      image.style.setProperty('transform', `translate(${(turned ? [top + y * scale, left * scale] : [left * scale, top + y * scale]).map((n) => `${n}px`).join(', ')})`);
       image.style.setProperty('clip-path', turned ? `inset(0 ${end} 0 ${start})` : `inset(${start} 0 ${end})`);
     };
     // Bars would only be in the way of each other's content.

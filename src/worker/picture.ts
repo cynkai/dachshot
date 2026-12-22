@@ -1,19 +1,28 @@
+import type { Rect, Span } from '../core/plan.ts';
+
 /** Rows that are drawn at a time. Phones limit how large a canvas may be, so the whole picture never goes on one. */
 const ROWS = 1024;
 
-/** A decoded picture that hands out its rows, scaled to a given size. A turned one hands out its columns as if they were rows. */
+/**
+ * A decoded picture that hands out its rows, scaled to a given size. A turned one hands out its columns
+ * as if they were rows. If it was cut out by hand, it covers only an area of what is handed out.
+ */
 export class Picture {
   readonly width: number;
   readonly height: number;
   private readonly bitmap: ImageBitmap;
   private readonly turned: boolean;
+  private readonly area: Rect;
+  private readonly color: string;
   private readonly context: OffscreenCanvasRenderingContext2D;
 
-  constructor(bitmap: ImageBitmap, width: number, height: number, turned = false) {
+  constructor(bitmap: ImageBitmap, width: number, height: number, turned = false, area: Rect = { x: 0, y: 0, w: width, h: height }, color: Span['color'] = [255, 255, 255]) {
     this.bitmap = bitmap;
     this.width = width;
     this.height = height;
     this.turned = turned;
+    this.area = area;
+    this.color = `rgb(${color.join(' ')})`;
     this.context = new OffscreenCanvas(width, Math.min(ROWS, height)).getContext('2d', { willReadFrequently: true })!;
     this.context.imageSmoothingQuality = 'high';
     // Swaps right and down for everything that is drawn.
@@ -22,19 +31,24 @@ export class Picture {
 
   /** RGBA pixels of rows `from` up to `to`. */
   read(from: number, to: number): Uint8ClampedArray {
-    const { width, height, turned, bitmap, context } = this;
+    const { width, turned, bitmap, context, area, color } = this;
     const out = new Uint8ClampedArray(width * (to - from) * 4);
-    const scale = (turned ? bitmap.width : bitmap.height) / height;
+    const scale = (turned ? bitmap.width : bitmap.height) / area.h;
+    const paint = (style: string, x: number, y: number, w: number, h: number): void => {
+      context.fillStyle = style;
+      if (turned) context.fillRect(y, x, h, w);
+      else context.fillRect(x, y, w, h);
+    };
     for (let y = from; y < to; y += ROWS) {
       const rows = Math.min(ROWS, to - y);
-      // Window screenshots can have transparent corners.
-      context.fillStyle = '#fff';
-      if (turned) {
-        context.fillRect(0, 0, rows, width);
-        context.drawImage(bitmap, y * scale, 0, rows * scale, bitmap.height, 0, 0, rows, width);
-      } else {
-        context.fillRect(0, 0, width, rows);
-        context.drawImage(bitmap, 0, y * scale, bitmap.width, rows * scale, 0, 0, width, rows);
+      const [first, last] = [Math.max(y, area.y), Math.min(y + rows, area.y + area.h)];
+      if (area.x > 0 || area.x + area.w < width || last - first < rows) paint(color, 0, 0, width, rows);
+      if (last > first) {
+        const [at, count] = [(first - area.y) * scale, (last - first) * scale];
+        // Window screenshots can have transparent corners.
+        paint('#fff', area.x, first - y, area.w, last - first);
+        if (turned) context.drawImage(bitmap, at, 0, count, bitmap.height, first - y, area.x, last - first, area.w);
+        else context.drawImage(bitmap, 0, at, bitmap.width, count, area.x, first - y, area.w, last - first);
       }
       out.set(context.getImageData(0, 0, width, rows).data, (y - from) * width * 4);
     }

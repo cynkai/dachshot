@@ -2,7 +2,7 @@ import { type Cover, coversFor, type Hidden } from '../core/cover.ts';
 import type { Join, Offset } from '../core/layout.ts';
 import { NO_COLUMNS } from '../core/sides.ts';
 import type { Found as Person } from '../core/people.ts';
-import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, startsOf, type Trim, turn } from '../core/plan.ts';
+import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, type Span, startsOf, type Trim, turn } from '../core/plan.ts';
 
 /** A picture the user added. */
 export interface Shot {
@@ -34,6 +34,8 @@ export interface Doc extends Arrangement {
   approved: string[];
   options: PlanOptions;
   trim: Trim;
+  /** Columns at both sides on which only some of the pictures show something, because they were cut out by hand. */
+  uneven?: { left: number; right: number };
 }
 
 /** Whether none of the pictures continues another one. */
@@ -96,10 +98,76 @@ export function trimWithout(image: number, doc: Doc): Trim {
   return { ...doc.trim, cuts: doc.trim.cuts.map(({ from, to }) => ({ from: moved(from), to: moved(to) })) };
 }
 
-/** Adapts what was cut away to screenshots that are now shown at another size. */
-export function scaledTrim({ cuts, left, right }: Trim, factor: number): Trim {
-  const scale = (edge: Edge): Edge => ({ ...edge, row: Math.round(edge.row * factor) });
-  return { cuts: cuts.map(({ from, to }) => ({ from: scale(from), to: scale(to) })), left: Math.round(left * factor), right: Math.round(right * factor) };
+/** Everything that decides where a picture is on the canvas, and how large it is there. */
+type Laid = Pick<Doc, 'turned' | 'width' | 'rows' | 'spans'>;
+
+/** The columns that a picture covers. */
+export function spanOf({ width, spans }: Pick<Doc, 'width' | 'spans'>, image: number): Pick<Span, 'left' | 'width'> {
+  return spans?.[image] ?? { left: 0, width };
+}
+
+/** Finds a place again after the pictures have been laid out in another way: at another size, further to the side, or side by side. */
+export function movedPlace({ image, rect }: Place, before: Laid, next: Laid): Place {
+  // One that was taken out has no place any more.
+  if (before.rows[image] === undefined || next.rows[image] === undefined) return { image, rect };
+  const [from, to] = [spanOf(before, image), spanOf(next, image)];
+  const own = { ...rect, x: rect.x - from.left };
+  // Side by side, rows and columns are swapped.
+  const isTurned = before.turned !== next.turned;
+  const seen = isTurned ? turn(own) : own;
+  const factor = to.width / (isTurned ? before.rows[image] : from.width);
+  const { x, y, w, h } = factor === 1 ? seen : { x: Math.floor(seen.x * factor), y: Math.floor(seen.y * factor), w: Math.ceil(seen.w * factor) + 1, h: Math.ceil(seen.h * factor) + 1 };
+  return { image, rect: { x: x + to.left, y, w, h } };
+}
+
+export function movedItems(items: HiddenItem[], before: Laid, next: Laid): HiddenItem[] {
+  return items.map((item) => ({ ...item, origin: movedPlace(item.origin, before, next), places: item.places.map((place) => movedPlace(place, before, next)) }));
+}
+
+/** Adapts what was cut away to pictures that are laid out in another way, but not turned. At the sides, that goes by the one at the top. */
+export function movedTrim({ cuts, left, right }: Trim, before: Doc, next: Laid): Trim {
+  const move = (edge: Edge): Edge => ({ ...edge, row: Math.round((edge.row * next.rows[edge.image]) / before.rows[edge.image]) });
+  const [first] = before.order;
+  const [from, to] = [spanOf(before, first), spanOf(next, first)];
+  const x = (column: number): number => Math.round(((column - from.left) * to.width) / from.width + to.left);
+  return {
+    cuts: cuts.map((cut) => ({ from: move(cut.from), to: move(cut.to) })),
+    // What nobody has cut off stays, however wide the pictures are that come in later.
+    left: left > 0 ? Math.max(0, x(left)) : 0,
+    right: right > 0 ? Math.max(0, next.width - x(before.width - right)) : 0,
+  };
+}
+
+/** Whether a picture is shown at the same size as before. */
+export function isSameSize(image: number, before: Laid, next: Laid): boolean {
+  return before.rows[image] === next.rows[image] && spanOf(before, image).width === spanOf(next, image).width;
+}
+
+/** Whether all pictures are where the worker would put them. */
+export function isLaidLike(doc: Doc, found: Laid): boolean {
+  return doc.width === found.width && doc.ids.every((id) => doc.rows[id] === found.rows[id] && spanOf(doc, id).left === spanOf(found, id).left && spanOf(doc, id).width === spanOf(found, id).width);
+}
+
+/** At the sides, so much can be left out without asking, as a part of the width. */
+const CROOKED = 0.06;
+
+/**
+ * Pictures that were cut out by hand begin and end at slightly different places. What only some of them
+ * show at the sides is left out then, unless there is a lot of it. If somebody has already changed that,
+ * it stays as it is.
+ */
+export function evenSides(doc: Doc, before: Doc | null): Trim {
+  const { trim, uneven, width } = doc;
+  const side = (name: 'left' | 'right'): number => {
+    if (before && before.trim[name] !== (before.uneven?.[name] ?? 0)) return trim[name];
+    return uneven && uneven[name] <= width * CROOKED ? uneven[name] : 0;
+  };
+  return { ...trim, left: side('left'), right: side('right') };
+}
+
+/** Whether something was left out at the sides because only some of the pictures show it. */
+export function isEvened({ trim, uneven }: Doc): boolean {
+  return uneven !== undefined && (['left', 'right'] as const).some((side) => uneven[side] > 0 && trim[side] === uneven[side]);
 }
 
 /** Offsets for a new order: neighbours that stay neighbours keep theirs, new ones are looked up. */
@@ -122,29 +190,6 @@ export function withoutHalves(people: Person[], doc: Doc): Person[] {
   const whole = people.flatMap(({ faces }) => faces.filter(isWhole));
   const isKnown = (face: Place): boolean => whole.some((other) => Math.abs(other.rect.x - face.rect.x) < face.rect.w * 0.5 && Math.abs(at(other) - at(face)) < face.rect.h * 0.5);
   return people.map((person) => ({ ...person, faces: person.faces.filter((face) => isWhole(face) || !isKnown(face)) })).filter(({ faces }) => faces.length > 0);
-}
-
-/** Adapts a place to a screenshot that is now shown at another size. */
-export function scaledPlace(place: Place, factor: number): Place {
-  if (factor === 1) return place;
-  const { x, y, w, h } = place.rect;
-  return { image: place.image, rect: { x: Math.floor(x * factor), y: Math.floor(y * factor), w: Math.ceil(w * factor) + 1, h: Math.ceil(h * factor) + 1 } };
-}
-
-export function scaled(items: HiddenItem[], factor: number): HiddenItem[] {
-  return items.map((item) => ({ ...item, origin: scaledPlace(item.origin, factor), places: item.places.map((p) => scaledPlace(p, factor)) }));
-}
-
-/** Finds hidden things again after the screenshots have been put side by side, or below each other. */
-export function turnedItems(items: HiddenItem[], before: Pick<Doc, 'turned' | 'width' | 'rows'>, next: Pick<Doc, 'turned' | 'width' | 'rows'>): HiddenItem[] {
-  // Side by side, all are equally high, and otherwise equally wide. So each of them can have another size now.
-  const wide = ({ turned, width, rows }: typeof before, image: number): number => (turned ? rows[image] : width);
-  const moved = (place: Place): Place => {
-    const upright = before.turned ? turn(place.rect) : place.rect;
-    const { image, rect } = scaledPlace({ image: place.image, rect: upright }, wide(next, place.image) / wide(before, place.image));
-    return { image, rect: next.turned ? turn(rect) : rect };
-  };
-  return items.map((item) => ({ ...item, origin: moved(item.origin), places: item.places.map(moved) }));
 }
 
 /** Undo and redo. */

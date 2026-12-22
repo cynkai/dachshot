@@ -1,14 +1,15 @@
 import type { ByImage, Plan } from './plan.ts';
-import type { Strip } from './types.ts';
+import { NO_MARGINS, type Strip } from './types.ts';
 
 /** How much would be damaged by cutting the result above each row: 0 for empty rows. */
 export function cutCosts(plan: Plan, strips: ByImage<Strip>): Float32Array {
   const costs = new Float32Array(plan.height);
   const add = (image: number, from: number, y: number, rows: number, first: number, last: number): void => {
-    const { cols, group, data } = strips[image];
-    const [x0, x1] = [Math.max(1, Math.round(first / group)), Math.min(cols, Math.round(last / group))];
-    for (let row = 0; row < rows; row++) {
-      for (let i = (from + row) * cols + x0, stop = (from + row) * cols + x1; i < stop; i++) {
+    const { cols, group, data, margins = NO_MARGINS } = strips[image];
+    const [x0, x1] = [first, last].map((x) => Math.round((x - margins.left) / group)).map((x) => Math.max(1, Math.min(cols, x)));
+    // Nothing is known about the few rows that are not on the strip.
+    for (let row = Math.max(0, margins.top - from); row < Math.min(rows, margins.top + strips[image].rows - from); row++) {
+      for (let i = (from + row - margins.top) * cols + x0, stop = (from + row - margins.top) * cols + x1; i < stop; i++) {
         const g = data[i] - data[i - 1];
         if (g > 10 || g < -10) costs[y + row]++;
       }

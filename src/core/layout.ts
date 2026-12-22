@@ -1,7 +1,7 @@
 import { affinity, breakEven, matchPair, measureRepetition, verify } from './align.ts';
 import { columnsInPlace, hasRoomForColumns, NO_COLUMNS, type Still, stillSides } from './sides.ts';
 import { type Bars, comparedColumns, fixedMasks, hasWallpaper, isSameScreen, measureBars, ownBars, type Prepared, prepare, type Range } from './signature.ts';
-import type { Confidence, Match, PairResult, Strip } from './types.ts';
+import { type Confidence, type Match, NO_MARGINS, type PairResult, type Strip } from './types.ts';
 
 export interface Join {
   upper: number;
@@ -43,13 +43,23 @@ const LIKELY = 10;
 const AHEAD = 1.5;
 /** A message that just came in lies over this part of a phone's screen. */
 const NEWS = 0.19;
+/** What is lower than this part of the screen is only the space above the first line. */
+const LOWEST_BAR = 0.025;
 
+/**
+ * Finds out how images belong together. If only a part of each is compared, everything in here is about
+ * those parts. But whatever goes in or comes out counts the rows of the images themselves.
+ */
 export class Aligner {
   readonly images: Prepared[];
   /** The bars of every single image. */
   readonly bars: Bars[];
+  /** The same for the parts that are compared. */
+  private readonly within: Bars[];
   /** What all of them have in common. */
   private readonly shared: Bars;
+  /** Whether anything stays where it is while the rest scrolls: a bar at one end, or a column beside the content. */
+  readonly hasStill: boolean;
   /** Whether there can be columns beside the content that do not scroll. A wallpaper does not scroll either, but it is no column. */
   private readonly mayHaveColumns: boolean;
   private readonly turned: boolean;
@@ -66,7 +76,9 @@ export class Aligner {
     if (this.mayHaveColumns) markColumns(columns, strips, masks);
     this.shared = measureBars(strips, masks, content);
     const { own, odd } = ownBars(strips, masks, this.shared, content);
-    this.bars = own;
+    this.within = own;
+    this.hasStill = this.mayHaveColumns || Math.max(...own.flatMap(({ top, bottom }) => [top, bottom])) > (strips[0]?.rows ?? 0) * LOWEST_BAR;
+    this.bars = own.map((bars, i) => around(bars, strips[i]));
     const maxRows = Math.max(...strips.map((s) => s.rows));
     this.images = strips.map((s, i) => {
       progress(i / strips.length);
@@ -154,6 +166,22 @@ export class Aligner {
     return connect(this.images.length, links, (a, b, offset, isCertain) => this.contradicts(a, b, offset, isCertain));
   }
 
+  /** What the rows of an image are counted from when a part of it is compared. */
+  private top(image: number): number {
+    return (this.images[image].strip.margins ?? NO_MARGINS).top;
+  }
+
+  /** The number of rows of an image, with those that are not compared. */
+  private rows(image: number): number {
+    const { rows, margins = NO_MARGINS } = this.images[image].strip;
+    return margins.top + rows + margins.bottom;
+  }
+
+  /** What has to be added to the distance of two parts to get the distance of the images. */
+  private shift(upper: number, lower: number): number {
+    return this.top(upper) - this.top(lower);
+  }
+
   /**
    * For many images in an order that is no help. Of two sections that belong together, one always
    * ends somewhere on the other. So every end is compared with the images that look most like it.
@@ -213,7 +241,8 @@ export class Aligner {
   /** Neighbours may owe their places to other images in between. What the two say themselves is a pixel more exact. */
   private settled(upper: number, lower: number, offset: number): number {
     const best = this.match(upper, lower).best;
-    return best && Math.abs(best.offset - offset) <= 1 ? best.offset : offset;
+    const own = best && best.offset + this.shift(upper, lower);
+    return own !== null && Math.abs(own - offset) <= 1 ? own : offset;
   }
 
   /** Works out the joins for a given order. */
@@ -233,16 +262,17 @@ export class Aligner {
   /** What stays where it is beside the content, for every two neighbours. */
   private columns(order: number[], offsets: (number | null)[]): Still[] {
     if (!this.mayHaveColumns || order.length < 2) return offsets.map(() => NO_COLUMNS);
-    const top = Math.max(...order.map((i) => this.bars[i].top));
-    const end = Math.min(...order.map((i) => this.images[i].strip.rows - this.bars[i].bottom));
-    return stillSides(offsets.map((offset, k) => ({ upper: this.images[order[k]].strip, lower: this.images[order[k + 1]].strip, offset })), top, end, this.turned);
+    const top = Math.max(...order.map((i) => this.within[i].top));
+    const end = Math.min(...order.map((i) => this.images[i].strip.rows - this.within[i].bottom));
+    const neighbours = offsets.map((offset, k) => ({ upper: this.images[order[k]].strip, lower: this.images[order[k + 1]].strip, offset: offset && offset - this.shift(order[k], order[k + 1]) }));
+    return stillSides(neighbours, top, end, this.turned).map((still, k) => below(still, this.top(order[k])));
   }
 
   /** The offset at which two images seem to belong together, or `null`. */
   private guess(upper: number, lower: number): number | null {
     const result = this.match(upper, lower);
     const known = result.best && result.best.offset > 0 && grade(result, this.images[upper], this.images[lower], true) !== 'none';
-    return known ? result.best!.offset : null;
+    return known ? result.best!.offset + this.shift(upper, lower) : null;
   }
 
   /**
@@ -252,15 +282,16 @@ export class Aligner {
   join(upper: number, lower: number, offset: number, entered = 0, still = NO_COLUMNS): Join {
     const result = this.match(upper, lower);
     const best = result.best;
-    const same = best !== null && best.offset === offset;
-    const others = (best && !same ? [best, ...result.others] : result.others).filter((m) => m.offset > 0 && m.offset !== offset);
+    const [top, shift] = [this.top(upper), this.shift(upper, lower)];
+    const same = best !== null && best.offset + shift === offset;
+    const others = (best && !same ? [best, ...result.others] : result.others).map((m) => m.offset + shift);
     return {
       upper,
       lower,
       offset,
-      seam: this.seam(upper, lower, offset, entered, still),
+      seam: this.seam(upper, lower, offset - shift, entered - top, still) + top,
       confidence: same ? grade(result, this.images[upper], this.images[lower], true) : 'check',
-      alternatives: others.slice(0, 4).map((m) => m.offset),
+      alternatives: others.filter((o) => o > 0 && o !== offset).slice(0, 4),
       still,
     };
   }
@@ -268,15 +299,15 @@ export class Aligner {
   /** Puts two images below each other without claiming that they belong together. */
   apart(upper: number, lower: number, still = NO_COLUMNS): Join {
     const result = this.match(upper, lower);
-    const rows = this.images[upper].strip.rows;
-    const all = result.best ? [result.best, ...result.others] : [];
+    const rows = this.rows(upper);
+    const all = (result.best ? [result.best, ...result.others] : []).map((m) => m.offset + this.shift(upper, lower));
     return {
       upper,
       lower,
       offset: rows - this.bars[upper].bottom - this.bars[lower].top,
       seam: rows - this.bars[upper].bottom,
       confidence: 'none',
-      alternatives: all.filter((m) => m.offset > 0).slice(0, 4).map((m) => m.offset),
+      alternatives: all.filter((o) => o > 0).slice(0, 4),
       still,
     };
   }
@@ -291,7 +322,7 @@ export class Aligner {
     const { cols } = a.strip;
     const [first, last] = comparedColumns(cols);
     const [x0, x1] = [Math.max(first, still.left?.width ?? 0), Math.min(last, cols - (still.right?.width ?? 0))];
-    const [above, below] = [this.bars[upper], this.bars[lower]];
+    const [above, below] = [this.within[upper], this.within[lower]];
     let from = Math.max(offset + below.top, above.top, entered + 1);
     let to = Math.min(a.strip.rows - above.bottom, b.strip.rows + offset - below.bottom);
     const narrow = (lo: number, hi: number): void => {
@@ -365,12 +396,12 @@ export class Aligner {
     return m.score < -300 && m.purity < 0.3;
   }
 
-  /** Drops images that end no lower than the one above them: they have nothing new to show. */
+  /** Drops images that end no lower than the one above them: they have nothing new to show. From here on, all rows are those of the images. */
   private withoutDuplicates(section: Place[], duplicates: number[]): Place[] {
     const kept: Place[] = [];
     let end = -Infinity;
-    for (const place of section) {
-      const bottom = place.y + this.images[place.image].strip.rows;
+    for (const place of section.map(({ image, y }) => ({ image, y: y - this.top(image) })).sort((p, q) => p.y - q.y || p.image - q.image)) {
+      const bottom = place.y + this.rows(place.image);
       if (bottom - end < 4) duplicates.push(place.image);
       else {
         kept.push(place);
@@ -382,8 +413,19 @@ export class Aligner {
 
   /** Agreement at one offset, for showing how well a manual position fits. */
   check(upper: number, lower: number, offset: number): Match {
-    return verify(this.images[upper], this.images[lower], offset, this.shared);
+    return verify(this.images[upper], this.images[lower], offset - this.shift(upper, lower), this.shared);
   }
+}
+
+/** The bars of an image, when they were measured in a part of it. A bar goes on to the edge. */
+function around({ top, bottom, softTop, softBottom }: Bars, { margins = NO_MARGINS }: Strip): Bars {
+  const reach = (rows: number, margin: number): number => (rows > 0 ? rows + margin : 0);
+  return { top: reach(top, margins.top), bottom: reach(bottom, margins.bottom), softTop: reach(softTop, margins.top), softBottom: reach(softBottom, margins.bottom) };
+}
+
+/** Counts the rows of a column from further up. */
+function below({ left, right }: Still, rows: number): Still {
+  return { left: left && { ...left, empty: left.empty + rows }, right: right && { ...right, empty: right.empty + rows } };
 }
 
 /** Where the content is on all screenshots, beside the columns that do not scroll. */

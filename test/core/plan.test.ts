@@ -101,7 +101,7 @@ describe('columns that do not scroll', () => {
   });
 
   test('show the same thing in the same place on every screenshot', () => {
-    const spots = (x: number, y: number) => sameSpot({ image: 1, rect: { x, y, w: 20, h: 10 } }, 320, [0, 1, 2], joins(), [640, 640, 640], bars).map((s) => [s.image, s.rect.y]);
+    const spots = (x: number, y: number) => sameSpot({ image: 1, rect: { x, y, w: 20, h: 10 } }, 320, { order: [0, 1, 2], joins: joins(), rows: [640, 640, 640], bars }).map((s) => [s.image, s.rect.y]);
     expect(spots(10, 300)).toEqual([[1, 300], [2, 300], [0, 300]]);
     // Anything beside it has moved, and the first screenshot has a bar in that place.
     expect(spots(100, 300)).toEqual([[1, 300], [2, 100]]);
@@ -180,7 +180,7 @@ describe('cutting something away', () => {
 describe('finding a spot on neighbouring screenshots', () => {
   const joins = [join(0, 300, 450), join(1, 200, 400), join(2, 530, 590, 'none')];
   const rows = [640, 640, 640, 640];
-  const spots = (image: number, y: number) => sameSpot({ image, rect: { x: 5, y, w: 20, h: 30 } }, 320, [0, 1, 2, 3], joins, rows, bars).map((s) => [s.image, s.rect.y]);
+  const spots = (image: number, y: number) => sameSpot({ image, rect: { x: 5, y, w: 20, h: 30 } }, 320, { order: [0, 1, 2, 3], joins, rows, bars }).map((s) => [s.image, s.rect.y]);
 
   test('follows the overlap in both directions', () => {
     expect(spots(0, 500)).toEqual([[0, 500], [1, 200]]);

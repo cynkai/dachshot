@@ -15,7 +15,18 @@ export interface Strip {
   /** How many columns of the picture were averaged into one. */
   group: number;
   data: Uint8Array;
+  /** What the picture has around the part that is compared, in pixels. Without it, all of the picture is compared. */
+  margins?: Margins;
 }
+
+export interface Margins {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export const NO_MARGINS: Margins = { left: 0, right: 0, top: 0, bottom: 0 };
 
 /** How image B sits relative to image A, in pixels of the original images. */
 export interface Match {

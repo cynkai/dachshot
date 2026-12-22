@@ -1,16 +1,17 @@
 import { NO_BARS } from '../core/align.ts';
 import { average, type Cover, paintArea, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
+import { isBetter, isGood, type Print, type Table, takePrint, type Tried, waysToLay } from '../core/frame.ts';
 import { Aligner, type Join, type Layout, type Offset } from '../core/layout.ts';
 import { markColor, paintMark } from '../core/mark.ts';
 import { toneOf } from '../core/names.ts';
 import { findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
 import { People } from '../core/people.ts';
-import { type ByImage, type Patch, type Place, type Plan, type Rect, turn } from '../core/plan.ts';
+import { type ByImage, type Patch, type Place, type Plan, type Rect, type Span, turn } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
 import { endOfBar, startOfBar, titleIn } from '../core/title.ts';
-import type { Pixels, Strip } from '../core/types.ts';
+import { type Margins, NO_MARGINS, type Pixels, type Strip } from '../core/types.ts';
 import type { RowWriter } from '../encode/bytes.ts';
 import { JPEG_LIMIT, JpegWriter } from '../encode/jpeg.ts';
 import { a4Pages, columnRows, longPage, PdfWriter } from '../encode/pdf.ts';
@@ -32,17 +33,17 @@ interface Source {
   width: number;
   height: number;
   strip: Strip | null;
-  /** All that were made, by the width for which they were made and the way round. Trying both directions takes both. */
+  /** All that were made, by the way in which the screenshot was laid out and the way round. Trying both directions takes both. */
   strips: Map<string, Strip>;
+  /** What is needed to find out where it was cut out of the screen, for both ways round. */
+  prints: Map<boolean, Print>;
 }
 
 /** The screenshots one way round, and what was found out about them. */
-interface Attempt {
+interface Attempt extends Layout, Tried {
   turned: boolean;
   width: number;
   strips: Strip[];
-  aligner: Aligner;
-  layout: Layout;
 }
 
 export interface Task {
@@ -55,6 +56,8 @@ export class Engine {
   private readonly sources = new Map<number, Source>();
   private readonly open = new Map<string, Picture>();
   private width = 0;
+  /** Where the screenshots lie if they were cut out by hand. Otherwise, all of them are made equally wide. */
+  private table: Table | null = null;
   /** Whether the screenshots are beside each other. Then their rows and columns are swapped. */
   private turned = false;
   private phone: number | null = null;
@@ -70,10 +73,10 @@ export class Engine {
   async add(_: Task, id: number, blob: Blob): Promise<{ width: number; height: number }> {
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
-    const source: Source = { blob, width, height, strip: null, strips: new Map() };
+    const source: Source = { blob, width, height, strip: null, strips: new Map(), prints: new Map() };
     const picture = new Picture(bitmap, width, height);
     source.strip = makeStrip(picture);
-    source.strips.set(`${width}`, source.strip);
+    source.strips.set(nameOf(width), source.strip);
     picture.close();
     this.sources.set(id, source);
     return { width, height };
@@ -93,58 +96,100 @@ export class Engine {
     this.ids = ids;
     const isOpen = turned === null;
     let found = (await this.attempt(task, turned ?? false, 0, isOpen ? 0.7 : 1))!;
-    if (isOpen && ids.length > 1 && found.layout.joins.every((j) => j.confidence === 'none')) {
+    if (isOpen && ids.length > 1 && found.joins.every((j) => j.confidence === 'none')) {
       const beside = await this.attempt(task, true, 0.7, 1, true);
-      if (beside?.layout.joins.some((j) => j.confidence === 'exact')) found = beside;
-      else this.use(found);
+      if (beside?.joins.some((j) => j.confidence === 'exact')) found = beside;
     }
-    const { layout } = found;
+    this.use(found);
+    const { order, joins, duplicates, bars, table } = found;
     return {
       turned: this.turned,
       width: this.width,
       rows: Object.fromEntries(ids.map((id) => [id, this.rows(id)])),
-      order: layout.order.map((i) => ids[i]),
-      joins: layout.joins.map((j) => this.named(j)),
-      duplicates: layout.duplicates.map((i) => ids[i]),
-      bars: Object.fromEntries(ids.map((id, i) => [id, layout.bars[i]])),
+      order: order.map((i) => ids[i]),
+      joins: joins.map((j) => this.named(j)),
+      duplicates: duplicates.map((i) => ids[i]),
+      bars: Object.fromEntries(ids.map((id, i) => [id, bars[i]])),
+      ...(table && { spans: Object.fromEntries(ids.map((id, i) => [id, table.spans[i]])), uneven: table.uneven }),
     };
   }
 
-  /** Arranges the screenshots one way round. If they only may belong together like this, it gives up as soon as nothing speaks for it. */
+  /**
+   * Arranges the screenshots one way round. If they only may belong together like this, it gives up as
+   * soon as nothing speaks for it. Those of different sizes can lie on each other in more than one way.
+   * Usually the first one is right.
+   */
   private async attempt(task: Task, turned: boolean, from: number, to: number, isDoubtful = false): Promise<Attempt | null> {
-    const progress = (share: number): void => task.progress(from + share * (to - from));
-    this.closeAll();
-    this.aligner = null;
-    this.phone = null;
-    this.turned = turned;
-    this.width = commonWidth(this.ids.map((id) => this.source(id)[turned ? 'height' : 'width']));
-    const made = `${this.width}${turned ? ' turned' : ''}`;
-    const strips: Strip[] = [];
-    for (const id of this.ids) {
+    const tables = await this.tables(task, turned, (share) => task.progress(from + share * (to - from) * 0.3));
+    const start = tables.length > 1 ? from + (to - from) * 0.3 : from;
+    let best: Attempt | null = null;
+    for (const [k, table] of tables.entries()) {
+      if (table === null && best?.joins.some((j) => j.confidence === 'exact')) break;
+      const next = await this.lay(task, turned, table, (share) => task.progress(start + ((k + share) / tables.length) * (to - start)), isDoubtful);
+      if (next && (!best || isBetter(next, best))) best = next;
+      if (next && isGood(next)) break;
+    }
+    return best;
+  }
+
+  /** The ways to lay out the screenshots. The last one, `null`, makes all of them equally wide. */
+  private async tables(task: Task, turned: boolean, progress: (share: number) => void): Promise<(Table | null)[]> {
+    const { ids } = this;
+    const sizes = new Set(ids.map((id) => `${this.source(id).width} ${this.source(id).height}`));
+    if (sizes.size < 2) return [null];
+    const prints: Print[] = [];
+    for (const [k, id] of ids.entries()) {
       const source = this.source(id);
-      const known = source.strips.get(made);
-      source.strip = known ?? makeStrip(await this.picture(id));
-      strips.push(source.strip);
+      const [width, height] = turned ? [source.height, source.width] : [source.width, source.height];
+      if (!source.prints.has(turned)) {
+        const picture = new Picture(await createImageBitmap(source.blob), width, height, turned);
+        source.prints.set(turned, takePrint(width, height, (from, to) => picture.read(from, to)));
+        picture.close();
+      }
+      prints.push(source.prints.get(turned)!);
+      progress((k + 1) / ids.length);
+      await pause();
+      check(task);
+    }
+    return [...waysToLay(prints), null];
+  }
+
+  private async lay(task: Task, turned: boolean, table: Table | null, progress: (share: number) => void, isDoubtful: boolean): Promise<Attempt | null> {
+    const width = table?.width ?? commonWidth(this.ids.map((id) => this.source(id)[turned ? 'height' : 'width']));
+    this.lookAt({ turned, width, table });
+    const strips: Strip[] = [];
+    for (const [k, id] of this.ids.entries()) {
+      const source = this.source(id);
+      const margins = table?.margins[k];
+      const name = nameOf(width, turned, table?.spans[k], margins);
+      const known = source.strips.get(name);
+      const strip = known ?? makeStrip(await this.picture(id), margins);
+      strips.push(strip);
       if (known) continue;
-      if (source.strips.size > 1) source.strips.clear();
-      source.strips.set(made, source.strip);
+      if (source.strips.size > 3) source.strips.clear();
+      source.strips.set(name, strip);
       check(task);
     }
     const aligner = new Aligner(strips, (share) => progress(share * 0.4), turned);
     if (isDoubtful && !aligner.isRelated()) return null;
-    const layout = aligner.arrange((share) => progress(0.4 + share * 0.6));
-    this.aligner = aligner;
-    return { turned, width: this.width, strips, aligner, layout };
+    return { ...aligner.arrange((share) => progress(0.4 + share * 0.6)), turned, width, table, strips, aligner };
   }
 
-  /** Goes back to an earlier attempt. */
-  private use({ turned, width, strips, aligner }: Attempt): void {
+  /** Decides on an attempt. */
+  private use(attempt: Attempt): void {
+    this.lookAt(attempt);
+    this.aligner = attempt.aligner;
+    for (const [k, id] of this.ids.entries()) this.source(id).strip = attempt.strips[k];
+  }
+
+  /** From here on, the screenshots are seen like this. */
+  private lookAt({ turned, width, table }: Pick<Attempt, 'turned' | 'width' | 'table'>): void {
     this.closeAll();
+    this.aligner = null;
     this.phone = null;
     this.turned = turned;
     this.width = width;
-    this.aligner = aligner;
-    for (const [k, id] of this.ids.entries()) this.source(id).strip = strips[k];
+    this.table = table;
   }
 
   stitch(_: Task, order: number[], offsets: Offset[]): Join[] {
@@ -424,8 +469,7 @@ export class Engine {
     const key = turned ? `${id} turned` : `${id}`;
     const known = this.open.get(key);
     this.open.delete(key);
-    const [width, height] = this.turned && !turned ? [this.rows(id), this.width] : [this.width, this.rows(id)];
-    const picture = known ?? new Picture(await createImageBitmap(this.source(id).blob), width, height, turned);
+    const picture = known ?? (await this.decode(id, turned));
     this.open.set(key, picture);
     for (const [other, old] of this.open) {
       if (this.open.size <= this.keepOpen) break;
@@ -435,12 +479,21 @@ export class Engine {
     return picture;
   }
 
+  private async decode(id: number, turned: boolean): Promise<Picture> {
+    const bitmap = await createImageBitmap(this.source(id).blob);
+    const span = this.table?.spans[this.index(id)];
+    const area = span && { x: span.left, y: 0, w: span.width, h: this.rows(id) };
+    if (turned === this.turned) return new Picture(bitmap, this.width, this.rows(id), turned, area, span?.color);
+    return new Picture(bitmap, this.rows(id), this.width, turned, area && turn(area), span?.color);
+  }
+
   private closeAll(): void {
     for (const picture of this.open.values()) picture.close();
     this.open.clear();
   }
 
   private rows(id: number): number {
+    if (this.table) return this.table.rows[this.index(id)];
     const { width, height } = this.source(id);
     return Math.max(1, Math.round((this.turned ? width / height : height / width) * this.width));
   }
@@ -466,16 +519,23 @@ export class Engine {
   }
 }
 
-function makeStrip(picture: Picture): Strip {
-  const { width, height } = picture;
+/** What the strip of a screenshot depends on, as one word. */
+function nameOf(width: number, turned = false, span?: Span, margins?: Margins): string {
+  return [width, turned, span?.left, span?.width, ...Object.values(margins ?? {})].join(' ');
+}
+
+/** Makes the strip of a picture, or of the part of it that is left without its margins. */
+function makeStrip(picture: Picture, margins?: Margins): Strip {
+  const { left, right, top, bottom } = margins ?? NO_MARGINS;
+  const [full, width, height] = [picture.width, picture.width - left - right, picture.height - top - bottom];
   const group = columnGroup(width);
   const cols = Math.max(1, Math.floor(width / group));
   const data = new Uint8Array(cols * height);
   for (let y = 0; y < height; y += 1024) {
     const rows = Math.min(1024, height - y);
-    data.set(toStrip({ width, height: rows, data: picture.read(y, y + rows) }, group).data, y * cols);
+    data.set(toStrip({ width, height: rows, data: columns(picture.read(top + y, top + y + rows), { left, width, full }) }, group).data, y * cols);
   }
-  return { cols, rows: height, group, data };
+  return { cols, rows: height, group, data, margins };
 }
 
 /** Leaves out what was cut off at both sides. */

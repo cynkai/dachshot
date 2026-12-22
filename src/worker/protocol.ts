@@ -1,7 +1,7 @@
 import type { Cover } from '../core/cover.ts';
 import type { Join, Offset } from '../core/layout.ts';
 import type { Found as Person } from '../core/people.ts';
-import type { Place, Plan, Rect } from '../core/plan.ts';
+import type { Place, Plan, Rect, Span } from '../core/plan.ts';
 import type { Bars } from '../core/signature.ts';
 
 /** Images are referred to by the number they got when they were added. */
@@ -15,6 +15,10 @@ export interface Arranged {
   joins: Join[];
   duplicates: number[];
   bars: Record<number, Bars>;
+  /** Where each of them is, if they were cut out by hand and begin and end at different places. */
+  spans?: Record<number, Span>;
+  /** Columns at both sides on which only some of them show something. */
+  uneven?: { left: number; right: number };
 }
 
 export interface SaveRequest {

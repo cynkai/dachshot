@@ -24,12 +24,12 @@ export interface Hidden {
  * Everything that has to be painted over. Neighbouring screenshots overlap, so a spot that is hidden
  * on one of them is hidden on the others too, whichever of them ends up being shown.
  */
-export function coversFor(hidden: Hidden[], full: number, { order, joins, rows, bars }: Arrangement): Cover[] {
+export function coversFor(hidden: Hidden[], full: number, arrangement: Arrangement): Cover[] {
   const covers: Cover[] = [];
   for (const { group, style, tone, places } of hidden) {
     const own: Cover[] = [];
     for (const place of places) {
-      for (const { image, rect } of sameSpot(place, full, order, joins, rows, bars)) {
+      for (const { image, rect } of sameSpot(place, full, arrangement)) {
         // What was found on two screenshots that share it can be a little larger on one of them.
         const known = own.find((c) => c.image === image && isSameSpot(c, rect));
         if (known) Object.assign(known, around(known, rect));
@@ -42,9 +42,9 @@ export function coversFor(hidden: Hidden[], full: number, { order, joins, rows, 
 }
 
 /** Takes a screenshot out without losing what was hidden by way of it. */
-export function withoutImage(hidden: Hidden[], image: number, full: number, { order, joins, rows, bars }: Arrangement): Hidden[] {
+export function withoutImage(hidden: Hidden[], image: number, full: number, arrangement: Arrangement): Hidden[] {
   return hidden.map((h) => {
-    const moved = h.places.filter((p) => p.image === image).flatMap((p) => sameSpot(p, full, order, joins, rows, bars));
+    const moved = h.places.filter((p) => p.image === image).flatMap((p) => sameSpot(p, full, arrangement));
     return { ...h, places: [...h.places, ...moved].filter((p) => p.image !== image) };
   });
 }
