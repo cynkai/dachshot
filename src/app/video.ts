@@ -179,6 +179,8 @@ class Film {
     const take = (_: number, { mediaTime }: VideoFrameCallbackMetadata): void => {
       if (over) return;
       video.requestVideoFrameCallback(take);
+      // A busy Firefox announces frames that are still seconds ahead, and shows older ones.
+      if (Math.abs(mediaTime - video.currentTime) > Math.max(0.15, video.playbackRate * 0.04)) return;
       const gap = mediaTime - last;
       if (gap < PLAY) return;
       // As fast as the device can decode, but not so fast that too much is skipped.
