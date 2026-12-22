@@ -20,6 +20,8 @@ npx playwright-core install --only-shell chromium
 npm test && npm run build && npm run test:e2e
 ```
 
+The last command uses Chromium. After `npx playwright-core install firefox webkit`, put `BROWSER=firefox` or `BROWSER=webkit` in front of it to try another browser. CI tests all three.
+
 A few rules keep the project what it is:
 
 - **Never hide a doubt.** A join that might be wrong has to be shown as such. This matters more than finding a few joins more.

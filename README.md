@@ -43,7 +43,7 @@ Measured on test screens that played no part in the development:
 | Identical names found after tapping one | 771 of 775 |
 | Other names hidden by mistake | 5 of 6,081 |
 
-These are 120 generated sequences of chats, lists, articles, code and tables, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. Real screenshots will be a little messier. So far Dachshot was tried in Chromium and in Safari's engine on a Mac, but not on a wide range of phones. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
+These are 120 generated sequences of chats, lists, articles, code and tables, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. Real screenshots will be a little messier. Every change is tested in Chromium, Firefox and WebKit, but Dachshot has not been tried on a wide range of phones yet. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 
 On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels are joined in about 5 seconds in Chromium and 9 in Safari's engine, and saved in 2.
 
