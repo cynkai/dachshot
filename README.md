@@ -25,6 +25,7 @@ Take screenshots while you scroll, add them all at once, and save one long pictu
 
 - Let about a quarter of the last screenshot show again in the next one.
 - Do not change the text size, the window width or dark mode in between.
+- Add long tables in the order in which you took them. Their rows look so much alike that the order helps.
 - In a recording, scroll with normal swipes. The sharpest pictures come from the moments when the screen rests.
 
 ## How reliable is it?
