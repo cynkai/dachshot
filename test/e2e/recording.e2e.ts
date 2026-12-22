@@ -71,7 +71,8 @@ async function record(page: Page, swipes: typeof SWIPES, seconds: number): Promi
   );
 }
 
-describe('a screen recording', () => {
+// WebKit on Linux has no MediaRecorder, and plays videos in another way than Safari does.
+describe.skipIf(process.env.BROWSER === 'webkit')('a screen recording', () => {
   it('becomes one long image', async () => {
     const page = await open();
     await record(page, SWIPES, SECONDS);

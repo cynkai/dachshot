@@ -23,11 +23,11 @@ export function useBrowser(): { open: (options?: BrowserContextOptions, path?: s
   afterAll(() => browser.close());
   const open = async (options: BrowserContextOptions = {}, path = '?lang=en'): Promise<Page> => {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, ...options });
-    const page = await context.newPage();
-    page.on('pageerror', (error) => problems.push(error.message));
-    page.on('console', (message) => {
+    context.on('weberror', (error) => problems.push(error.error().message));
+    context.on('console', (message) => {
       if (message.type() === 'error') problems.push(message.text());
     });
+    const page = await context.newPage();
     await page.goto(address + path);
     await page.waitForSelector('.drop, .strip');
     return page;

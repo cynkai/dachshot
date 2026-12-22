@@ -135,22 +135,28 @@ interface Bubble {
 /** Draws screenshots of an invented group chat, a little overlapping and in the wrong order. */
 export async function drawSample(): Promise<File[]> {
   const script = SCRIPTS[language];
-  const canvas = h('canvas', { width: WIDTH * DENSITY, height: HEIGHT * DENSITY });
-  const g = canvas.getContext('2d')!;
-  g.scale(DENSITY, DENSITY);
-  g.textBaseline = 'alphabetic';
-  const { bubbles, height } = layOut(g, script);
+  const { bubbles, height } = layOut(blankScreen(), script);
   const visible = HEIGHT - TOP - BOTTOM;
   const count = 5;
   const files: File[] = [];
   // Names decide the order in which files are read, so these make sure that it is wrong.
   const shuffled = [3, 1, 5, 2, 4];
   for (let k = 0; k < count; k++) {
+    const g = blankScreen();
     draw(g, script, bubbles, Math.round(((height - visible) * k) / (count - 1)), k);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const blob = await new Promise<Blob | null>((resolve) => g.canvas.toBlob(resolve, 'image/png'));
+    g.canvas.width = 0;
     if (blob) files.push(new File([blob], `sample-${shuffled[k]}.png`, { type: 'image/png' }));
   }
   return files;
+}
+
+/** Every screenshot gets a canvas of its own. WebKit on Linux scales a second time once one has been turned into a file. */
+function blankScreen(): CanvasRenderingContext2D {
+  const g = h('canvas', { width: WIDTH * DENSITY, height: HEIGHT * DENSITY }).getContext('2d')!;
+  g.scale(DENSITY, DENSITY);
+  g.textBaseline = 'alphabetic';
+  return g;
 }
 
 function layOut(g: CanvasRenderingContext2D, script: Script): { bubbles: Bubble[]; height: number } {

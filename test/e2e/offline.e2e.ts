@@ -15,14 +15,15 @@ describe('privacy', () => {
       );
     expect(await page.evaluate(attempt, `${address}icon.svg`)).toBe('blocked');
     expect(await page.workers()[0].evaluate(attempt, `${address}icon.svg`)).toBe('blocked');
-    const socket = await page.evaluate((url) => {
+    const socket = await page.evaluate(async (url) => {
       try {
-        return new Promise((resolve) => {
+        return await new Promise((resolve) => {
           const ws = new WebSocket(url);
           ws.onopen = () => resolve('open');
           ws.onerror = () => resolve('blocked');
         });
       } catch {
+        // Some browsers do not even let one be made.
         return 'blocked';
       }
     }, address.replace('http', 'ws'));
@@ -72,12 +73,12 @@ describe('without a connection', () => {
 
 describe('sharing from another app', () => {
   it('opens with the pictures that were shared', async () => {
-    const page = await open();
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+    const before = await open();
+    await before.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
     const content = makePage(3, 390, 3000);
     const files = await Promise.all([0, 400].map((y, k) => png(screen(content, y, 844, { top: 80, bottom: 60 }), `화면 ${k}.png`)));
     // Android sends a form. This one comes from an unrelated page, just like that.
-    await page.goto('about:blank');
+    const page = await before.context().newPage();
     await page.setContent(`<form method="post" enctype="multipart/form-data" action="${address}share"><input type="file" name="files" multiple></form>`);
     await page.setInputFiles('input', files);
     await page.evaluate(() => document.forms[0].submit());
