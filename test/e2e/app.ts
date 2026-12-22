@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import type { Browser, BrowserContextOptions, Page } from 'playwright-core';
-import { afterAll, beforeAll, inject } from 'vitest';
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, inject } from 'vitest';
 import { launch } from '../../bench/browser.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { PngWriter } from '../../src/encode/png.ts';
@@ -16,14 +16,20 @@ export interface Upload {
 /** One browser per test file. Every page starts without any memory of the others. */
 export function useBrowser(): { open: (options?: BrowserContextOptions, path?: string) => Promise<Page>; problems: string[] } {
   let browser: Browser;
+  const contexts: BrowserContext[] = [];
   const problems: string[] = [];
   beforeAll(async () => {
     browser = await launch();
+  });
+  // A dozen open pages with pictures and service workers are a lot to close at once.
+  afterEach(async () => {
+    for (const context of contexts.splice(0)) await context.close();
   });
   afterAll(() => browser.close());
   const open = async (options: BrowserContextOptions = {}, path = '?lang=en'): Promise<Page> => {
     // While the dog still grows, its lower end cannot be clicked.
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce', ...options });
+    contexts.push(context);
     context.on('weberror', (error) => problems.push(error.error().message));
     context.on('console', (message) => {
       if (message.type() === 'error') problems.push(message.text());
