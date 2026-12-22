@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { average, type Cover, paintCovers, SOLID, tileColor, tileSize } from '../../src/core/cover.ts';
 import { NO_BARS } from '../../src/core/align.ts';
-import { compare, DIFFERENCE, findSame, makePatch, phoneWidth, pick, searchable } from '../../src/core/patch.ts';
+import { compare, DIFFERENCE, findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../../src/core/patch.ts';
 import { buildPlan } from '../../src/core/plan.ts';
 import { NO_COLUMNS } from '../../src/core/sides.ts';
 import type { Pixels } from '../../src/core/types.ts';
@@ -36,6 +36,39 @@ describe('tapping', () => {
     expect(rect.x + rect.w).toBeLessThan(170);
     expect(rect.y).toBeGreaterThanOrEqual(154);
     expect(rect.y + rect.h).toBeLessThanOrEqual(180);
+  });
+
+  describe('takes a name', () => {
+    /** Beside a picture: a name, and right after it something else. Below it is the edge of a bubble. */
+    const post = blank(540, 200);
+    fill(post, 20, 40, 60, 60, [70, 120, 190]);
+    line(post, random(4), 40, 58, 22, 20, [255, 255, 255]);
+    line(post, random(8), 96, 44, 92, 16, [20, 22, 26]);
+    line(post, random(9), 188, 45, 130, 14, [140, 146, 154]);
+    fill(post, 100, 63, 200, 2, [190, 196, 204]);
+    // Specks, as compression leaves them.
+    for (const [x, y] of [[88, 50], [92, 58], [90, 66], [150, 62]]) fill(post, x, y, 1, 1, [150, 150, 150]);
+
+    test('without the time that follows in another colour', () => {
+      const rect = pick(post, 120, 52)!;
+      expect(rect.x).toBeGreaterThan(86);
+      expect(rect.x).toBeLessThanOrEqual(96);
+      expect(rect.x + rect.w).toBeGreaterThanOrEqual(170);
+      expect(rect.x + rect.w).toBeLessThanOrEqual(190);
+      expect(rect.y + rect.h).toBeLessThan(66);
+    });
+
+    test('and all of the line if something behind it was tapped', () => {
+      const rect = pick(post, 250, 52)!;
+      expect(rect.x).toBeLessThanOrEqual(96);
+      expect(rect.x + rect.w).toBeGreaterThanOrEqual(290);
+    });
+
+    test('and all of a line that has only one colour', () => {
+      const rect = pick(image, 200, 104)!;
+      expect(rect.x).toBeLessThanOrEqual(104);
+      expect(rect.x + rect.w).toBeGreaterThanOrEqual(340);
+    });
   });
 
   test('takes a line of text without its bubble', () => {
@@ -83,6 +116,27 @@ describe('finding the same thing again', () => {
   ])('finds every copy of a name in %s and no other name', (_, picture) => {
     const patch = makePatch(image, pick(image, 110, 66)!)!;
     expect(rows(findSame(searchable(picture), patch))).toEqual([0, 3, 5]);
+  });
+
+  test('finds what a bar leaves of a name, and only of that one', () => {
+    const rect = pick(image, 110, 366)!;
+    const rests = restsOf(image, rect);
+    /** The same chat, but with bars down to one row and from another one on. */
+    const between = (from: number, to: number): { y: number; h: number }[] => {
+      const shot = { ...image, data: new Uint8ClampedArray(image.data) };
+      fill(shot, 0, 0, 540, from, [240, 241, 244]);
+      fill(shot, 0, to, 540, 800 - to, [240, 241, 244]);
+      return findRests(searchable(withNoise(shot, 5, 10)), rests, rect, from, to).map(({ y, h }) => ({ y, h }));
+    };
+    // Person 1 is also at the rows from 60 to 72 and from 560 to 572, and person 2 at 160.
+    const above = rect.y - 360;
+    expect(between(66, 568)).toEqual([
+      { y: 560 + above, h: 8 - above },
+      { y: 66, h: rect.h + above - 6 },
+    ]);
+    expect(between(166, 700)).toEqual([]);
+    // Of a name that can be seen as a whole, nothing is left over.
+    expect(between(40, 700)).toEqual([]);
   });
 
   test('tells profile pictures apart', () => {

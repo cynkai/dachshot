@@ -203,7 +203,7 @@ async function draw(jobs: { style: Style; seed: number }[], wide: boolean): Prom
   await browser.close();
 }
 
-const NOTHING = { faces: 0, found: 0, names: 0, named: 0, partly: 0, titles: 0, titled: 0, buttons: 0, text: 0, stray: 0, counted: 0, chats: 0, ms: 0 };
+const NOTHING = { faces: 0, found: 0, names: 0, named: 0, partly: 0, cut: 0, hidden: 0, titles: 0, titled: 0, buttons: 0, text: 0, stray: 0, counted: 0, chats: 0, ms: 0 };
 type Counts = typeof NOTHING;
 
 function evaluate(dir: string): { chat: Omit<Chat, 'spots'>; counts: Counts; missed: string[] } {
@@ -226,7 +226,16 @@ function evaluate(dir: string): { chat: Omit<Chat, 'spots'>; counts: Counts; mis
   const missed: string[] = [];
   const titles = images.map((image) => titleIn(image, told.top, phone));
   real.forEach((spots, image) => {
-    const here = (list: typeof faces): Rect[] => list.filter((p) => p.image === image).map((p) => p.rect);
+    // As in the app, whatever is hidden on one screenshot is hidden on all that show the same spot.
+    const here = (list: typeof faces): Rect[] => list.map((p) => ({ ...p.rect, y: p.rect.y + last[image] - last[p.image] })).filter((r) => r.y + r.h > told.top && r.y < images[image].height - told.bottom);
+    // Of names that a bar covers in part, those that can still be read.
+    for (const s of spots.filter((spot) => spot.kind === 'name' && !spot.whole)) {
+      const [y, end] = [Math.max(s.y, told.top), Math.min(s.y + s.h, images[image].height - told.bottom)];
+      if (end - y < s.h * 0.35 || end - y > s.h * 0.999) continue;
+      t.cut++;
+      if (here(names).some((h) => h.x <= s.x + 3 && h.x + h.w >= s.x + s.w - 3 && h.y <= y + 2 && h.y + h.h >= end - 2)) t.hidden++;
+      else missed.push(`cut name ${image}.png at ${Math.round(s.x)},${Math.round(s.y)}`);
+    }
     for (const s of spots.filter((spot) => spot.whole)) {
       const miss = (what: string): void => void missed.push(`${what} ${image}.png at ${Math.round(s.x)},${Math.round(s.y)}`);
       if (s.kind === 'title' || s.who === 'room') {
@@ -270,7 +279,7 @@ if (isMainThread) {
   const results = await runPool<string, ReturnType<typeof evaluate>>(import.meta.filename, jobs.map(({ style, seed }) => folder(style, seed, wide)));
   const sum = (list: typeof results): Counts => list.reduce((all, { counts }) => Object.fromEntries(Object.entries(all).map(([key, n]) => [key, key === 'ms' ? Math.max(n, counts.ms) : n + counts[key as keyof Counts]])) as Counts, NOTHING);
   const line = (name: string, t: Counts): void =>
-    console.log(`${name.padEnd(9)} pictures ${t.found}/${t.faces}   names ${t.named}/${t.names}, ${t.partly} only in part   titles ${t.titled}/${t.titles}, ${t.buttons} buttons   messages hidden by mistake ${t.text}   other things ${t.stray}   people counted right in ${t.counted}/${t.chats}   ${t.ms.toFixed(0)} ms per screenshot`);
+    console.log(`${name.padEnd(9)} pictures ${t.found}/${t.faces}   names ${t.named}/${t.names}, ${t.partly} only in part, ${t.hidden}/${t.cut} cut by a bar   titles ${t.titled}/${t.titles}, ${t.buttons} buttons   messages hidden by mistake ${t.text}   other things ${t.stray}   people counted right in ${t.counted}/${t.chats}   ${t.ms.toFixed(0)} ms per screenshot`);
   for (const style of STYLES) line(style, sum(results.filter((r) => r.chat.style === style)));
   line('all', sum(results));
   if (process.argv.includes('-v')) for (const { chat: { style, seed, treatment }, missed } of results) if (missed.length > 0) console.log(`  ${style}-${seed} [${treatment}] ${missed.join('; ')}`);

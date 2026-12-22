@@ -6,8 +6,9 @@ interface Area {
   image: number;
   rect: Rect;
   light: Uint8Array;
-  /** The rows at which the bars above and below begin. */
+  /** The rows between the bars, and the row of the whole chat at which the screenshot begins, if that is known. */
   bars: [from: number, to: number];
+  start: number | null;
 }
 
 /** Where something is written. A bar can cover its upper or its lower part. */
@@ -43,6 +44,10 @@ export interface Speaker {
 
 export interface Name extends Place {
   tone: [number, number, number];
+  /** Whether another screenshot may show more of it: a bar covers a part of it, or it is not known whose it is. */
+  isPoor: boolean;
+  /** The row of the whole chat at which it begins. */
+  at: number | null;
 }
 
 type Side = 'beside' | 'above';
@@ -59,12 +64,12 @@ export interface Readable {
   wide: number;
   from: number;
   to: number;
-  /** Where the bars are. */
   bars: [from: number, to: number];
+  start: number | null;
 }
 
 /** Keeps the lines at some places of a screenshot, but none of its colours. That takes a fifth of the memory. */
-export function readLines(image: number, pixels: Pixels, places: Written[], { wide, from, to, bars }: Readable, more?: Rect): { lines: Line[]; area: Area | null } {
+export function readLines(image: number, pixels: Pixels, places: Written[], { wide, from, to, bars, start }: Readable, more?: Rect): { lines: Line[]; area: Area | null } {
   const written = places.map(({ rect, missing }) => ({ missing, rect: { ...rect, w: Math.min(rect.w, wide, pixels.width - rect.x) } }));
   const all = [...written.map(({ rect }) => rect), ...(more ? [more] : [])];
   if (all.length === 0) return { lines: [], area: null };
@@ -72,7 +77,7 @@ export function readLines(image: number, pixels: Pixels, places: Written[], { wi
   const y = Math.max(from, Math.round(Math.min(...all.map((r) => r.y))) - MARGIN);
   const right = Math.min(pixels.width, Math.round(Math.max(...all.map((r) => r.x + r.w))) + MARGIN);
   const bottom = Math.max(y, Math.min(to, Math.round(Math.max(...all.map((r) => r.y + r.h))) + MARGIN));
-  const area: Area = { image, rect: { x, y, w: right - x, h: bottom - y }, light: new Uint8Array((right - x) * (bottom - y)), bars };
+  const area: Area = { image, rect: { x, y, w: right - x, h: bottom - y }, light: new Uint8Array((right - x) * (bottom - y)), bars, start };
   const { width, height, data } = pixels;
   const bright = (p: number): number => 77 * data[p] + 150 * data[p + 1] + 29 * data[p + 2];
   for (let row = y, i = 0; row < bottom; row++) {
@@ -217,15 +222,19 @@ export function findNames(people: Speaker[][], tails: Line[][], strangers: Speak
       const k = found.findIndex((one) => one && commonStart(one.name, line).length >= one.core * 0.9);
       // Names above the messages are written in their own way, and only the first line can be one. Whose it is does not matter then.
       if (k < 0 && (side !== 'above' || line !== lines[0] || !usual.isWritten(line))) continue;
-      names[Math.max(0, k)].push(nameIn(k < 0 ? widened(line, widest) : shortened(line, found[k]!.width)));
+      names[Math.max(0, k)].push(k < 0 ? { ...nameIn(widened(line, widest)), isPoor: true } : nameIn(shortened(line, found[k]!.width)));
       break;
     }
   }
-  names[0].push(...strangers.flatMap((speaker) => usual.nameOf(speaker, null, widest)));
-  return names;
+  names[0].push(...strangers.flatMap((speaker) => usual.nameOf(speaker, null, widest).map((name) => ({ ...name, isPoor: true }))));
+  // What is hidden on one screenshot is hidden on all that show the same spot. So the best view of a name is enough.
+  const good = names.flat().filter((name) => !name.isPoor);
+  const isKnown = ({ isPoor, at, rect }: Name): boolean => isPoor && at !== null && good.some((one) => one.at !== null && at < one.at + one.rect.h && at + rect.h > one.at && Math.abs(one.rect.x - rect.x) < one.rect.h * 2);
+  return names.map((list) => list.filter((name) => !isKnown(name)));
 }
 
-const nameIn = ({ area, rect, tone }: Line): Name => ({ image: area.image, rect, tone });
+const named = ({ image, start }: Area, rect: Rect, tone: Name['tone'], isPoor: boolean): Name => ({ image, rect, tone, isPoor, at: start === null ? null : start + rect.y });
+const nameIn = ({ area, rect, tone, missing }: Line): Name => named(area, rect, tone, missing !== null);
 
 /** The name of a person, and where it was found, always looking the same. */
 interface Known {
@@ -382,7 +391,9 @@ class Usual {
     const line = speaker[this.side].find((l) => this.fits(speaker, l) && (this.side === 'above' || !l.missing));
     if (line) return [nameIn(width === null || line.missing ? widened(line, least) : shortened(line, width))];
     const rect = this.placeOf(speaker, width, least);
-    return rect ? [{ image: speaker.image, rect, tone: this.tone }] : [];
+    const area = speaker.area ?? speaker.above[0]?.area;
+    if (!rect || !area) return [];
+    return [named(area, rect, this.tone, rect.y <= area.bars[0] || rect.y + rect.h >= area.bars[1])];
   }
 
   /**

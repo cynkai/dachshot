@@ -1,9 +1,10 @@
+import { NO_BARS } from '../core/align.ts';
 import { average, type Cover, paintArea, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
 import { Aligner, type Join, type Layout, type Offset } from '../core/layout.ts';
 import { markColor, paintMark } from '../core/mark.ts';
 import { toneOf } from '../core/names.ts';
-import { findSame, makePatch, phoneWidth, pick, searchable } from '../core/patch.ts';
+import { findRests, findSame, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
 import { People } from '../core/people.ts';
 import { type ByImage, type Patch, type Place, type Plan, type Rect, turn } from '../core/plan.ts';
 import { inPixels } from '../core/sides.ts';
@@ -233,10 +234,13 @@ export class Engine {
     const places: Place[] = [{ image, rect: this.facing(rect) }];
     const patch = images.length > 0 ? makePatch(around, { ...rect, y: rect.y - top }) : null;
     if (patch) {
+      const rests = restsOf(around, { ...rect, y: rect.y - top });
       let done = 0;
       for (const other of images) {
         const p = await this.upright(other);
-        const hits = findSame(searchable({ width: p.width, height: p.height, data: p.read(0, p.height) }), patch);
+        const all = searchable({ width: p.width, height: p.height, data: p.read(0, p.height) });
+        const bars = this.turned ? NO_BARS : this.arranged().bars[this.index(other)];
+        const hits = [...findSame(all, patch), ...findRests(all, rests, rect, bars.top, p.height - bars.bottom)];
         places.push(...hits.filter((hit) => other !== image || !overlaps(hit, rect)).map((hit) => ({ image: other, rect: this.facing(hit) })));
         task.progress(++done / images.length);
         await pause();

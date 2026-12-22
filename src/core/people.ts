@@ -43,8 +43,8 @@ export class People {
   /** How wide a phone would be if its pixels were as small as these. Sizes are measured by that. */
   private readonly phone: number;
   private readonly faces: Face[] = [];
-  /** Pictures of which a bar covers more than half, and what is left of each. */
-  private readonly cut: { speaker: Speaker; rect: Rect }[] = [];
+  /** Pictures of which a bar covers more than half, what is left of each, and the row of the whole chat at which it begins. */
+  private readonly cut: { speaker: Speaker; rect: Rect; at: number | null }[] = [];
   /** The first lines below the last picture of every screenshot. The picture that goes with them may be below the bar, or further down. */
   private readonly tails: Line[][] = [];
   private readonly shapes: { left: Column[]; right: Column[] } = { left: [], right: [] };
@@ -99,7 +99,7 @@ export class People {
       .filter((b) => tall(b) <= (phone / cell) * 0.06)
       .map((b) => ({ ...b, y0: b.y0 + top, y1: b.y1 + top }));
     const linesOf = (x: number, first: number, last: number, limit = Infinity): Written[] => linesFrom(letters, { x, from: first, to: last, limit, top, end }, cell, width, phone);
-    const content: Readable = { wide, from: top * cell, to: end * cell, bars: [from, to] };
+    const content: Readable = { wide, from: top * cell, to: end * cell, bars: [from, to], start };
     for (const { x, size } of columns) {
       const isLeft = x < width / 2;
       const left = Math.max(0, Math.floor(x - size * 0.2));
@@ -116,7 +116,7 @@ export class People {
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
           const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
-          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above }, rect: { ...rect, y: first, h: bottom - first } });
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y });
           continue;
         }
         rect.y = Math.max(0, rect.y);
@@ -171,8 +171,9 @@ export class People {
     if (chance) people.splice(0, people.length, ...people.filter((p) => !own.includes(p)));
     const place = ({ image, rect }: Place): Place => ({ image, rect });
     const names = findNames(people.map(({ faces }) => faces), this.tails, this.cut.map(({ speaker }) => speaker));
-    // Nobody can tell whose pictures the others are, but they have to be hidden as well.
-    const others = this.cut.map(({ speaker: { image }, rect }) => ({ image, rect }));
+    // Nobody can tell whose pictures these are, but they have to be hidden as well. If another screenshot shows more of one, that is enough.
+    const isSeen = ({ at, rect }: (typeof this.cut)[number]): boolean => at !== null && this.faces.some((face) => face.at !== null && Math.abs(face.at - at) < face.rect.h * 0.3 && Math.abs(face.rect.x - rect.x) < rect.w);
+    const others = this.cut.filter((one) => !isSeen(one)).map(({ speaker: { image }, rect }) => ({ image, rect }));
     return people.map(({ faces }, k) => ({ faces: [...faces.map(place), ...(k === 0 ? others : [])], names: names[k].map(place), tone: toneOf(faces[0].around, faces[0].inner), nameTone: names[k][0]?.tone ?? [0, 0, 0] }));
   }
 }

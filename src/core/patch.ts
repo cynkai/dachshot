@@ -60,7 +60,7 @@ export function pick(image: Pixels, x: number, y: number, phone = image.width): 
     const boxes = components(busyCells(brightness, width, cell, cols, rows, edge), cols, rows);
     const found = choose(boxes, cols, phone / cell, x / cell, (y - top) / cell);
     if (!found) continue;
-    if (found.sure) return toRect(found.box, found.pad);
+    if (found.sure) return beginning(image, toRect(found.box, found.pad), x);
     fallback ??= found.box;
   }
   return fallback && toRect(fallback, 1);
@@ -72,12 +72,66 @@ export function pick(image: Pixels, x: number, y: number, phone = image.width): 
   }
 }
 
+/**
+ * A line can begin with a name and go on in another colour, for example with the time. Returns only
+ * the beginning if that is what was tapped, and otherwise all of it.
+ */
+function beginning({ width, data }: Pixels, line: Rect, x: number): Rect {
+  const { h, w } = line;
+  // A picture is no line.
+  if (w < h * 1.8) return line;
+  const at = (col: number, row: number): number => ((line.y + row) * width + line.x + col) * 4;
+  const ground = [0, 1, 2].map((c) => {
+    const counts = new Uint32Array(256);
+    for (let row = 0; row < h; row++) for (let col = 0; col < w; col++) counts[data[at(col, row) + c]]++;
+    return counts.indexOf(Math.max(...counts));
+  });
+  const away = (a: ArrayLike<number>, b: ArrayLike<number>, from = 0): number => Math.hypot(a[from] - b[0], a[from + 1] - b[1], a[from + 2] - b[2]);
+  const columns = Array.from({ length: w }, (_, col) => Math.max(...Array.from({ length: h }, (__, row) => away(data, ground, at(col, row)))));
+  const faint = Math.max(...columns) * 0.2;
+  /** Words, each with the colour of its strokes. Their edges are mixed with the ground. */
+  const words: { from: number; to: number; colour: number[]; count: number }[] = [];
+  for (let col = 0; col < w; col++) {
+    if (columns[col] <= faint) continue;
+    const last = words[words.length - 1];
+    if (last && col - last.to < Math.max(2, h * 0.14)) last.to = col + 1;
+    else words.push({ from: col, to: col + 1, colour: [0, 0, 0], count: 0 });
+  }
+  for (const word of words) {
+    const most = Math.max(...columns.slice(word.from, word.to));
+    for (let col = word.from; col < word.to; col++) {
+      for (let row = 0; row < h; row++) {
+        const p = at(col, row);
+        if (away(data, ground, p) < most * 0.75) continue;
+        for (let c = 0; c < 3; c++) word.colour[c] += data[p + c];
+        word.count++;
+      }
+    }
+  }
+  const mean = (list: typeof words): number[] => {
+    const count = list.reduce((sum, word) => sum + word.count, 0);
+    return [0, 1, 2].map((c) => list.reduce((sum, word) => sum + word.colour[c], 0) / Math.max(1, count));
+  };
+  let best = { at: 0, score: 0 };
+  for (let k = 1; k < words.length; k++) {
+    const [first, rest] = [mean(words.slice(0, k)), mean(words.slice(k))];
+    const score = away(first, rest) / Math.max(away(first, ground), away(rest, ground));
+    if (score > best.score) best = { at: k, score };
+  }
+  // A single picture at the end, such as a smiling face, belongs to the words before it.
+  if (best.score < 0.3 || words[words.length - 1].to - words[best.at].from < h * 1.3) return line;
+  const [end, next] = [words[best.at - 1].to, words[best.at].from];
+  if (x - line.x > (end + next) / 2) return line;
+  return { ...line, w: Math.min(w, end + Math.round(Math.min((next - end) / 2, h * 0.15))) };
+}
+
 /** All sizes are measured by the width of a phone, given in cells like everything else. */
 function choose(boxes: Component[], cols: number, phone: number, x: number, y: number): { box: Box; pad: number; sure: boolean } | null {
   const usable = boxes.filter((b) => wide(b) <= cols * 0.94 && tall(b) <= phone * 1.1);
   const around = usable.filter((b) => x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1).sort((p, q) => area(p) - area(q));
   // A small round or square outline is a profile picture, whatever is drawn inside it.
-  const badge = around.find((b) => wide(b) > phone * 0.05 && wide(b) < phone * 0.22 && wide(b) / tall(b) > 0.8 && wide(b) / tall(b) < 1.25);
+  const isBadge = (b: Box): boolean => wide(b) > phone * 0.05 && wide(b) < phone * 0.22 && wide(b) / tall(b) > 0.8 && wide(b) / tall(b) < 1.25;
+  const badge = around.find(isBadge);
   if (badge) return { box: badge, pad: 1, sure: true };
 
   let seed: Component | null = null;
@@ -93,7 +147,10 @@ function choose(boxes: Component[], cols: number, phone: number, x: number, y: n
   }
   const tallest = phone * 0.07;
   if (seed && tall(seed) <= tallest) {
-    const line = growLine(seed, usable, tallest);
+    // Nothing in the picture next to a name is a part of the name. Two letters that touch are not as tall as a picture.
+    const badges = usable.filter((b) => isBadge(b) && tall(b) > phone * 0.065);
+    const letters = usable.filter((b) => !badges.some((o) => b.x0 >= o.x0 && b.x1 <= o.x1 && b.y0 >= o.y0 && b.y1 <= o.y1));
+    const line = growLine(seed, letters, tallest);
     if (line) return { box: line, pad: Math.max(1, Math.round(tall(line) * 0.12)), sure: true };
   }
   const box = seed && tall(seed) > tallest ? seed : around[0];
@@ -104,16 +161,21 @@ function choose(boxes: Component[], cols: number, phone: number, x: number, y: n
 function growLine(start: Box, boxes: Box[], tallest: number): Box | null {
   const box = { ...start };
   const left = new Set(boxes);
+  let letter = tall(start);
   for (let changed = true; changed; ) {
     changed = false;
     const h = tall(box);
-    const gapX = Math.max(3, h * 0.85);
+    const gapX = Math.max(tallest * 0.22, h * 0.85);
     const gapY = h * 0.12;
     for (const b of left) {
-      if (tall(b) > Math.max(h * 2.2, 8)) continue;
+      // The first one can be a flat stroke in the middle of a letter.
+      if (tall(b) > Math.max(h * 1.6, tallest * 0.6)) continue;
       const near = b.x0 < box.x1 + gapX && b.x1 > box.x0 - gapX && b.y0 < box.y1 + gapY && b.y1 > box.y0 - gapY;
       if (!near) continue;
+      // Once there is a whole letter, neither a speck nor the edge of a bubble above or below it is a part of the line.
+      if (h >= 8 && (Math.max(wide(b), tall(b)) <= Math.max(2, h * 0.14) || (tall(b) < h * 0.3 && (b.y0 >= box.y1 || b.y1 <= box.y0)))) continue;
       left.delete(b);
+      letter = Math.max(letter, tall(b));
       if (b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1) continue;
       box.x0 = Math.min(box.x0, b.x0);
       box.y0 = Math.min(box.y0, b.y0);
@@ -123,7 +185,8 @@ function growLine(start: Box, boxes: Box[], tallest: number): Box | null {
       changed = true;
     }
   }
-  return box;
+  // Traces of compression between two lines can connect them. No line is much taller than its tallest letter.
+  return tall(box) > letter * 1.4 ? null : box;
 }
 
 export function luminance({ width, data }: Pixels, top: number, bottom: number): Uint8Array {
@@ -381,6 +444,44 @@ export function findSame(image: Searchable, patch: Patch): Rect[] {
     .filter(({ x, y }) => !hasOtherLetter(image, patch, x, y))
     .sort((p, q) => p.y - q.y || p.x - q.x)
     .map(({ x, y }) => ({ x: x + inner.x, y: y + inner.y, w: inner.w, h: inner.h }));
+}
+
+/** The upper or the lower rows of something, of which a bar may cover the others. */
+export interface Rest {
+  patch: Patch;
+  rows: number;
+  isUpper: boolean;
+}
+
+/** What to look for next to a bar: the upper and the lower part of a rectangle, first the largest ones. With less than that, nobody could read a name. */
+export function restsOf(image: Pixels, rect: Rect): Rest[] {
+  return [0.8, 0.6, 0.4].flatMap((share) => {
+    const rows = Math.round(rect.h * share);
+    return [true, false].flatMap((isUpper): Rest[] => {
+      const patch = makePatch(image, { ...rect, h: rows, y: isUpper ? rect.y : rect.y + rect.h - rows });
+      return patch ? [{ patch, rows, isUpper }] : [];
+    });
+  });
+}
+
+/** Finds what goes on below one of the bars, at the same distance from the side as `rect`. The bars end at the row `from` and begin at `to`. */
+export function findRests(image: Searchable, rests: Rest[], { x, w, h }: Rect, from: number, to: number): Rect[] {
+  // Compression mixes the last rows with the bar.
+  const blur = Math.max(1, Math.round(h * 0.06));
+  return [true, false].flatMap((isUpper) => {
+    let best = { difference: DIFFERENCE, seen: 0 };
+    for (let seen = h - 1; seen > 0; seen--) {
+      const rest = rests.find((one) => one.isUpper === isUpper && one.rows <= seen - blur);
+      if (!rest) continue;
+      const y = isUpper ? to - seen : from + seen - rest.rows;
+      for (let left = x - rest.patch.inner.x - 1; left <= x - rest.patch.inner.x + 1; left++) {
+        if (y < 0 || left < 0 || y + rest.rows > image.height || left + rest.patch.w > image.width) continue;
+        const difference = compare(image, rest.patch, left, y, best.difference);
+        if (difference < best.difference) best = { difference, seen };
+      }
+    }
+    return best.seen > 0 ? [{ x, w, y: isUpper ? to - best.seen : from, h: best.seen }] : [];
+  });
 }
 
 /**
