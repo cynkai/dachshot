@@ -102,6 +102,22 @@ describe('arranging screenshots', () => {
     }
   });
 
+  test('does not take short lines on a wide screen for a clock in a bar', () => {
+    // Comments in the middle of the screen: a name, a date, and hardly more than a word.
+    const comments = blank(1200, 3000);
+    for (let k = 0; k * 150 < 2900; k++) {
+      fill(comments, 420, 20 + k * 150, 48, 48, [80 + ((k * 53) % 120), 90, 160]);
+      line(comments, random(k), 480, 24 + k * 150, 60 + ((k * 37) % 50));
+      line(comments, random(100 + k), 480, 46 + k * 150, 80, 12, [130, 130, 130]);
+      // One comment on every screenshot is a long one.
+      line(comments, random(200 + k), 420, 90 + k * 150, [2, 5, 8].includes(k) ? 700 : 50 + ((k * 71) % 160));
+    }
+    const aligner = align([0, 440, 880].map((y) => screen(comments, y, 720)));
+    for (const { top, bottom } of aligner.bars) expect(Math.max(top, bottom)).toBeLessThan(40);
+    const { joins } = aligner.arrange();
+    expect(joins.map((j) => [j.offset, j.confidence])).toEqual([[440, 'exact'], [440, 'exact']]);
+  });
+
   test('goes on from a picture that is long already', () => {
     const typing = { top: 60, bottom: 280, keyboard: true };
     const next = screen(content, 1240, 640, typing);

@@ -302,11 +302,15 @@ function coveredRows(activity: Uint32Array, still: Uint16Array, images: number):
   return 0;
 }
 
+/** What ticks in a bar, such as a clock and the number of new messages, takes up no more than this part of the height. */
+const TICKING = 0.05;
+
 /** Counts the rows before content starts. Each entry holds one bit per horizontal bin with movement. */
 function quietRows(activity: Uint32Array, tallest: number): number {
   const limit = Math.floor(activity.length * tallest);
   const pause = Math.max(6, Math.round(activity.length * 0.01));
   let y = 0;
+  let ticking = 0;
   while (y < limit) {
     if (activity[y] === 0) {
       y++;
@@ -318,8 +322,11 @@ function quietRows(activity: Uint32Array, tallest: number): number {
     for (let quiet = 0; end < limit && quiet < pause; end++) {
       seen |= activity[end];
       quiet = activity[end] === 0 ? quiet + 1 : 0;
+      if (activity[end] !== 0) ticking++;
     }
     if (bitCount(seen) > 9) return y;
+    // Short lines do not cover much of a wide screen either, but there are more of them. So this was content all along.
+    if (ticking > activity.length * TICKING) return 0;
     y = end;
   }
   return 0;
