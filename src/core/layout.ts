@@ -1,4 +1,4 @@
-import { breakEven, matchPair, measureRepetition, verify } from './align.ts';
+import { affinity, breakEven, matchPair, measureRepetition, verify } from './align.ts';
 import { type Bars, comparedColumns, fixedMasks, measureBars, type Prepared, prepare } from './signature.ts';
 import type { Confidence, Match, PairResult, Strip } from './types.ts';
 
@@ -31,6 +31,8 @@ export type Offset = number | null | 'auto';
 /** Pairs further apart than this in the given order are only compared when few images were added. */
 const WINDOW = 6;
 const COMPARE_ALL_UP_TO = 16;
+/** Of many images, those that look most like a loose end are compared with it. Its real neighbour is almost always among them. */
+const LIKELY = 10;
 
 export class Aligner {
   readonly images: Prepared[];
@@ -65,50 +67,21 @@ export class Aligner {
     const n = this.images.length;
     if (n === 0) return { order: [], joins: [], bars: this.bars, duplicates: [] };
     const links: Link[] = [];
-    const add = (a: number, b: number): void => {
-      const result = this.match(a, b);
-      const confidence = grade(result, this.images[a], this.images[b], b - a === 1);
-      if (result.best && confidence !== 'none') links.push({ a, b, match: result.best, confidence });
-    };
     for (let i = 0; i + 1 < n; i++) {
-      add(i, i + 1);
+      this.link(links, i, i + 1);
       progress(((i + 1) / n) * 0.4);
     }
-    const near = (i: number, j: number): boolean => n <= COMPARE_ALL_UP_TO || Math.abs(j - i) <= WINDOW;
+    const all = n <= COMPARE_ALL_UP_TO;
     if (links.length < n - 1 || links.some((l) => l.confidence !== 'exact')) {
       for (let i = 0; i < n; i++) {
-        for (let j = i + 2; j < n; j++) if (near(i, j)) add(i, j);
+        for (let j = i + 2; j < n && (all || j - i <= WINDOW); j++) this.link(links, i, j);
         progress(0.4 + ((i + 1) / n) * 0.3);
       }
     }
-    const join = (): Place[][] => connect(n, links, (a, b, offset) => this.contradicts(a, b, offset));
-    let sections = join();
-    if (sections.length > 1 && n > COMPARE_ALL_UP_TO) {
-      // The order was no help. Of two sections that belong together, one always ends somewhere on the other.
-      const home = new Array<number>(n);
-      sections.forEach((section, k) => section.forEach((p) => (home[p.image] = k)));
-      const pairs = new Map<string, { a: number; b: number; common: number }>();
-      for (const section of sections) {
-        for (const end of [section[0].image, section[section.length - 1].image]) {
-          for (let i = 0; i < n; i++) {
-            const key = keyOf(i, end);
-            if (home[i] === home[end] || this.cache.has(key) || pairs.has(key)) continue;
-            pairs.set(key, { a: Math.min(i, end), b: Math.max(i, end), common: commonRows(this.images[i], this.images[end]) });
-          }
-        }
-      }
-      let done = 0;
-      let left = sections.length;
-      for (const { a, b } of [...pairs.values()].sort((p, q) => q.common - p.common)) {
-        const before = links.length;
-        add(a, b);
-        progress(0.7 + (++done / pairs.size) * 0.3);
-        if (links.length === before || home[a] === home[b]) continue;
-        const old = home[b];
-        for (let i = 0; i < n; i++) if (home[i] === old) home[i] = home[a];
-        if (--left === 1) break;
-      }
-      sections = join();
+    let sections = this.connect(links);
+    if (sections.length > 1 && !all) {
+      this.linkLooseEnds(links, sections, (share) => progress(0.7 + share * 0.3));
+      sections = this.connect(links);
     }
     const duplicates: number[] = [];
     const order: number[] = [];
@@ -121,6 +94,54 @@ export class Aligner {
       });
     }
     return { order, joins: this.stitch(order, offsets), bars: this.bars, duplicates };
+  }
+
+  /** Compares two images, and notes it if they belong together. */
+  private link(links: Link[], a: number, b: number): boolean {
+    const result = this.match(a, b);
+    const confidence = grade(result, this.images[a], this.images[b], b - a === 1);
+    if (!result.best || confidence === 'none') return false;
+    links.push({ a, b, match: result.best, confidence });
+    return true;
+  }
+
+  private connect(links: Link[]): Place[][] {
+    return connect(this.images.length, links, (a, b, offset) => this.contradicts(a, b, offset));
+  }
+
+  /**
+   * For many images in an order that is no help. Of two sections that belong together, one always
+   * ends somewhere on the other. So every end is compared with the images that look most like it.
+   */
+  private linkLooseEnds(links: Link[], sections: Place[][], progress: (share: number) => void): void {
+    const home = new Map(sections.flatMap((section, k) => section.map((place) => [place.image, k])));
+    const ends = sections.flatMap((section) => [...new Set([section[0].image, section[section.length - 1].image])]);
+    const guesses = new Map<string, Guess>();
+    const likely = new Set<Guess>();
+    for (const [k, end] of ends.entries()) {
+      const partners: Guess[] = [];
+      for (const other of home.keys()) {
+        const [a, b] = other < end ? [other, end] : [end, other];
+        const key = keyOf(a, b);
+        if (home.get(other) === home.get(end) || this.cache.has(key)) continue;
+        const guess = guesses.get(key) ?? { a, b, affinity: affinity(this.images[a], this.images[b]) };
+        guesses.set(key, guess);
+        partners.push(guess);
+      }
+      for (const guess of partners.sort((p, q) => q.affinity - p.affinity).slice(0, LIKELY)) likely.add(guess);
+      progress(((k + 1) / ends.length) * 0.3);
+    }
+    let done = 0;
+    let left = sections.length;
+    for (const { a, b } of [...likely].sort((p, q) => q.affinity - p.affinity)) {
+      const [from, to] = [home.get(a)!, home.get(b)!];
+      if (this.link(links, a, b) && from !== to) {
+        for (const [image, section] of home) if (section === from) home.set(image, to);
+        // Everything hangs together now. More comparisons would not change the order.
+        if (--left === 1) return;
+      }
+      progress(0.3 + (++done / likely.size) * 0.7);
+    }
   }
 
   /** Neighbours may owe their places to other images in between. What the two say themselves is a pixel more exact. */
@@ -265,6 +286,13 @@ export class Aligner {
   }
 }
 
+/** Two images that might belong together. */
+interface Guess {
+  a: number;
+  b: number;
+  affinity: number;
+}
+
 interface Link {
   a: number;
   b: number;
@@ -338,23 +366,9 @@ function mean(group: Place[]): number {
   return group.reduce((s, p) => s + p.image, 0) / group.length;
 }
 
-/** How many detailed row segments two images have in common: a quick guess at which ones belong together. */
-function commonRows({ keys: a }: Prepared, { keys: b }: Prepared): number {
-  let count = 0;
-  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
-    if (a[i] < b[j]) i++;
-    else if (a[i] > b[j]) j++;
-    else {
-      count++;
-      i++;
-      j++;
-    }
-  }
-  return count;
-}
-
+/** Name of a pair in the cache. The smaller index comes first. */
 function keyOf(a: number, b: number): string {
-  return `${Math.min(a, b)}:${Math.max(a, b)}`;
+  return `${a}:${b}`;
 }
 
 function flip(result: PairResult): PairResult {

@@ -1,9 +1,13 @@
-/** Whole-sequence accuracy: node bench/run.ts [split] [filter] */
+/**
+ * Whole-sequence accuracy: node bench/run.ts [split] [filter] [shuffled]
+ * Sequences come in the order in which they were taken, except for those with a gap. `shuffled` mixes all of them.
+ */
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { Aligner } from '../src/core/layout.ts';
 import { toStrip } from '../src/core/strip.ts';
 import { loadSequence, sequences } from './load.ts';
 import { runPool } from './pool.ts';
+import { rng } from './screens.ts';
 
 interface JoinResult {
   /** Rows of scrolled content that the two neighbours really share. Zero or less means a gap. */
@@ -19,11 +23,22 @@ interface Result {
   treatment: string;
   orderRight: boolean;
   joins: JoinResult[];
+  /** Neighbours that overlap, and how many of those were joined at the right place. */
+  overlaps: number;
+  found: number;
   ms: number;
 }
 
 function evaluate(dir: string): Result {
   const { truth, images } = loadSequence(dir);
+  if (process.env.SHUFFLED) {
+    const r = rng(truth.seed * 613 + truth.scenario.length);
+    const mixed = images.map((image, i) => ({ image, at: truth.positions[i], key: r() })).sort((a, b) => a.key - b.key);
+    mixed.forEach(({ image, at }, i) => {
+      images[i] = image;
+      truth.positions[i] = at;
+    });
+  }
   const started = performance.now();
   const aligner = new Aligner(images.map((i) => toStrip(i)));
   const layout = aligner.arrange();
@@ -36,13 +51,17 @@ function evaluate(dir: string): Result {
     const right = j.confidence === 'none' ? shared < 24 : Math.abs(j.offset - real) <= tolerance;
     return { shared, right, confidence: j.confidence, note: `${j.upper}>${j.lower} real ${real.toFixed(1)} got ${j.confidence === 'none' ? 'gap' : j.offset} (${j.confidence}), shares ${shared}` };
   });
+  const sorted = [...images.keys()].sort((a, b) => truth.positions[a] - truth.positions[b]);
+  const pairs = sorted.slice(1).map((lower, k) => ({ upper: sorted[k], lower, real: truth.positions[lower] - truth.positions[sorted[k]] })).filter((p) => clean - p.real >= 24);
+  const found = pairs.filter((p) => layout.joins.some((j) => j.confidence !== 'none' && j.upper === p.upper && j.lower === p.lower && Math.abs(j.offset - p.real) <= tolerance)).length;
   // Order is only knowable inside a run of overlapping images.
   const orderRight = layout.joins.every((j) => j.confidence === 'none' || truth.positions[j.lower] >= truth.positions[j.upper]);
-  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, ms };
+  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found, ms };
 }
 
 if (isMainThread) {
-  const [split = 'dev', filter = ''] = process.argv.slice(2);
+  const [split = 'dev', filter = '', order] = process.argv.slice(2);
+  if (order === 'shuffled') process.env.SHUFFLED = '1';
   const started = Date.now();
   const results = await runPool<string, Result>(import.meta.filename, sequences(split, filter));
   const line = (name: string, group: Result[]): void => {
@@ -51,7 +70,8 @@ if (isMainThread) {
     const silent = joins.filter((j) => !j.right && j.confidence === 'exact').length;
     const flagged = joins.filter((j) => j.confidence === 'check').length;
     const perfect = group.filter((r) => r.orderRight && r.joins.every((j) => j.right)).length;
-    console.log(`${name.padEnd(16)} joins ${String(right).padStart(4)}/${String(joins.length).padEnd(4)} sequences ${String(perfect).padStart(3)}/${String(group.length).padEnd(3)} asked to check ${String(flagged).padStart(3)}   wrong without warning ${silent}`);
+    const [found, overlaps] = [group.reduce((n, r) => n + r.found, 0), group.reduce((n, r) => n + r.overlaps, 0)];
+    console.log(`${name.padEnd(16)} overlaps found ${String(found).padStart(3)}/${String(overlaps).padEnd(3)} joins right ${String(right).padStart(4)}/${String(joins.length).padEnd(4)} sequences ${String(perfect).padStart(3)}/${String(group.length).padEnd(3)} asked to check ${String(flagged).padStart(3)}   wrong without warning ${silent}`);
   };
   for (const s of [...new Set(results.map((r) => r.scenario))].sort()) line(s, results.filter((r) => r.scenario === s));
   console.log();

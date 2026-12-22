@@ -36,7 +36,8 @@ const WORDS: Record<string, string[]> = {
 const EMOJI = ['😂', '👍', '🐶', '🎉', '😅', '🙏', '❤️', '🔥'];
 const NAMES = ['Mina', '준호', 'Alex', 'さくら', '小林', 'Dana', '지우', 'Omar'];
 
-export function buildPage(scenario: Scenario, seed: number): string {
+/** Makes up a page of one kind. `long` makes it that many times longer than usual. */
+export function buildPage(scenario: Scenario, seed: number, long = 1): string {
   const r = rng(seed * 7919 + SCENARIOS.indexOf(scenario) * 104729);
   const pick = <T>(list: T[]): T => list[Math.floor(r() * list.length)];
   const lang = pick(['ko', 'en', 'ja', 'zh', 'ko', 'en']);
@@ -66,7 +67,7 @@ export function buildPage(scenario: Scenario, seed: number): string {
     let last = -2;
     const people = 1 + Math.floor(r() * 4);
     const stock = ['ㅋㅋㅋ', 'ok', '네', '👍', 'ㅇㅇ', '응'];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * long; i++) {
       const me = r() < 0.45;
       const who = me ? -1 : Math.floor(r() * people);
       const text = short && r() < 0.8 ? pick(stock) : r() < 0.04 ? '' : sentence(1, r() < 0.2 ? 28 : 9);
@@ -130,28 +131,28 @@ export function buildPage(scenario: Scenario, seed: number): string {
       body = r() < 0.5 ? chat(120) : feed(26);
       break;
     case 'list':
-      for (let i = 0; i < 95; i++) {
+      for (let i = 0; i < 95 * long; i++) {
         body += `<div class="li"><i style="background:hsl(${hue()} 70% 55%)"></i><p>${sentence(1, 4)}</p><em>${r() < 0.3 ? sentence(1, 1) : ''}</em><s>›</s></div>`;
         if (r() < 0.12) body += `<div class="gap"></div>`;
       }
       break;
     case 'article':
       body = `<div class="art"><h1>${sentence(4, 8)}</h1>`;
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 40 * long; i++) {
         body += r() < 0.14 ? `<div class="fig" data-noise="${Math.floor(r() * 1e9)}"></div>` : `<p>${sentence(20, 70)}</p>`;
       }
       body += '</div>';
       break;
     case 'table':
       body = '<table>';
-      for (let i = 0; i < 160; i++) {
+      for (let i = 0; i < 160 * long; i++) {
         body += `<tr><td>${i % 7 === 0 ? pick(NAMES) : '—'}</td><td>${r() < 0.6 ? '0' : Math.floor(r() * 900)}</td><td>${r() < 0.6 ? '0.00' : (r() * 90).toFixed(2)}</td><td>${r() < 0.7 ? 'OK' : pick(['LATE', 'WAIT', 'DONE'])}</td></tr>`;
       }
       body += '</table>';
       break;
     case 'code':
       body = '<pre>';
-      for (let i = 1; i <= 230; i++) {
+      for (let i = 1; i <= 230 * long; i++) {
         const depth = Math.floor(r() * 5);
         const line = r() < 0.18 ? '' : '  '.repeat(depth) + pick(['const', 'return', 'if (', 'await', '}', 'let', 'for (', '});']) + ' ' + (r() < 0.6 ? sentence(1, 3).replace(/\s/g, '_') : '');
         body += `<b>${String(i).padStart(4)}</b> <u style="color:hsl(${hue()} 60% 70%)">${line}</u>\n`;
@@ -162,7 +163,7 @@ export function buildPage(scenario: Scenario, seed: number): string {
 
   function feed(count: number): string {
     let out = '';
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * long; i++) {
       const who = Math.floor(r() * NAMES.length);
       out += `<div class="post"><div class="ph2">${avatar(who)}<strong>${NAMES[who]}</strong><span>${time()}</span></div><p>${sentence(6, 40)}</p>${r() < 0.4 ? `<div class="fig" data-noise="${r() < 0.15 ? 7 : Math.floor(r() * 1e9)}"></div>` : ''}<div class="act">♡ ${Math.floor(r() * 999)}　💬 ${Math.floor(r() * 99)}　↗</div></div>`;
     }

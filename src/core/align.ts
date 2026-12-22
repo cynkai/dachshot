@@ -63,6 +63,12 @@ function sharedRows(a: Prepared, b: Prepared, limit: number): number[] {
 }
 
 function correlate(a: Spectrum, b: Spectrum, limit: number): number[] {
+  const { first, strength } = correlation(a, b);
+  return peaks(strength, limit, 3, 0).map((d) => d + first + a.start - b.start);
+}
+
+/** How well the detail of two windows agrees at every offset, from `first` on. */
+function correlation(a: Spectrum, b: Spectrum): { first: number; strength: Float32Array } {
   const n = a.size;
   if (b.size !== n) throw new Error('Screenshots were prepared for different sizes');
   const re = new Float64Array(n);
@@ -82,7 +88,7 @@ function correlate(a: Spectrum, b: Spectrum, limit: number): number[] {
   const smallest = Math.max(24, Math.round(Math.min(a.rows, b.rows) * 0.02));
   const first = -(b.rows - smallest);
   const last = a.rows - smallest;
-  if (last < first) return [];
+  if (last < first) return { first, strength: new Float32Array(0) };
   const strength = new Float32Array(last - first + 1);
   for (let d = first; d <= last; d++) {
     const from = Math.max(0, d);
@@ -90,7 +96,37 @@ function correlate(a: Spectrum, b: Spectrum, limit: number): number[] {
     const detail = Math.min(a.energy[to] - a.energy[from], b.energy[to - d] - b.energy[from - d]);
     strength[d - first] = re[d < 0 ? d + n : d] / Math.sqrt(detail + 60);
   }
-  return peaks(strength, limit, 3, 0).map((d) => d + first + a.start - b.start);
+  return { first, strength };
+}
+
+/**
+ * A quick guess at how likely two screenshots are to belong together. It says what is worth comparing
+ * first, and nothing more: screens that look alike can score high without sharing anything.
+ */
+export function affinity(a: Prepared, b: Prepared): number {
+  const { strength } = correlation(a.full, b.full);
+  let top = 0;
+  let power = 0;
+  for (const v of strength) {
+    top = Math.max(top, v);
+    power += v * v;
+  }
+  const peak = power > 0 ? top / Math.sqrt(power / strength.length) : 0;
+  return peak + 2 * Math.log2(1 + commonRows(a, b));
+}
+
+function commonRows({ keys: a }: Prepared, { keys: b }: Prepared): number {
+  let count = 0;
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] < b[j]) i++;
+    else if (a[i] > b[j]) j++;
+    else {
+      count++;
+      i++;
+      j++;
+    }
+  }
+  return count;
 }
 
 /** Indices of the largest values, at least `spacing + 1` apart. */
