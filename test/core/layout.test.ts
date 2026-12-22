@@ -214,21 +214,47 @@ describe('arranging screenshots', () => {
 
   test('is never certain because two messages begin with the same picture and name', () => {
     // At the end of the first screenshot and at the start of the second one, Mina begins to write something. She does so once more further down.
-    const chat = (own: number, starts: number[]): Pixels => {
+    const chat = (own: number, starts: number[], said = 0): Pixels => {
       const image = blank(320, 640);
-      for (let y = 8, n = 0; y < 640; y += 22, n++) if (!starts.some((s) => y > s - 24 && y < s + 94)) line(image, random(own + n), 14, y, 290);
+      for (let y = 8, n = 0; y < 640; y += 22, n++) if (!starts.some((s) => y > s - 24 && y < s + 94 + said * 30)) line(image, random(own + n), 14, y, 290);
       for (const y of starts) {
         fill(image, 12, y, 84, 84, [90, 60, 160]);
         for (const n of [0, 1, 2, 3, 4]) line(image, random(500 + n), 14, y + 3 + n * 15, 80, 12, [250, 240, 200]);
         for (const n of [0, 1]) line(image, random(510 + n), 108, y + n * 22, 200);
         fill(image, 108, y + 44, 200, 50, [215, 220, 230]);
+        for (let n = 0; n < said; n++) line(image, random(520 + n), 14, y + 100 + n * 26, 260);
       }
       return withNoise(image, own, 6);
     };
     const { joins } = align([chat(1000, [546]), chat(2000, [0, 455])]).arrange();
     expect(joins.map((j) => j.confidence)).toEqual(['check']);
-    // Without the second time, there would be no reason to doubt it.
-    expect(align([chat(1000, [546]), chat(2000, [0])]).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
+    // If what she writes can be seen as well, there is no reason to doubt it.
+    expect(align([chat(1000, [470], 3), chat(2000, [0], 3)]).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
+  });
+
+  describe('if somebody has posted the same photo twice', () => {
+    /** The photo begins at a row, and is 170 rows high. Everything else is text. */
+    const feed = (own: number, at: number, below = own + 500): Pixels => {
+      const image = blank(320, 640);
+      for (let y = at - 30, n = 0; y > 0; y -= 26, n++) line(image, random(own + n), 14, y, 180 + ((n * 37) % 100));
+      const rand = random(900);
+      for (let k = 0; k < 260; k++) fill(image, 14 + rand() * 260, at + rand() * 140, 10 + rand() * 32, 6 + rand() * 24, [rand() * 255, rand() * 255, rand() * 255]);
+      for (let y = at + 190, n = 0; y < 640; y += 26, n++) line(image, random(below + n), 14, y, 180 + ((n * 53) % 100));
+      return image;
+    };
+    const joins = (shots: Pixels[]): string[] => align(shots).arrange().joins.map((j) => j.confidence);
+
+    test('is not certain if there is nothing else to see', () => {
+      expect(joins([feed(1000, 450), feed(2000, 4)])).toEqual(['check']);
+    });
+
+    test('is not certain if something else is written below it', () => {
+      expect(joins([feed(1000, 340), feed(2000, 4)])).not.toContain('exact');
+    });
+
+    test('is certain if the text around it is the same', () => {
+      expect(joins([feed(1000, 340, 3000), feed(2000, 4, 3000)])).toEqual(['exact']);
+    });
   });
 
   test('handles nothing at all and a single screenshot', () => {

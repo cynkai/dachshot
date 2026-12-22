@@ -100,6 +100,8 @@ export class Aligner {
         const second = matchPair(p, q, this.shared, true);
         if (grade(second, p, q, true) !== 'none') result = second;
       }
+      // Of a row of cards, there is often nothing but one picture on two screenshots.
+      if (this.turned) result = { ...result, isPicture: false };
       this.cache.set(key, result);
     }
     return result;
@@ -478,10 +480,10 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   const rival = Math.max(0, ...result.others.filter((o) => o.purity >= even || o.runPurity > convincing).map((o) => o.runScore));
   // One repeated message can match perfectly by accident, so certainty also needs some height.
   const tall = m.to - m.from >= a.strip.rows * 0.06;
-  const certain = m.runPurity > convincing && m.runScore > 1200 && m.stray < m.runScore * 0.1;
+  const certain = m.runPurity > convincing && m.runScore > 1200 && m.stray < Math.min(m.runScore * 0.1, (result.worth ?? Infinity) * 0.15);
   // Below a keyboard that only one of them shows, anything could be. So this is never called certain.
   if (result.loose) return neighbours && certain && m.to - m.from >= a.strip.rows * 0.05 && rival < m.runScore * 0.5 ? 'check' : 'none';
-  if (certain && tall && rival < m.runScore * 0.5 && !result.repeated) return 'exact';
+  if (certain && tall && rival < m.runScore * 0.5 && !result.repeated && !result.isPicture) return 'exact';
   if (!neighbours) return 'none';
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
   // A playing GIF can spoil most of the shared area. What is left still has to beat pure repetition.

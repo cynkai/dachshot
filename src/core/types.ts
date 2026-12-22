@@ -53,6 +53,10 @@ export interface Match {
 export interface PairResult {
   /** What the two have in common is somewhere else on one of them as well, so it does not prove that this is the right place. */
   repeated?: boolean;
+  /** There is hardly anything that agrees but one picture. Somebody can have posted it twice. */
+  isPicture?: boolean;
+  /** Score of the stretch that agrees, if a picture proves no more than a few lines of text. Without it, the score is as good as it looks. */
+  worth?: number;
   /** Found by forgiving disagreement below a keyboard or another bar that only one of the two has. */
   loose?: boolean;
   best: Match | null;

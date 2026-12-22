@@ -301,7 +301,41 @@ export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose 
     if (top.evidence > 0 && !exact.some((m) => Math.abs(m.offset - top.offset) <= 2)) exact.push(top);
   }
   best(exact);
-  return { best: exact[0] ?? null, others: exact.slice(1), loose, repeated: exact.length > 0 && isRepeated(a, b, exact[0], offsets) };
+  const [first] = exact;
+  return { best: first ?? null, others: exact.slice(1), loose, ...(first && weigh(a, b, first, bars, loose)), repeated: first !== undefined && isRepeated(a, b, first, offsets) };
+}
+
+/** More empty rows than this part of the screen are between two different things. */
+const SPACE = 0.004;
+/** Anything that goes on for longer than this part of the screen without an empty row is no text, but a picture. */
+const PICTURE = 0.08;
+/** A picture has a lot of detail, but proves no more than a few lines of text do. */
+const WORTH = 1200;
+/** About two lines of text. */
+const LITTLE = 400;
+
+/**
+ * What the stretch is worth in which two screenshots agree. The same photo or sticker can be there
+ * twice, with something else below it each time. It has so much detail that this would hardly count.
+ */
+function weigh(a: Prepared, b: Prepared, { offset, from, to, runScore }: Match, bars: Bars, loose: boolean): Pick<PairResult, 'isPicture' | 'worth'> {
+  if (runScore < WORTH) return {};
+  // This leaves behind what every row says.
+  verify(a, b, offset, bars, 1, loose);
+  const start = Math.max(0, offset) + bars.top;
+  const space = Math.max(3, Math.round(a.strip.rows * SPACE));
+  const blocks: { from: number; to: number; score: number }[] = [];
+  for (let y = from; y < to; y++) {
+    if (details[y - start] < 0.3) continue;
+    let block = blocks[blocks.length - 1];
+    if (!block || y - block.to >= space) blocks.push((block = { from: y, to: y, score: 0 }));
+    block.to = y + 1;
+    block.score += gains[y - start];
+  }
+  if (blocks.length === 0) return {};
+  const largest = blocks.reduce((most, block) => (block.score > most.score ? block : most));
+  const rest = blocks.reduce((sum, block) => sum + (block === largest ? 0 : Math.max(0, block.score)), 0);
+  return { isPicture: largest.to - largest.from > a.strip.rows * PICTURE && rest < LITTLE, worth: rest + Math.min(largest.score, WORTH) };
 }
 
 /** Longer stretches than this, as a part of the screen, are never there twice by accident. */

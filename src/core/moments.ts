@@ -211,7 +211,8 @@ function movement(a: Strip, b: Strip, settle: boolean): number | null {
   if (isSame(a, b)) return 0;
   const aligner = new Aligner([a, b]);
   const result = aligner.match(0, 1);
-  const confidence = grade(result, aligner.images[0], aligner.images[1], true);
+  // There is no time to come to another picture that looks the same.
+  const confidence = grade({ ...result, isPicture: false }, aligner.images[0], aligner.images[1], true);
   // Looking again in between gives a better answer than a weak match, as long as there is something in between.
   return confidence === 'exact' || (confidence === 'check' && settle) ? result.best!.offset : null;
 }
