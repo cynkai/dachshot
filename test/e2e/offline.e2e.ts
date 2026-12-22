@@ -38,8 +38,9 @@ describe('privacy', () => {
         }),
     );
     expect(picture).toBe('blocked');
-    // Those attempts are supposed to show up as errors.
-    expect(problems.splice(0).length).toBeGreaterThan(0);
+    // Those attempts are supposed to show up as errors, the last one perhaps a moment later.
+    await expect.poll(() => problems.join('\n')).toContain('pixel.png');
+    problems.length = 0;
   });
 
   it('asks the network for nothing while it works', async () => {
@@ -71,7 +72,8 @@ describe('without a connection', () => {
   });
 });
 
-describe('sharing from another app', () => {
+// Safari does not offer web pages in its share menu.
+describe.skipIf(process.env.BROWSER === 'webkit')('sharing from another app', () => {
   it('opens with the pictures that were shared', async () => {
     const before = await open();
     await before.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
