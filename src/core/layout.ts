@@ -372,7 +372,8 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   if (!m || m.score <= 0) return 'none';
   const even = breakEven(a, b);
   const convincing = even + (1 - even) * 0.6;
-  const rival = result.others.find((o) => o.purity >= even)?.runScore ?? 0;
+  // The same message can be on the screen twice. Wherever that alone fits nearly as well, it proves nothing.
+  const rival = Math.max(0, ...result.others.filter((o) => o.purity >= even || o.runPurity > convincing).map((o) => o.runScore));
   // One repeated message can match perfectly by accident, so certainty also needs some height.
   const tall = m.to - m.from >= a.strip.rows * 0.06;
   const certain = m.runPurity > convincing && m.runScore > 1200 && m.stray < m.runScore * 0.1;

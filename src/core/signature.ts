@@ -216,8 +216,8 @@ export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars): { o
       const b = strips[j];
       if (a.rows !== b.rows || a.cols !== b.cols || fixed[i] === fixed[j]) continue;
       const known = wallpaper ? fixed[i] : null;
-      const top = commonRows(a, b, known, true);
-      const bottom = commonRows(a, b, known, false);
+      const top = commonRows(a, b, known, true, shared.top);
+      const bottom = commonRows(a, b, known, false, shared.bottom);
       common.push({ i, j, top, bottom });
       for (const bars of [own[i], own[j]]) {
         bars.top = Math.max(bars.top, top);
@@ -242,29 +242,39 @@ export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars): { o
   return { own, odd: strips.map((_, i) => ({ top: lacks(i, 'top'), bottom: lacks(i, 'bottom') })) };
 }
 
-/** Rows at one end of the screen in which two screenshots show the same. A wallpaper, which is the same everywhere, can be left out. */
-function commonRows(a: Strip, b: Strip, wallpaper: Uint8Array | null, atTop: boolean): number {
+/**
+ * Rows at one end of the screen in which two screenshots show the same. A wallpaper, which is the same
+ * everywhere, can be left out. Two chats can happen to show the same name next to the input box. So
+ * more than the first `least` rows only count if there is a line across the whole screen in them, as
+ * every bar has one where it ends.
+ */
+function commonRows(a: Strip, b: Strip, wallpaper: Uint8Array | null, atTop: boolean, least: number): number {
   const { cols, rows } = a;
   const [x0, x1] = comparedColumns(cols);
   const limit = Math.floor(rows * TALLEST);
   let score = 0;
   let best = 0;
   let height = 0;
+  let crossed = false;
   for (let h = 0; h < limit && score > best - 400; h++) {
     const start = (atTop ? h : rows - 2 - h) * cols;
     let same = 0;
     let differs = 0;
+    let across = 0;
     for (let i = start + x0; i < start + x1; i++) {
       // Only steps from one row to the next. The sides of bubbles and photos are in the same place wherever one looks.
       const ga = a.data[i + cols] - a.data[i];
       const gb = b.data[i + cols] - b.data[i];
+      if (Math.abs(ga) > 4 && Math.abs(ga - gb) <= 10 && ga > 0 === gb > 0) across++;
       if (ga <= 24 && ga >= -24 && gb <= 24 && gb >= -24) continue;
       if (wallpaper?.[i]) continue;
       if (Math.abs(ga - gb) <= 10) same++;
       else differs++;
     }
+    // The line at which the known bar ends does not count for more.
+    if (h > least + 2 && across > (x1 - x0) * 0.6) crossed = true;
     score += Math.min(same, 40) - Math.min(differs, 40) * 1.5;
-    if (score > best) {
+    if (score > best && (h < least || crossed)) {
       best = score;
       height = h + 1;
     }

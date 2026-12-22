@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { Aligner } from '../../src/core/layout.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { fill, glass, numbered, page, screen } from '../pictures.ts';
+import { blank, fill, glass, line, numbered, page, random, screen } from '../pictures.ts';
 
 const content = page(31, 320, 6000);
 const chrome = { top: 60, bottom: 50 };
@@ -94,6 +94,19 @@ describe('arranging screenshots', () => {
     for (const { upper, seam } of layout.joins) expect(seam).toBeLessThanOrEqual(640 - aligner.bars[upper].bottom);
   });
 
+  test('takes nothing for a bar that only happens to be in the same place', () => {
+    // Both screens end with the same line of text above the bar, as chats with the same name do.
+    const shot = (y: number, clock: number): Pixels => {
+      const image = screen(content, y, 640, { ...chrome, clock });
+      fill(image, 0, 556, 320, 34, [255, 255, 255]);
+      line(image, random(41), 16, 568, 120);
+      return image;
+    };
+    const [a, b, c] = [shot(0, 1), screen(content, 380, 640, chrome), shot(700, 2)];
+    // The bar itself has 50 rows, and a few empty ones above it do no harm. The text starts at 72.
+    for (const { bottom } of align([a, b, c]).bars) expect(bottom).toBeLessThanOrEqual(60);
+  });
+
   test('asks for a look when only a single one shows a keyboard', () => {
     const scrolls = [0, 380, 520, 900];
     const layout = align(scrolls.map((y, k) => screen(content, y, 640, { ...chrome, bottom: k === 1 ? 280 : 50, keyboard: k === 1 }))).arrange();
@@ -113,6 +126,25 @@ describe('arranging screenshots', () => {
       expect(seam).toBeGreaterThanOrEqual(offset + 90);
       expect(seam).toBeLessThanOrEqual(640 - 80);
     }
+  });
+
+  test('is never certain because of a message that is there twice', () => {
+    // The first screenshot ends with the message with which the second one begins, and nothing else is the same.
+    const shot = (own: number, repeated: number[]): Pixels => {
+      const image = blank(320, 640, [232, 236, 240]);
+      const message = (seed: number, y: number): void => {
+        fill(image, 20, y, 280, 104, [255, 255, 255]);
+        for (const k of [0, 1, 2, 3]) line(image, random(seed + k), 32, y + 10 + k * 22, 256);
+      };
+      for (let k = 0; k < 5; k++) message(repeated.includes(k) ? 900 : own + k * 10, 66 + k * 114);
+      fill(image, 0, 0, 320, 60, [250, 250, 250]);
+      line(image, random(77), 110, 30, 100);
+      return image;
+    };
+    const joins = align([shot(1000, [1, 4]), shot(2000, [0])]).arrange().joins;
+    expect(joins.map((j) => j.confidence)).not.toContain('exact');
+    // Said only once, the same overlap would be believed.
+    expect(align([shot(1000, [4]), shot(2000, [0])]).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
   });
 
   test('handles nothing at all and a single screenshot', () => {
