@@ -93,9 +93,7 @@ export class Keeper {
   save(doc: Doc | null, shots: ReadonlyMap<number, Shot>): void {
     if (!this.works) return;
     this.next = { doc, shots };
-    this.running ??= this.write().finally(() => {
-      this.running = null;
-    });
+    this.running ??= this.write();
   }
 
   private async write(): Promise<void> {
@@ -111,6 +109,8 @@ export class Keeper {
       console.warn('Your work is not kept', error);
       this.works = false;
       setTimeout(() => void this.drop().catch(() => {}), 2000);
+    } finally {
+      this.running = null;
     }
   }
 

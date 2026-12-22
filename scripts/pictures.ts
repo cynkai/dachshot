@@ -129,11 +129,44 @@ async function features(language: string, folder: string): Promise<void> {
   await page.context().close();
 }
 
+const BUDGET: Record<string, { title: string; first: string; months: string[]; rows: string[]; tabs: string[] }> = {
+  en: { title: 'Budget 2027', first: 'In $', months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October'], rows: ['Rent', 'Groceries', 'Dog food', 'Vet', 'Train', 'Phone', 'Heating', 'Presents', 'Holidays', 'Total'], tabs: ['Today', 'Budget', 'More'] },
+  ko: { title: '2027년 가계부', first: '천 원', months: ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월'], rows: ['월세', '장보기', '강아지 밥', '동물병원', '교통비', '휴대폰', '난방비', '선물', '여행', '합계'], tabs: ['오늘', '가계부', '더 보기'] },
+};
+
+/** A table that is wider than a phone, screenshot by screenshot, and what becomes of it. */
+async function beside(language: string, path: string): Promise<void> {
+  const { title, first, months, rows, tabs } = BUDGET[language];
+  const phone = await browser.newPage({ viewport: { width: 390, height: 560 }, deviceScaleFactor: 2 });
+  const amounts = rows.slice(0, -1).map((_, y) => months.map((__, x) => [640, 180 + ((x * 37) % 60), 42, x % 4 === 2 ? 95 : 0, 58, 25, Math.max(0, 90 - Math.abs(x - 11.5 * Math.round(x / 11.5)) * 28), (x * 53) % 70, x === 6 ? 720 : 0][y]));
+  const cells = [...amounts, months.map((_, x) => amounts.reduce((sum, row) => sum + Math.round(row[x]), 0))].map((row) => row.map((n) => (n > 0 ? Math.round(n).toLocaleString('en') : '–')));
+  await phone.setContent(`<style>*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;font:15px -apple-system,"Apple SD Gothic Neo",sans-serif;color:#1b2733;background:#fff}
+    header{height:88px;padding-top:50px;text-align:center;font-weight:700;font-size:17px;border-bottom:1px solid #d5dde4}footer{height:58px;display:flex;justify-content:space-around;padding-top:16px;color:#7a8894;border-top:1px solid #d5dde4;font-size:13px}footer b{color:#2f6f5e}
+    #scroll{flex:1;overflow:scroll hidden;scrollbar-width:none}table{border-collapse:collapse;height:100%}td,th{min-width:96px;padding:0 14px;text-align:right;white-space:nowrap;border-bottom:1px solid #e6ebef}th{font-weight:600;background:#f3f6f8}tr>:first-child{position:sticky;left:0;text-align:left;border-right:1px solid #d5dde4}tr:last-child td{font-weight:700;background:#e7f1ed}</style>
+    <header>${title}</header><div id="scroll"><table><tr>${[first, ...months].map((m) => `<th>${m}</th>`).join('')}</tr>${rows.map((name, y) => `<tr><th>${name}</th>${cells[y].map((n) => `<td>${n}</td>`).join('')}</tr>`).join('')}</table></div>
+    <footer>${tabs.map((tab, k) => (k === 1 ? `<b>${tab}</b>` : `<span>${tab}</span>`)).join('')}</footer>`);
+  const files: { name: string; mimeType: string; buffer: Buffer }[] = [];
+  for (const [k, x] of [0, 190, 400, 580, 720].entries()) {
+    await phone.evaluate((left) => (document.getElementById('scroll')!.scrollLeft = left), x);
+    files.push({ name: `${k}.png`, mimeType: 'image/png', buffer: await phone.screenshot() });
+  }
+  await phone.close();
+  const context = await browser.newContext({ viewport: { width: 1160, height: 630 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${port}/?lang=${language}`);
+  await page.setInputFiles('input[type=file]', files);
+  await page.waitForSelector('.strip[data-turned]');
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path });
+  await context.close();
+}
+
 const docs = join(root, 'docs');
 for (const language of ['en', 'ko']) mkdirSync(join(docs, language), { recursive: true });
 await Promise.all([
   social(join(root, 'public/social.png')),
-  ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'hero.png')), features(language, join(docs, language))]),
+  ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'hero.png')), features(language, join(docs, language)), beside(language, join(docs, language, 'beside.png'))]),
 ]);
 await browser.close();
 await server.close();
