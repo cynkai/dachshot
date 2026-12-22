@@ -1,9 +1,10 @@
 /**
  * Measures how well profile pictures and names are found without anybody pointing at them, in chats
  * that look like those of common apps. node bench/people.ts [first] [last] [wide] [others] [single] [-v]
- * `wide` puts them on computers and tablets, beside a list of other chats. `others` are looks that
- * nothing in the app was ever adjusted to. Please leave it at that: they show what to expect from an
- * app that nobody here has thought of. `single` uses only one of the three screenshots of every chat.
+ * `wide` puts them on computers and tablets, beside a list of other chats. `others` are looks that were
+ * drawn when the search for names was finished. Please do not adjust anything to them: they show what
+ * to expect from an app that nobody here has thought of. `single` uses only one of the three screenshots
+ * of every chat.
  * The chats stay in bench/.data/people, which is not part of the repository, and `-v` names those in
  * which something is wrong.
  */

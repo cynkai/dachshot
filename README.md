@@ -47,15 +47,16 @@ Measured on test screens that played no part in the development:
 | Wrong joins that were called certain | **0** | **0** | **0** |
 | Joins that you would be asked to check | 83, of which 68 were right | 8, of which 7 were right | 16, all of them right |
 | What stays beside the page, or above and below it, shown only once | | 111 of 111 | 301 of 316 |
-| Everybody at once: profile pictures hidden | 5,367 of 5,367 | 4,626 of 4,626 | |
-| Everybody at once: names hidden, down to the last letter | 5,317 of 5,317 | 4,543 of 4,544 | |
-| The same in kinds of chats that nothing was adjusted to | 2,604 of 2,616 | 2,269 of 2,277 | |
+| Everybody at once: profile pictures hidden | 5,386 of 5,386 | 4,592 of 4,592 | |
+| Everybody at once: names hidden, down to the last letter | 5,329 of 5,330 | 4,494 of 4,495 | |
+| The same with only one screenshot of a chat | 1,737 of 1,748 | 1,475 of 1,491 | |
+| The same in five other kinds of chats, at first sight | 2,604 of 2,616 | 2,269 of 2,277 | |
 | Everybody at once: titles of chats hidden | 1,260 of 1,260 | 840 of 840 | |
 | Everybody at once: messages hidden by mistake | 0 | 0 | |
 | Tapping one: identical names and pictures found | 2,276 of 2,283 | 1,632 of 1,634 | |
 | Tapping one: others hidden by mistake | 0 of 17,420 | 120 of 12,238 | |
 
-Most of this comes from generated screens: 240 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. The chats in which everybody is hidden at once, 500 of them, are drawn after the looks of ten apps that were also used during development. Another 250 have looks that were not: comments, a chat at work, a dark one, a forum, and one with a photo as wallpaper, which is where most of the misses are. The names that are tapped look alike on purpose. On a computer, letters have fewer pixels, so they are mixed up more often there. The real pages are public websites, about thirty of them as a phone shows them and forty as a computer and a tablet do, each photographed twice. On some of them a dialog about cookies covers everything that two screenshots have in common. Dachshot shows a gap there, and those are not counted.
+Most of this comes from generated screens: 240 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. The chats in which everybody is hidden at once, 500 of them, are drawn after the looks of ten apps, and those looks were also there during development. The five other kinds were drawn when the search for names was finished, to see what it makes of something new: comments, a chat at work, a dark one, a forum, and one with a photo as wallpaper, which is where most of the misses are. The names that are tapped look alike on purpose. On a computer, letters have fewer pixels, so they are mixed up more often there. The real pages are public websites, about thirty of them as a phone shows them and forty as a computer and a tablet do, each photographed twice. On some of them a dialog about cookies covers everything that two screenshots have in common. Dachshot shows a gap there, and those are not counted.
 
 Real chats will be a little messier. Every change is tested in Chromium, Firefox and WebKit, but Dachshot has not been tried on a wide range of phones yet. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 

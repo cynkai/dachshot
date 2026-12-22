@@ -39,7 +39,7 @@ npm run bench               # draws 240 sequences the first time, then measures 
 node bench/run.ts dev docs  # only the sequences whose name contains a word
 node bench/many.ts          # thirty screenshots of one page at a time
 node bench/hide.ts 1 60     # tapping one name or profile picture. Add `wide` for computers and tablets
-node bench/people.ts 1 12   # hiding everybody at once. The same goes for this one, and `others` draws chats that nothing may be adjusted to
+node bench/people.ts 1 12   # hiding everybody at once. The same goes for this one. `single` uses one screenshot per chat, and `others` draws chats that nothing should be adjusted to
 node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it. Or screen=desktop, screen=tablet
 ```
 
