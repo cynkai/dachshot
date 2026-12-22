@@ -26,9 +26,9 @@ describe('matching two screenshots', () => {
 
   test('finds a small overlap but asks a person to check it', () => {
     const a = ready(screen(content, 900, 640));
-    const b = ready(screen(content, 1460, 640));
+    const b = ready(screen(content, 1500, 640));
     const result = matchPair(a, b);
-    expect(result.best?.offset).toBe(560);
+    expect(result.best?.offset).toBe(600);
     expect(grade(result, a, b, true)).toBe('check');
   });
 

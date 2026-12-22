@@ -5,7 +5,7 @@ import type { Page } from 'playwright-core';
 import { launch } from './browser.ts';
 import { buildPage, rng, SCENARIOS, type Scenario } from './screens.ts';
 
-const DEVICES = [
+export const DEVICES = [
   { width: 390, height: 844, dpr: 3 },
   { width: 360, height: 780, dpr: 3 },
   { width: 402, height: 874, dpr: 3 },
@@ -26,7 +26,7 @@ export interface Truth {
   height: number;
 }
 
-async function treat(page: Page, png: Buffer, scale: number, quality: number): Promise<Buffer> {
+export async function treat(page: Page, png: Buffer, scale: number, quality: number): Promise<Buffer> {
   const out = await page.evaluate(
     async ([data, s, q]) => {
       const bytes = Uint8Array.from(atob(data as string), (c) => c.charCodeAt(0));

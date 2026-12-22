@@ -72,25 +72,35 @@ export class Aligner {
     const sections = connect(n, links, (a, b, offset) => this.contradicts(a, b, offset));
     const duplicates: number[] = [];
     const order: number[] = [];
-    const joins: Join[] = [];
+    const offsets: (number | null)[] = [];
     for (const section of sections) {
       const kept = this.withoutDuplicates(section, duplicates);
       kept.forEach((place, k) => {
-        if (k === 0) {
-          const previous = order.at(-1);
-          if (previous !== undefined) joins.push(this.apart(previous, place.image));
-        } else {
-          const before = kept[k - 1];
-          joins.push(this.join(before.image, place.image, place.y - before.y));
-        }
+        if (order.length > 0) offsets.push(k === 0 ? null : place.y - kept[k - 1].y);
         order.push(place.image);
       });
     }
-    return { order, joins, bars: this.bars, duplicates };
+    return { order, joins: this.stitch(order, offsets), bars: this.bars, duplicates };
   }
 
-  /** Joins two images at a known offset, for example one the user dragged into place. */
-  join(upper: number, lower: number, offset: number): Join {
+  /** Works out the joins for a given order and offsets. `null` keeps two neighbours apart. */
+  stitch(order: number[], offsets: (number | null)[]): Join[] {
+    const joins: Join[] = [];
+    let entered = 0;
+    for (let k = 0; k + 1 < order.length; k++) {
+      const offset = offsets[k];
+      const join = offset === null ? this.apart(order[k], order[k + 1]) : this.join(order[k], order[k + 1], offset, entered);
+      joins.push(join);
+      entered = join.seam - join.offset;
+    }
+    return joins;
+  }
+
+  /**
+   * Joins two images at a known offset, for example one the user dragged into place.
+   * `entered` is the row at which the upper image itself comes into view; the seam stays below it.
+   */
+  join(upper: number, lower: number, offset: number, entered = 0): Join {
     const result = this.match(upper, lower);
     const best = result.best;
     const same = best !== null && Math.abs(best.offset - offset) <= 1;
@@ -99,7 +109,7 @@ export class Aligner {
       upper,
       lower,
       offset,
-      seam: this.seam(upper, lower, offset),
+      seam: this.seam(upper, lower, offset, entered),
       confidence: same ? grade(result, this.images[upper], this.images[lower], true) : 'check',
       alternatives: others.slice(0, 4).map((m) => m.offset),
     };
@@ -124,14 +134,14 @@ export class Aligner {
    * Chooses the row where the picture changes from one image to the next: away from floating buttons,
    * away from anything that moved, and through empty space rather than through text.
    */
-  private seam(upper: number, lower: number, offset: number): number {
+  private seam(upper: number, lower: number, offset: number, entered: number): number {
     const a = this.images[upper];
     const b = this.images[lower];
     const { cols } = a.strip;
     const [x0, x1] = comparedColumns(cols);
-    const from = Math.max(0, offset) + this.bars.top;
+    const from = Math.max(offset + this.bars.top, entered + 1);
     const to = Math.min(a.strip.rows, b.strip.rows + offset) - this.bars.bottom;
-    if (to - from < 4) return clamp(Math.round((from + to) / 2), Math.max(1, offset), a.strip.rows);
+    if (to - from < 4) return clamp(Math.round((from + to) / 2), Math.max(1, offset, entered), a.strip.rows);
 
     const rows = to - from;
     const floatingA = new Float64Array(rows + 1);
@@ -180,13 +190,17 @@ export class Aligner {
     return m.score < -300 && m.purity < 0.3;
   }
 
+  /** Drops images that end no lower than the one above them: they have nothing new to show. */
   private withoutDuplicates(section: Place[], duplicates: number[]): Place[] {
     const kept: Place[] = [];
+    let end = -Infinity;
     for (const place of section) {
-      const before = kept.at(-1);
-      const adds = before ? place.y + this.images[place.image].strip.rows - (before.y + this.images[before.image].strip.rows) : Infinity;
-      if (before && place.y - before.y < 4 && adds < 4) duplicates.push(place.image);
-      else kept.push(place);
+      const bottom = place.y + this.images[place.image].strip.rows;
+      if (bottom - end < 4) duplicates.push(place.image);
+      else {
+        kept.push(place);
+        end = bottom;
+      }
     }
     return kept;
   }

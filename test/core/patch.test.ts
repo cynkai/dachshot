@@ -1,0 +1,135 @@
+import { describe, expect, test } from 'vitest';
+import { average, type Cover, paintCovers, SOLID, tileColor, tileSize } from '../../src/core/cover.ts';
+import { findSame, makePatch, pick, searchable } from '../../src/core/patch.ts';
+import { buildPlan } from '../../src/core/plan.ts';
+import type { Pixels } from '../../src/core/types.ts';
+import { blank, fill, line, random, withNoise } from '../pictures.ts';
+
+/** A chat with three people. Person 1 writes at 60, 360 and 560. */
+function chat(): Pixels {
+  const image = blank(540, 800);
+  const name = (who: number, y: number, width = 60): void => line(image, random(who), 90, y, width, 12, [60, 60, 70]);
+  const picture = (who: number, y: number): void => {
+    const rand = random(who * 100);
+    fill(image, 20, y, 50, 50, [200, 120 + who * 20, 90]);
+    for (let n = 0; n < 12; n++) fill(image, 20 + Math.floor(rand() * 40), y + Math.floor(rand() * 40), 10, 10, [rand() * 255, rand() * 255, rand() * 255]);
+  };
+  [1, 2, 3, 1, 2, 1].forEach((who, n) => {
+    const y = 60 + n * 100;
+    picture(who, y);
+    name(who, y);
+    fill(image, 90, y + 22, 300, 44, [228, 232, 240]);
+    line(image, random(50 + n), 104, y + 36, 260, 16);
+  });
+  return image;
+}
+
+describe('tapping', () => {
+  const image = chat();
+
+  test('takes the whole name, and only the name', () => {
+    const rect = pick(image, 110, 166)!;
+    expect(rect.x).toBeLessThanOrEqual(90);
+    expect(rect.x + rect.w).toBeGreaterThanOrEqual(135);
+    expect(rect.x + rect.w).toBeLessThan(170);
+    expect(rect.y).toBeGreaterThanOrEqual(154);
+    expect(rect.y + rect.h).toBeLessThanOrEqual(180);
+  });
+
+  test('takes a line of text without its bubble', () => {
+    const rect = pick(image, 200, 104)!;
+    expect(rect.w).toBeGreaterThan(200);
+    expect(rect.w).toBeLessThan(290);
+    expect(rect.h).toBeLessThan(26);
+  });
+
+  test('takes the whole profile picture', () => {
+    const rect = pick(image, 45, 85)!;
+    expect(rect.x).toBeLessThanOrEqual(20);
+    expect(rect.y).toBeLessThanOrEqual(60);
+    expect(rect.x + rect.w).toBeGreaterThanOrEqual(70);
+    expect(rect.y + rect.h).toBeGreaterThanOrEqual(110);
+    expect(rect.w).toBeLessThan(60);
+  });
+
+  test('takes nothing from an empty spot', () => {
+    expect(pick(image, 500, 760)).toBeNull();
+    expect(pick(blank(200, 200), 100, 100)).toBeNull();
+  });
+});
+
+describe('finding the same thing again', () => {
+  const image = chat();
+  const rows = (found: { y: number }[]): number[] => found.map((r) => Math.round((r.y - 50) / 100 - 0.05));
+
+  test.each([
+    ['a clean screenshot', image],
+    ['a compressed one', withNoise(image, 9, 12)],
+  ])('finds every copy of a name in %s and no other name', (_, picture) => {
+    const patch = makePatch(image, pick(image, 110, 66)!)!;
+    expect(rows(findSame(searchable(picture), patch))).toEqual([0, 3, 5]);
+  });
+
+  test('tells profile pictures apart', () => {
+    const patch = makePatch(image, pick(image, 45, 185)!)!;
+    expect(rows(findSame(searchable(image), patch))).toEqual([1, 4]);
+  });
+
+  test('does not find a short name inside a longer one', () => {
+    const names = blank(400, 200);
+    line(names, random(3), 20, 20, 44, 14);
+    line(names, random(3), 20, 80, 44, 14);
+    line(names, random(3), 20, 140, 44, 14);
+    fill(names, 58, 140, 3, 14, [30, 30, 34]);
+    const rect = pick(names, 30, 26)!;
+    const found = findSame(searchable(names), makePatch(names, rect)!);
+    expect(found.map((r) => r.y)).toEqual([rect.y, rect.y + 60]);
+  });
+
+  test('refuses to search for something with no detail', () => {
+    expect(makePatch(blank(100, 100), { x: 10, y: 10, w: 40, h: 20 })).toBeNull();
+    expect(makePatch(image, { x: 10, y: 10, w: 2, h: 2 })).toBeNull();
+  });
+});
+
+describe('covers', () => {
+  const cover: Cover = { image: 0, x: 10, y: 20, w: 40, h: 16, group: 3, style: 'mosaic', tone: [120, 130, 140] };
+  const plan = buildPlan(100, [80, 80], [0, 1], [{ upper: 0, lower: 1, offset: 40, seam: 60, confidence: 'exact', alternatives: [] }], { top: 0, bottom: 0, softTop: 0, softBottom: 0 }, { topBar: true, bottomBar: true, marks: true });
+  const paint = (covers: Cover[], band: number): Uint8ClampedArray => {
+    const out = new Uint8ClampedArray(plan.width * plan.height * 4).fill(255);
+    for (let y = 0; y < plan.height; y += band) {
+      const rows = Math.min(band, plan.height - y);
+      paintCovers(out.subarray(y * 400, (y + rows) * 400), plan, covers, y, rows);
+    }
+    return out;
+  };
+
+  test('hides every pixel of the rectangle and nothing else', () => {
+    const out = paint([{ ...cover, style: 'solid' }], 200);
+    for (let y = 0; y < plan.height; y++) {
+      for (let x = 0; x < 100; x++) {
+        const inside = x >= 10 && x < 50 && y >= 20 && y < 36;
+        expect(out[(y * 100 + x) * 4]).toBe(inside ? SOLID[0] : 255);
+      }
+    }
+  });
+
+  test('looks the same however the picture is cut into bands', () => {
+    expect(paint([cover], 7)).toEqual(paint([cover], 200));
+  });
+
+  test('is only drawn where its own screenshot is shown', () => {
+    // Image 0 ends at row 60, so the lower half of this cover belongs to a part that is not shown.
+    const out = paint([{ ...cover, y: 50, h: 20, style: 'solid' }], 200);
+    expect(out[(59 * 100 + 20) * 4]).toBe(SOLID[0]);
+    expect(out[(60 * 100 + 20) * 4]).toBe(255);
+  });
+
+  test('a mosaic depends on the average colour only', () => {
+    const colors = Array.from({ length: 10 }, (_, k) => tileColor(cover, k, 0));
+    expect(new Set(colors.map(String)).size).toBeGreaterThan(6);
+    expect(tileColor({ ...cover, x: 99, y: 1 }, 4, 0)).toEqual(colors[4]);
+    expect(tileSize(cover)).toBe(4);
+    expect(average(new Uint8Array([10, 20, 30, 255, 30, 40, 50, 255]))).toEqual([20, 30, 40]);
+  });
+});

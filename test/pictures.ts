@@ -44,7 +44,7 @@ export function line(image: Pixels, rand: () => number, x: number, y: number, wi
       if (rand() < 0.5) fill(image, x + Math.floor(size * 0.4), y + top, 2, tall, color);
       x += Math.floor(size * 0.65);
     }
-    x += Math.floor(size * 0.5);
+    x += Math.floor(size * 0.35);
   }
 }
 
