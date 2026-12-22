@@ -214,13 +214,20 @@ export function findNames(people: Speaker[][], tails: Line[][], strangers: Speak
       if (usual) break;
     }
   }
+  // Many people can share one picture that is there by default. Then they have nothing in common but a date.
+  const heading = Usual.heading(people);
+  if (heading && !(usual && side === 'beside' && usual.isFirst(speakers))) {
+    [usual, side] = [heading, 'beside'];
+    found = beside.map((one) => (one && [...one.names].every(([speaker, name]) => name.rect.y === speaker.beside[0].rect.y) ? one : null));
+  }
   if (!usual) return people.map(() => []);
+  const bylines = side === 'beside' ? bylinesOf(speakers) : new Map<Speaker, Line[]>();
   const names = people.map((all, k) =>
     all.flatMap((speaker): Name[] => {
       const one = found[k];
       const sure = one?.names.get(speaker);
-      if (sure) return [nameIn(sure)];
-      return usual!.nameOf(speaker, one?.width ?? null);
+      const own = sure ? [nameIn(sure)] : usual!.nameOf(speaker, one?.width ?? null);
+      return own.length > 0 ? [...own, ...(bylines.get(speaker) ?? []).map(nameIn)] : own;
     }),
   );
   const widest = Math.max(0, ...found.map((one) => one?.width ?? 0));
@@ -238,6 +245,20 @@ export function findNames(people: Speaker[][], tails: Line[][], strangers: Speak
   const good = names.flat().filter((name) => !name.isPoor);
   const isKnown = ({ isPoor, at, rect }: Name): boolean => isPoor && at !== null && good.some((one) => one.at !== null && at < one.at + one.rect.h && at + rect.h > one.at && Math.abs(one.rect.x - rect.x) < one.rect.h * 2);
   return names.map((list) => list.filter((name) => !isKnown(name)));
+}
+
+/** What is written below a name in a paler colour is no message, but a second name such as the one with an @ in front of it, or a date. */
+const PALER = 0.8;
+
+function bylinesOf(speakers: Speaker[]): Map<Speaker, Line[]> {
+  const contrast = ({ style, ground }: Line): number => Math.abs(style.ink * 60 - ground);
+  const below = speakers.flatMap((speaker): [Speaker, Line, Line[]][] => {
+    const [name, ...lines] = speaker.beside.filter((line) => line.isOnPage && !line.missing);
+    const near = lines.filter(({ rect }) => rect.y + rect.h / 2 < speaker.rect.y + speaker.rect.h);
+    return name && near.length > 0 ? [[speaker, name, near]] : [];
+  });
+  const pale = below.filter(([, name, lines]) => lines.every((line) => contrast(line) < contrast(name) * PALER));
+  return new Map(bySpot(pale.map(([speaker]) => speaker)).length > 1 && pale.length >= below.length * 0.7 ? pale.map(([speaker, , lines]) => [speaker, lines]) : []);
 }
 
 const named = ({ image, start }: Area, rect: Rect, tone: Name['tone'], isPoor: boolean): Name => ({ image, rect, tone, isPoor, at: start === null ? null : start + rect.y });
@@ -390,16 +411,42 @@ class Usual {
     const later = all.filter(([speaker]) => side === 'beside' || !speaker.isFirst);
     const first = later.length > 1 ? later : all;
     if (first.length === 0) return null;
+    const placed = Usual.placed(side, first, speakers);
+    if (!placed) return null;
+    const { usual, names } = placed;
+    const isEnough = side === 'beside' && names.every(([, line]) => line.isOnPage) && people.filter((own) => names.some(([speaker]) => own.includes(speaker))).length > 1;
+    return !usual.isInside && (usual.traits.length > 0 || isEnough) ? usual : null;
+  }
+
+  /** Learns from lines most of which are in the same place, and leaves out the others. */
+  private static placed(side: Side, first: [Speaker, Line][], speakers: Speaker[]): { usual: Usual; names: [Speaker, Line][] } | null {
     // Something behind the chat can look like a line. It is hardly ever in the place of the others.
     const rough = new Usual(side, first, speakers);
     let names = first.filter(([speaker, line]) => rough.isInPlace(speaker, line));
     // With a date below it, a name is further up than without one. But it begins at the same place, to the pixel.
     const isFree = names.length < first.length * 0.6 && side === 'beside' && first.every(([speaker, line]) => line.isOnPage && Math.abs(line.rect.x - right(speaker) - rough.x) <= rough.h * 0.15);
     if (isFree) names = first;
-    if (names.length < first.length * 0.6) return null;
-    const usual = new Usual(side, names, speakers, isFree);
-    const isEnough = side === 'beside' && names.every(([, line]) => line.isOnPage) && people.filter((own) => names.some(([speaker]) => own.includes(speaker))).length > 1;
-    return !usual.isInside && (usual.traits.length > 0 || isEnough) ? usual : null;
+    return names.length < first.length * 0.6 ? null : { names, usual: new Usual(side, names, speakers, isFree) };
+  }
+
+  /**
+   * Where the first line beside most pictures is on the page itself, that is the name, whatever it looks
+   * like. Messages without a name are in bubbles.
+   */
+  static heading(people: Speaker[][]): Usual | null {
+    const speakers = people.flat();
+    const first = speakers.flatMap((s): [Speaker, Line][] => (s.beside.length > 0 && !s.beside[0].missing ? [[s, s.beside[0]]] : []));
+    const names = first.filter(([, line]) => line.isOnPage);
+    if (people.length < 2 || names.length < 2 || names.length < first.length * 0.5) return null;
+    // A button is the same beside everybody.
+    const [[, one]] = names;
+    return names.every(([, line]) => commonStart(one, line).length >= one.rect.w * 0.9) ? null : (Usual.placed('beside', names, speakers)?.usual ?? null);
+  }
+
+  /** Whether names are what comes first beside the pictures, as far as that is on the page. */
+  isFirst(speakers: Speaker[]): boolean {
+    const first = speakers.filter(({ beside }) => beside[0]?.isOnPage && !beside[0].missing);
+    return first.filter((speaker) => this.fits(speaker, speaker.beside[0])).length >= first.length * 0.7;
   }
 
   /** Whether a line is written like a name. */

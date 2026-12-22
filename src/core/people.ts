@@ -212,12 +212,14 @@ export class People {
     const linesOf = (x: number, first: number, last: number, limit = Infinity): Written[] => this.linesOf(letters, width, x, first, last, limit);
     for (const column of columns) {
       const { x, size, kind, isOwn, isInside } = column;
-      const page = isInside ? { x: x + size + 2 * cell, w: Math.max(2, Math.round(column.text!.dx * 0.4)) } : { x: 2, w: 6 };
+      // Beside a picture there is always a little space. At the edge of the screen it is on the left, where no bubble can reach.
+      const space = Math.max(2, Math.round(size * 0.1));
+      const page = isInside ? { x: x + size + 2 * cell, w: Math.max(2, Math.round(column.text!.dx * 0.4)) } : { x: Math.max(0, x - space - 2 * cell), w: space };
       const content: Readable = { wide, from: letters.top * cell, to: letters.end * cell, bars: [from, to], start, page };
       const isLeft = !isOwn;
       const mask = this.maskOf(pixels, column);
       const strong = mask.squares(x, size, from, to);
-      const squares = [...strong, ...this.faint(mask, column, linesOf, from, to, strong)].sort((a, b) => a - b);
+      const squares = [...strong, ...this.faint(mask, column, letters, linesOf, from, to, strong)].sort((a, b) => a - b);
       const pieces = mask.pieces(x, size, content.from, content.to).filter((y) => squares.every((other) => Math.abs(other - y) > size * 0.6));
       const all = [...squares, ...pieces].sort((a, b) => a - b);
       const last = all.length > 0 ? all[all.length - 1] + size : from;
@@ -250,7 +252,7 @@ export class People {
    * others stand is known, and where their names are. So there is one beside every line that begins at
    * the same place, if something is there and there is nothing between the two.
    */
-  private faint(mask: Mask, { x, size, text }: Column, linesOf: (x: number, from: number, to: number) => Written[], from: number, to: number, known: number[]): number[] {
+  private faint(mask: Mask, { x, size, text }: Column, { boxes }: Letters, linesOf: (x: number, from: number, to: number) => Written[], from: number, to: number, known: number[]): number[] {
     if (!text) return [];
     const { cell } = this;
     const found: number[] = [];
@@ -260,7 +262,11 @@ export class People {
       const isBlank = mask.share(x + size + cell, y, text.dx - 2 * cell, size) < 0.03;
       const thirds = [0, 1, 2].map((k) => mask.share(x, y + (k * size) / 3, size, size / 3));
       // A line that leads from one comment to the next is something as well, but not much.
-      if (isBlank && Math.min(...thirds) > 0.06 && mask.share(x, y, size, size) > 0.15) found.push(y);
+      if (!isBlank || Math.min(...thirds) < 0.06 || mask.share(x, y, size, size) < 0.15) continue;
+      // The space can also be the one between two words. Then there are letters of the same size on the other side of it.
+      const [center, h] = [(rect.y + rect.h / 2) / cell, rect.h / LINE / cell];
+      const before = boxes.filter((b) => b.x1 > (x + size * 0.3) / cell && b.x1 <= rect.x / cell && Math.abs((b.y0 + b.y1) / 2 - center) < h * 0.4 && tall(b) > h * 0.4 && tall(b) < h * 1.4);
+      if (before.length < 2) found.push(y);
     }
     return found;
   }
