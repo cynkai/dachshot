@@ -267,7 +267,8 @@ describe('hiding', () => {
     await add(page, await shoot([0, 480, 960]));
     await press(page, 'Hide');
     await clickPicture(page, 100, 300);
-    await page.waitForFunction(() => document.querySelectorAll('.strip .cover').length > 0);
+    // Not before the search for more of it has ended, because nothing else may change here than what this test changes.
+    await page.waitForFunction(() => document.querySelector('.toast p')?.textContent?.startsWith('Hidden'));
     await press(page, 'Done');
     const box = (await page.locator('.actions').getByRole('button', { name: 'Save' }).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
