@@ -74,23 +74,35 @@ function compareColumns(a: Strip, b: Strip, top: number, end: number, offset: nu
   return { same, differs, apart };
 }
 
-/**
- * How much in every column has moved together with the page: detail of the lower screenshot that is
- * not in the same place on the upper one, but is there `offset` rows further down.
- */
-function countScrolled(a: Strip, b: Strip, top: number, end: number, offset: number): Uint32Array {
+/** Signs in every column that a part of the page is in it. */
+interface Loose {
+  /** Detail of the lower screenshot that is not in the same place on the upper one, but further down by as much as the page has moved. */
+  scrolled: Uint32Array;
+  /** Detail where the other screenshot has nothing at all. Something may cover it where it should be. */
+  alone: Uint32Array;
+}
+
+function countLoose({ upper: a, lower: b, offset }: Neighbours, top: number, end: number): Loose {
   const { cols } = b;
-  const scrolled = new Uint32Array(cols);
-  for (let y = top; y < Math.min(end - offset, b.rows - 1); y += STEP) {
-    for (let x = 0, i = y * cols; x < cols; x++, i++) {
-      const step = b.data[i + cols] - b.data[i];
-      if (step <= DETAIL && step >= -DETAIL) continue;
-      const before = a.data[i + cols] - a.data[i];
-      const further = a.data[i + (offset + 1) * cols] - a.data[i + offset * cols];
-      if (Math.abs(before - step) > Math.max(10, Math.abs(step) * 0.5) && Math.abs(further - step) <= Math.max(10, Math.abs(step) * 0.3)) scrolled[x]++;
+  const loose: Loose = { scrolled: new Uint32Array(cols), alone: new Uint32Array(cols) };
+  const isBlank = ({ data }: Strip, i: number): boolean => {
+    for (let row = i - 2 * cols; row <= i + 2 * cols; row += cols) {
+      for (let k = row - 1; k <= row + 1; k++) if (Math.abs(data[k + cols] - data[k]) > 8 || Math.abs(data[k + 1] - data[k]) > 8) return false;
+    }
+    return true;
+  };
+  for (let y = Math.max(2, top); y < Math.min(end, b.rows - 4); y += STEP) {
+    for (let x = 1, i = y * cols + 1; x < cols - 2; x++, i++) {
+      const upper = a.data[i + cols] - a.data[i];
+      const lower = b.data[i + cols] - b.data[i];
+      if (Math.abs(upper) <= DETAIL && Math.abs(lower) <= DETAIL) continue;
+      if ((Math.abs(lower) > DETAIL && isBlank(a, i)) || (Math.abs(upper) > DETAIL && isBlank(b, i))) loose.alone[x]++;
+      if (Math.abs(lower) <= DETAIL || y >= end - offset! || Math.abs(upper - lower) <= Math.max(10, Math.abs(lower) * 0.5)) continue;
+      const further = a.data[i + (offset! + 1) * cols] - a.data[i + offset! * cols];
+      if (Math.abs(further - lower) <= Math.max(10, Math.abs(lower) * 0.3)) loose.scrolled[x]++;
     }
   }
-  return scrolled;
+  return loose;
 }
 
 /**
@@ -246,7 +258,7 @@ export function stillSides(pairs: Neighbours[], top: number, end: number): Still
     if (reach === 0) continue;
     const { upper } = pairs[sure[0]];
     const margin = withMargin(upper, sure.map((k) => evidence[k]!), reach, top, end, atLeft);
-    const width = withoutContent(margin.width, sure.map((k) => pairs[k]), sure.map((k) => evidence[k]!), top, end, atLeft);
+    const width = withoutContent(reach, margin.width, sure.map((k) => pairs[k]), sure.map((k) => evidence[k]!), top, end, atLeft);
     if (width < upper.cols * NARROWEST || sure.reduce((share, k) => share + evidence[k]!.share, 0) < SURE_SHARE) continue;
     const [from, to] = atLeft ? [0, width] : [upper.cols - width, upper.cols];
     // A button can float beside the content all the time. It is no column if there is little else, or if the page shows below it.
@@ -261,18 +273,24 @@ export function stillSides(pairs: Neighbours[], top: number, end: number): Still
 }
 
 /**
- * The part of a column in which nothing at all moves with the page. If something that stays would be
- * cut in two that way, it only floats above the page, and there is no column.
+ * How wide a column can be without taking a part of the page with it. Its margin may shrink. But if
+ * there are signs of the page between things that stay, those only float above it.
  */
-function withoutContent(width: number, pairs: Neighbours[], evidence: Evidence[], top: number, end: number, atLeft: boolean): number {
+function withoutContent(reach: number, width: number, pairs: Neighbours[], evidence: Evidence[], top: number, end: number, atLeft: boolean): number {
   const { cols } = pairs[0].upper;
-  const at = (k: number): number => (atLeft ? k : cols - 1 - k);
-  const scrolled = pairs.map(({ upper, lower, offset }) => countScrolled(upper, lower, top, end, offset!));
-  let clean = 0;
-  while (clean < width && scrolled.every((list) => list[at(clean)] < 2)) clean++;
-  if (clean === width) return width;
-  for (let k = Math.max(0, clean - 1); k < width; k++) if (evidence.some(({ still }) => still.same[at(k)] > 2)) return 0;
-  return clean - 1;
+  const loose = pairs.map((pair) => countLoose(pair, top, end));
+  let [same, scrolled, alone] = [0, 0, 0];
+  for (let k = 0; k < width; k++) {
+    const x = atLeft ? k : cols - 1 - k;
+    let here = 0;
+    for (const list of loose) {
+      here += list.scrolled[x] + list.alone[x];
+      if (k < reach) [scrolled, alone] = [scrolled + list.scrolled[x], alone + list.alone[x]];
+    }
+    if (k >= reach && here > 0) return scrolled > 2 || alone > same * 0.01 + 2 ? 0 : Math.max(reach, k - 1);
+    for (const { still } of evidence) same += still.same[x];
+  }
+  return scrolled > 2 || alone > same * 0.01 + 2 ? 0 : width;
 }
 
 /** On which part of the rows there is something between two columns that is the same on both screenshots. */

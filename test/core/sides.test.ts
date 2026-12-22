@@ -18,6 +18,14 @@ function arrange(shots: Pixels[]): Layout & { widths: [number, number][] } {
   return { ...layout, widths };
 }
 
+/** A page on which nearly all lines end long before the right edge. */
+function ragged(width: number, usual: number): Pixels {
+  const image = blank(width, 6000);
+  const rand = random(17);
+  for (let k = 0; k < 240; k++) if (k % 5 !== 4) line(image, rand, 16, 10 + k * 25, k % 13 === 3 ? width - 24 : usual * (0.5 + rand() * 0.5));
+  return image;
+}
+
 describe('columns beside the content', () => {
   test('are found, however much is highlighted in them', () => {
     const { joins, widths } = arrange([0, 420, 800, 1230].map((y, k) => desktop(content, y, HEIGHT, { left: 220, right: 180, now: k })));
@@ -47,10 +55,10 @@ describe('columns beside the content', () => {
   });
 
   test('never take anything of the page with them', () => {
-    // Nothing separates the page from the text beside it. A few lines on the page are longer than all others.
-    const long = page(41, 640, 6000);
-    for (const y of [700, 1130, 1500]) line(long, random(y), 16, y, 618);
-    const { widths } = arrange([0, 420, 800, 1230].map((y) => desktop(long, y, HEIGHT, { left: 200, right: 180, plain: true })));
+    // Nothing separates the page from the text beside it.
+    const long = ragged(640, 400);
+    const { joins, widths } = arrange([0, 420, 800, 1230].map((y) => desktop(long, y, HEIGHT, { left: 200, right: 180, plain: true })));
+    expect(joins.map((j) => j.offset)).toEqual([420, 380, 430]);
     let last = 0;
     for (let i = 0; i < long.data.length; i += 4) if (long.data[i] < 100) last = Math.max(last, (i / 4) % 640);
     for (const [left, right] of widths) {
@@ -62,12 +70,12 @@ describe('columns beside the content', () => {
   });
 
   test('are nothing that only floats above the page', () => {
-    const wide = page(43, 1000, 6000);
+    const wide = ragged(1000, 700);
     const shots = [0, 420, 800, 1230].map((y) => {
       const shot = screen(wide, y, HEIGHT);
-      for (let k = 0; k < 4; k++) {
-        fill(shot, 860, 430 + k * 48, 130, 40, [235, 250, 240]);
-        line(shot, random(60 + k), 870, 443 + k * 48, 110);
+      for (let k = 0; k < 9; k++) {
+        fill(shot, 860, 190 + k * 48, 130, 40, [235, 250, 240]);
+        line(shot, random(60 + k), 870, 203 + k * 48, 110);
       }
       return shot;
     });
