@@ -1,0 +1,33 @@
+name: Screenshots joined wrongly
+description: A join is wrong, an overlap was not found, or something was not hidden.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this page. Please do not attach private chats. A made-up example helps just as much.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: What is on the screenshots?
+      placeholder: A group chat in WhatsApp, dark mode
+  - type: input
+    id: device
+    attributes:
+      label: Phone or computer, and browser
+      placeholder: iPhone 15, Safari
+    validations:
+      required: true
+  - type: dropdown
+    id: told
+    attributes:
+      label: Did Dachshot say that something might be wrong?
+      options:
+        - It asked me to check that spot
+        - It said that something may be missing
+        - It said that every join is certain

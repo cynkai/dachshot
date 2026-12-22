@@ -2,6 +2,8 @@
   "name": "dachshot",
   "version": "0.1.0",
   "description": "Turn a pile of overlapping screenshots into one long image, entirely in your browser.",
+  "homepage": "https://cynkai.github.io/dachshot/",
+  "repository": "github:cynkai/dachshot",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -14,7 +16,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "bench": "node bench/render.ts dev 1 10 && node bench/run.ts dev",
+    "pictures": "node scripts/icons.ts && node scripts/pictures.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
