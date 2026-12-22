@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { desktop, page as makePage } from '../pictures.ts';
+import { blank, desktop, fill, line, page as makePage, random, type Rgb } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, useBrowser } from './app.ts';
 
 const { open, problems } = useBrowser();
@@ -61,6 +61,35 @@ describe('on a computer', () => {
     const rest = readPng((await download(page)).bytes);
     expect(rest.height).toBe(TOTAL);
     expect(wrong(rest, clean, clean.width - rest.width)).toBe(0);
+  });
+
+  it('hides everybody in a chat, and offers to take the list of other chats away', async () => {
+    const colors: Rgb[] = [[200, 90, 70], [70, 130, 200], [150, 70, 190]];
+    const chat = blank(WIDTH, 1500);
+    for (let k = 0; k < 19; k++) {
+      const y = 20 + k * 76;
+      fill(chat, 16, y, 40, 40, colors[k % 3]);
+      line(chat, random(900 + (k % 3)), 29, y + 11, 24, 16, [255, 255, 255]);
+      line(chat, random(500 + (k % 3)), 70, y, 70, 11, [110, 118, 126]);
+      line(chat, random(600 + k), 70, y + 22, 260, 15);
+    }
+    const page = await open();
+    await add(page, await Promise.all([0, 400, 800].map((y, k) => png(desktop(chat, y, HEIGHT, { left: MENU, now: k }), `${k}.png`))));
+    await press(page, 'Hide');
+    await press(page, 'All profile pictures and names');
+    await page.waitForFunction(() => document.querySelector('.toast p')?.textContent?.startsWith('3 people hidden in 38 places.'));
+    await page.locator('.toast').getByRole('button', { name: 'Cut off the sidebar' }).click();
+    await page.waitForFunction((w) => Math.abs(parseInt(document.querySelector('.measure')!.textContent!) - w) < 10, WIDTH);
+    await press(page, 'Done');
+    await openSave(page);
+    const result = readPng((await download(page)).bytes);
+    // Nothing of the white letters and of the names is left.
+    let ink = 0;
+    const shift = WIDTH - result.width;
+    for (let k = 0; k < 19; k++) {
+      for (let y = 20 + k * 76; y < 32 + k * 76; y++) for (let x = 70; x < 140; x++) if (chat.data[(y * WIDTH + x) * 4] < 130 && result.data[(y * result.width + x - shift) * 4] < 130) ink++;
+    }
+    expect(ink).toBeLessThan(40);
   });
 });
 

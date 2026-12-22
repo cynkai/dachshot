@@ -130,7 +130,7 @@ async function main(): Promise<void> {
             if (s.who === who) {
               t.same++;
               if (hit) t.hidden++;
-              else if (verbose) console.log(`seed ${seed} ${key}: missed one of ${FAMILIES[seed % 4][who]}`);
+              else if (verbose) console.log(`seed ${seed} ${key}: missed one of ${FAMILIES[seed % 4][who]}, ${Math.round(s.y)} to ${Math.round(s.y + s.h)} of ${image.height} rows`);
             } else {
               t.other++;
               if (hit) t.wrong++;

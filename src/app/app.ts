@@ -16,7 +16,7 @@ import { openOrderDialog } from './order-dialog.ts';
 import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
 import { drawSample } from './sample.ts';
-import { clearToast, toast } from './toast.ts';
+import { clearToast, toast, type ToastAction } from './toast.ts';
 import { framesOf } from './video.ts';
 
 interface Work {
@@ -460,9 +460,21 @@ export class App {
       this.commit({ ...doc, hidden: [...doc.hidden, ...above, ...items] });
       const found = t.peopleHidden(people.length, this.countShown(items));
       const advice = people.some(({ names }) => names.length > 0) ? t.lookThrough : t.noNames;
+      const actions: ToastAction[] = [{ label: t.undo, run: () => void this.undo() }];
+      // On a computer, the list beside the chat is full of names as well.
+      const cut = doc.turned ? null : this.cutColumns(doc);
+      if (cut) actions.push({ label: t.cutColumns, run: cut });
       // A wide full stop has its own space.
-      toast(people.length > 0 ? found + (found.endsWith('。') ? '' : ' ') + advice : t.titleHidden, [{ label: t.undo, run: () => void this.undo() }]);
+      toast(people.length > 0 ? found + (found.endsWith('。') ? '' : ' ') + advice : t.titleHidden, actions);
     });
+  }
+
+  /** What cuts off the columns beside the content, or `null` if nothing is left of them. */
+  private cutColumns({ joins, trim }: Doc): (() => void) | null {
+    const beside = columnsOf({ joins });
+    const [left, right] = [Math.max(trim.left, beside.left), Math.max(trim.right, beside.right)];
+    if (left === trim.left && right === trim.right) return null;
+    return () => void this.change((now) => ({ ...now, trim: { ...now.trim, left, right } }));
   }
 
   /** Number of covers that can be seen in the finished picture. */
@@ -731,9 +743,7 @@ export class App {
             }),
           ];
     const trimmed = doc.trim.cuts.length > 0 || doc.trim.left > 0 || doc.trim.right > 0;
-    const beside = columnsOf(doc);
-    const [left, right] = [Math.max(doc.trim.left, beside.left), Math.max(doc.trim.right, beside.right)];
-    const dropColumns = (left > doc.trim.left || right > doc.trim.right) && button(t.cutColumns, { onclick: () => void this.change((now) => ({ ...now, trim: { ...now.trim, left, right } })) });
+    const dropColumns = this.cutColumns(doc);
     const clear = (): void => {
       this.lines = [];
       this.render();
@@ -747,7 +757,7 @@ export class App {
         { class: 'row' },
         ...(lines.length > 0
           ? [...choices, button(t.cancel, { icon: 'close', quiet: true, class: 'round', onclick: clear })]
-          : [dropColumns || (trimmed && button(t.uncut, { onclick: () => this.restoreCuts() })), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
+          : [dropColumns ? button(t.cutColumns, { onclick: dropColumns }) : trimmed && button(t.uncut, { onclick: () => this.restoreCuts() }), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
       ),
     );
   }
