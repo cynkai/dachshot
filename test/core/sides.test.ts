@@ -46,6 +46,34 @@ describe('columns beside the content', () => {
     for (const [, right] of widths.slice(1)) expect(Math.abs(right - 300)).toBeLessThanOrEqual(12);
   });
 
+  test('never take anything of the page with them', () => {
+    // Nothing separates the page from the text beside it. A few lines on the page are longer than all others.
+    const long = page(41, 640, 6000);
+    for (const y of [700, 1130, 1500]) line(long, random(y), 16, y, 618);
+    const { widths } = arrange([0, 420, 800, 1230].map((y) => desktop(long, y, HEIGHT, { left: 200, right: 180, plain: true })));
+    let last = 0;
+    for (let i = 0; i < long.data.length; i += 4) if (long.data[i] < 100) last = Math.max(last, (i / 4) % 640);
+    for (const [left, right] of widths) {
+      expect(left).toBeGreaterThan(140);
+      expect(left).toBeLessThanOrEqual(200 + 16);
+      expect(right).toBeGreaterThan(140);
+      expect(right).toBeLessThan(180 + 640 - last);
+    }
+  });
+
+  test('are nothing that only floats above the page', () => {
+    const wide = page(43, 1000, 6000);
+    const shots = [0, 420, 800, 1230].map((y) => {
+      const shot = screen(wide, y, HEIGHT);
+      for (let k = 0; k < 4; k++) {
+        fill(shot, 860, 430 + k * 48, 130, 40, [235, 250, 240]);
+        line(shot, random(60 + k), 870, 443 + k * 48, 110);
+      }
+      return shot;
+    });
+    expect(arrange(shots).widths).toEqual([[0, 0], [0, 0], [0, 0]]);
+  });
+
   test('are no rows of equal icons', () => {
     // A list that is scrolled by whole rows looks the same at its left side every time.
     const list = blank(900, 6000);

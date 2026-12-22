@@ -32,6 +32,8 @@ export function inPixels({ left, right }: Still, { cols, group }: Strip, width: 
 interface Columns {
   same: Uint32Array;
   differs: Uint32Array;
+  /** On how many rows the brightness is not the same, whether there is any detail or not. */
+  apart: Uint32Array;
 }
 
 /** Brightness steps from one row to the next that are smaller than this count as nothing. */
@@ -56,9 +58,12 @@ function compareColumns(a: Strip, b: Strip, top: number, end: number, offset: nu
   const { cols } = a;
   const same = new Uint32Array(cols);
   const differs = new Uint32Array(cols);
+  const apart = new Uint32Array(cols);
   const last = Math.min(end - offset, b.rows - 1, a.rows - 1 - offset);
   for (let y = top; y < last; y += STEP) {
     for (let x = 0, i = (y + offset) * cols, j = y * cols; x < cols; x++, i++, j++) {
+      const d = a.data[i] - b.data[j];
+      if (d > 12 || d < -12) apart[x]++;
       const ga = a.data[i + cols] - a.data[i];
       const gb = b.data[j + cols] - b.data[j];
       if (ga <= DETAIL && ga >= -DETAIL && gb <= DETAIL && gb >= -DETAIL) continue;
@@ -66,7 +71,26 @@ function compareColumns(a: Strip, b: Strip, top: number, end: number, offset: nu
       else differs[x]++;
     }
   }
-  return { same, differs };
+  return { same, differs, apart };
+}
+
+/**
+ * How much in every column has moved together with the page: detail of the lower screenshot that is
+ * not in the same place on the upper one, but is there `offset` rows further down.
+ */
+function countScrolled(a: Strip, b: Strip, top: number, end: number, offset: number): Uint32Array {
+  const { cols } = b;
+  const scrolled = new Uint32Array(cols);
+  for (let y = top; y < Math.min(end - offset, b.rows - 1); y += STEP) {
+    for (let x = 0, i = y * cols; x < cols; x++, i++) {
+      const step = b.data[i + cols] - b.data[i];
+      if (step <= DETAIL && step >= -DETAIL) continue;
+      const before = a.data[i + cols] - a.data[i];
+      const further = a.data[i + (offset + 1) * cols] - a.data[i + offset * cols];
+      if (Math.abs(before - step) > Math.max(10, Math.abs(step) * 0.5) && Math.abs(further - step) <= Math.max(10, Math.abs(step) * 0.3)) scrolled[x]++;
+    }
+  }
+  return scrolled;
 }
 
 /**
@@ -113,7 +137,7 @@ export function columnsInPlace(strips: Strip[], isSameScreen: (a: Strip, b: Stri
       const evidence = [{ still: compareColumns(a, b, 0, a.rows, 0), moved: null, share: 0 }];
       for (const side of ['left', 'right'] as const) {
         const reach = reachOf(evidence, a.rows / STEP, side === 'left');
-        const width = reach > 0 ? withMargin(a, evidence, reach, 0, a.rows - 1, side === 'left') : 0;
+        const width = reach > 0 ? withMargin(a, evidence, reach, 0, a.rows - 1, side === 'left').width : 0;
         for (const k of [i, j]) found[k][side] = Math.max(found[k][side], width);
       }
     }
@@ -125,7 +149,7 @@ export function columnsInPlace(strips: Strip[], isSameScreen: (a: Strip, b: Stri
  * Follows a column up to the line at which it ends. Something small may still change on the way, such
  * as the number of unread messages. Without a line, the column ends half-way to whatever comes next.
  */
-function withMargin(a: Strip, evidence: Evidence[], reach: number, top: number, end: number, atLeft: boolean): number {
+function withMargin(a: Strip, evidence: Evidence[], reach: number, top: number, end: number, atLeft: boolean): { width: number; hasLine: boolean } {
   const { cols, data } = a;
   const at = (k: number): number => (atLeft ? k : cols - 1 - k);
   const rows = (end - top) / STEP;
@@ -155,7 +179,7 @@ function withMargin(a: Strip, evidence: Evidence[], reach: number, top: number, 
     balance += (same - differs * 1.2) / evidence.length;
     if (balance < -rows * 0.12) break;
   }
-  return line > 0 ? Math.min(line + 1, cols) : reach + (empty >> 1);
+  return { width: line > 0 ? Math.min(line + 1, cols) : reach + (empty >> 1), hasLine: line > 0 };
 }
 
 /** The middle of the longest stretch of rows on which there is as little as possible between two columns. */
@@ -191,6 +215,9 @@ interface Evidence {
   share: number;
 }
 
+/** A column beside the content is not worth it if part of the page could be lost. */
+const SURE_SHARE = 0.1;
+
 /**
  * Finds what stays where it is beside the content, for every pair of neighbours. `top` and `end` are
  * the rows between the bars. What all pairs say together decides how wide a column is, because an
@@ -218,14 +245,49 @@ export function stillSides(pairs: Neighbours[], top: number, end: number): Still
     const reach = reachOf(sure.map((k) => evidence[k]!), rows, atLeft);
     if (reach === 0) continue;
     const { upper } = pairs[sure[0]];
-    const width = withMargin(upper, sure.map((k) => evidence[k]!), reach, top, end, atLeft);
+    const margin = withMargin(upper, sure.map((k) => evidence[k]!), reach, top, end, atLeft);
+    const width = withoutContent(margin.width, sure.map((k) => pairs[k]), sure.map((k) => evidence[k]!), top, end, atLeft);
+    if (width < upper.cols * NARROWEST || sure.reduce((share, k) => share + evidence[k]!.share, 0) < SURE_SHARE) continue;
     const [from, to] = atLeft ? [0, width] : [upper.cols - width, upper.cols];
+    // A button can float beside the content all the time. It is no column if there is little else, or if the page shows below it.
+    if (!margin.hasLine && rowsWithDetail(upper, pairs[sure[0]].lower, from, to, top, end) < 0.12) continue;
+    if (sure.some((k) => sum(evidence[k]!.still.apart, from, to) > rows * width * 0.15)) continue;
     const column: Column = { width, empty: emptyRow(upper, from, to, top, end), aboveBar: hasLine(upper, from, to, bar) };
     evidence.forEach((e, k) => {
       if (e && e.still.same.length === upper.cols && stays(e, from, to, rows)) found[k][side] = column;
     });
   }
   return found;
+}
+
+/**
+ * The part of a column in which nothing at all moves with the page. If something that stays would be
+ * cut in two that way, it only floats above the page, and there is no column.
+ */
+function withoutContent(width: number, pairs: Neighbours[], evidence: Evidence[], top: number, end: number, atLeft: boolean): number {
+  const { cols } = pairs[0].upper;
+  const at = (k: number): number => (atLeft ? k : cols - 1 - k);
+  const scrolled = pairs.map(({ upper, lower, offset }) => countScrolled(upper, lower, top, end, offset!));
+  let clean = 0;
+  while (clean < width && scrolled.every((list) => list[at(clean)] < 2)) clean++;
+  if (clean === width) return width;
+  for (let k = Math.max(0, clean - 1); k < width; k++) if (evidence.some(({ still }) => still.same[at(k)] > 2)) return 0;
+  return clean - 1;
+}
+
+/** On which part of the rows there is something between two columns that is the same on both screenshots. */
+function rowsWithDetail(a: Strip, b: Strip, from: number, to: number, top: number, end: number): number {
+  const { cols } = a;
+  let count = 0;
+  for (let y = top; y < end; y++) {
+    for (let i = y * cols + from, stop = y * cols + to - 1; i < stop; i++) {
+      const g = a.data[i + 1] - a.data[i];
+      if ((g <= DETAIL && g >= -DETAIL) || Math.abs(b.data[i + 1] - b.data[i] - g) > 10) continue;
+      count++;
+      break;
+    }
+  }
+  return count / (end - top);
 }
 
 /** Whether a line runs from one column to another at about a row. That is where a bar begins. */
@@ -240,7 +302,10 @@ function hasLine({ cols, rows, data }: Strip, from: number, to: number, row: num
 
 /** Whether most of what is between two columns is the same on both screenshots, but would not be after scrolling. */
 function stays({ still, moved, share }: Evidence, from: number, to: number, rows: number): boolean {
-  const sum = (list: Uint32Array): number => list.subarray(from, to).reduce((a, b) => a + b, 0);
-  const [same, differs] = [sum(still.same), sum(still.differs)];
-  return same > rows * 0.1 && same > (same + differs) * 0.35 && (!moved || sum(moved.same) / share < same * 0.7);
+  const [same, differs] = [sum(still.same, from, to), sum(still.differs, from, to)];
+  return same > rows * 0.1 && same > (same + differs) * 0.35 && (!moved || sum(moved.same, from, to) / share < same * 0.7);
+}
+
+function sum(list: Uint32Array, from: number, to: number): number {
+  return list.subarray(from, to).reduce((a, b) => a + b, 0);
 }

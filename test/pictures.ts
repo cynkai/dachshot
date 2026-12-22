@@ -146,23 +146,25 @@ export interface Beside {
   now?: number;
   /** Rows by which the right column has been scrolled. */
   moved?: number;
+  /** Without colours and lines of their own, the columns are nothing but text beside the page. */
+  plain?: boolean;
 }
 
 /** What a computer shows when the page is scrolled to `scroll`: a menu at the left and more links at the right, which stay where they are. */
-export function desktop(content: Pixels, scroll: number, height: number, { left = 0, right = 0, now = 0, moved = 0 }: Beside = {}): Pixels {
+export function desktop(content: Pixels, scroll: number, height: number, { left = 0, right = 0, now = 0, moved = 0, plain = false }: Beside = {}): Pixels {
   const width = left + content.width + right;
   const shot = blank(width, height);
   for (let y = 0; y < height && scroll + y < content.height; y++) shot.data.set(content.data.subarray((scroll + y) * content.width * 4, (scroll + y + 1) * content.width * 4), (y * width + left) * 4);
   if (left) {
-    fill(shot, 0, 0, left, height, [243, 244, 247]);
-    fill(shot, 0, 12 + now * 34, left - 1, 30, [220, 228, 245]);
+    if (!plain) fill(shot, 0, 0, left, height, [243, 244, 247]);
+    if (!plain) fill(shot, 0, 12 + now * 34, left - 1, 30, [220, 228, 245]);
     for (let k = 0; k < 9; k++) line(shot, random(300 + k), 16, 20 + k * 34, left - 60, 14);
-    fill(shot, left - 1, 0, 1, height, [205, 208, 214]);
+    if (!plain) fill(shot, left - 1, 0, 1, height, [205, 208, 214]);
   }
   if (right) {
-    fill(shot, width - right, 0, right, height, [250, 250, 251]);
+    if (!plain) fill(shot, width - right, 0, right, height, [250, 250, 251]);
     for (let k = 0; k < 30; k++) line(shot, random(400 + k), width - right + 16, 24 + k * 40 - moved, right - 40, 14);
-    fill(shot, width - right, 0, 1, height, [215, 218, 222]);
+    if (!plain) fill(shot, width - right, 0, 1, height, [215, 218, 222]);
   }
   return shot;
 }

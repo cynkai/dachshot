@@ -143,6 +143,7 @@ for (const address of addresses) {
     else notes.push(`${k}>${k + 1} ${rows < 24 ? 'has nothing in common to see' : `not found, ${rows} rows in common`}`);
   }
   if (duplicates.length > 0) notes.push(`left out ${duplicates.join(' ')}`);
-  console.log(`${notes.length === 0 ? 'ok  ' : 'LOOK'} ${address.slice(0, 78).padEnd(78)} ${taken.length} screenshots, bars ${[...new Set(bars.map((b) => `${b.top}/${b.bottom}`))].join(' ')} ${notes.join('; ')}`);
+  const beside = [...new Set(joins.map(({ still }) => `${still.left?.width ?? 0}/${still.right?.width ?? 0}`))].filter((widths) => widths !== '0/0');
+  console.log(`${notes.length === 0 ? 'ok  ' : 'LOOK'} ${address.slice(0, 78).padEnd(78)} ${taken.length} screenshots, bars ${[...new Set(bars.map((b) => `${b.top}/${b.bottom}`))].join(' ')}${beside.length > 0 ? `, columns ${beside.join(' ')}` : ''} ${notes.join('; ')}`);
 }
 console.log(`\n${total.found} of ${total.overlaps} overlaps found, ${total.apart} neighbours with nothing in common to see, ${total.check} asked to check, ${total.wrong} wrong, ${total.silent} of them without warning`);
