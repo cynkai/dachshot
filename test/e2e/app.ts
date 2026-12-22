@@ -32,7 +32,7 @@ export function useBrowser(): { open: (options?: BrowserContextOptions, path?: s
     contexts.push(context);
     context.on('weberror', (error) => problems.push(error.error().message));
     context.on('console', (message) => {
-      if (message.type() === 'error') problems.push(message.text());
+      if (message.type() === 'error') problems.push(`${message.text()} (${message.location().url}:${message.location().lineNumber})`);
     });
     const page = await context.newPage();
     await page.goto(address + path);

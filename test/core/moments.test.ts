@@ -200,6 +200,18 @@ describe('chooseMoments', () => {
     await expect(chooseMoments(frames(), async (time) => toStrip(at(y(time)), 1), async () => elsewhere)).rejects.toThrow('same picture');
   });
 
+  it('does not settle for less where the page came to rest', async () => {
+    // It creeps along for a long time before it stops. All times are wrong by far more than usual.
+    const y = path([1, 0], [2, 900], [2.4, 900], [6, 926], [7.5, 926]);
+    async function* frames(): AsyncGenerator<Frame> {
+      for (let time = 0; time <= 4.5; time += 0.2) yield { time, strip: toStrip(at(y(time < 2.2 ? time : time + 3)), 1) };
+    }
+    const look = async (time: number): Promise<Strip> => toStrip(at(y(time)), 1);
+    await expect(chooseMoments(frames(), look, look, true)).rejects.toThrow('same picture');
+    // The second time, something is better than nothing.
+    expect(y((await chooseMoments(frames(), look, look)).times.at(-1)!)).toBeGreaterThan(900);
+  });
+
   it('looks more closely only where the page moves fast', async () => {
     const slow = await run(5, (t) => at(path([1, 0], [2, 500], [3, 500], [4, 1000])(t)));
     // Once for every picture, to be sure that it is the right one.

@@ -28,10 +28,9 @@ export async function framesOf(file: Blob, signal: AbortSignal, progress: (value
     await film.open(file);
     try {
       return await pick(film, true, progress);
-    } catch (error) {
+    } catch {
       signal.throwIfAborted();
-      // Some pictures were not where they had been while the recording was playing. Jumping is slower, but exact.
-      if (!film.played) throw error;
+      // Some pictures were not where they had been, mostly because the recording was playing. Jumping is slower, but exact.
       return await pick(film, false, progress);
     }
   } finally {
@@ -39,7 +38,8 @@ export async function framesOf(file: Blob, signal: AbortSignal, progress: (value
   }
 }
 
-async function pick(film: Film, mayPlay: boolean, progress: (value: number) => void): Promise<Frames> {
+/** The first time, nothing but the right pictures will do. */
+async function pick(film: Film, isFirst: boolean, progress: (value: number) => void): Promise<Frames> {
   const pictures = new Map<number, Blob>();
   const take = async (time: number, share: number): Promise<Strip> => {
     await film.at(time);
@@ -48,7 +48,7 @@ async function pick(film: Film, mayPlay: boolean, progress: (value: number) => v
     progress(0.8 + 0.2 * share);
     return strip;
   };
-  const { times, still } = await chooseMoments(watch(film, mayPlay, (share) => progress(share * 0.8)), (time) => film.at(time), take);
+  const { times, still } = await chooseMoments(watch(film, isFirst, (share) => progress(share * 0.8)), (time) => film.at(time), take, isFirst);
   return { pictures: times.map((time) => pictures.get(time)!), still };
 }
 
@@ -66,6 +66,8 @@ async function* watch(film: Film, mayPlay: boolean, progress: (share: number) =>
     if (mayPlay && cost > SLOW) {
       const [from, started] = [time, performance.now()];
       for await (const frame of film.play(time)) {
+        // The time runs ahead of the picture. At the end, that would hide what comes last.
+        if (frame.time > film.end) break;
         time = frame.time;
         yield frame;
         progress(Math.min(1, time / film.end));
@@ -79,7 +81,7 @@ async function* watch(film: Film, mayPlay: boolean, progress: (share: number) =>
     progress(time / film.end);
   }
   // A busy phone records few pictures. What moved last may be on the very last one only.
-  yield { time: film.last, strip: await film.at(film.last, 500) };
+  yield { time: film.last, strip: await film.at(film.last) };
 }
 
 /** A recording that shows whichever frame is asked for. */
@@ -90,8 +92,6 @@ class Film {
   last = 0;
   /** Milliseconds that the latest jump took. */
   took = 0;
-  /** Whether any frame was handed out while the recording was playing. */
-  played = false;
   private readonly signal: AbortSignal;
   private readonly video = h('video', { playsinline: true, preload: 'auto' });
   private readonly small = h('canvas', { width: SMALL });
@@ -135,10 +135,10 @@ class Film {
 
   /**
    * Jumps to a time and returns a small copy of what is there. Safari ends a jump before it shows the
-   * new frame, and says nothing when the frame stays the same. So this waits for up to `patience`
-   * milliseconds, but not for long again and again while nothing changes.
+   * new frame, and says nothing when the frame stays the same. So this waits, but not for long again
+   * and again while nothing changes.
    */
-  async at(time: number, patience = this.lively ? 100 : 25): Promise<Strip> {
+  async at(time: number): Promise<Strip> {
     const { video, signal } = this;
     signal.throwIfAborted();
     video.pause();
@@ -156,7 +156,7 @@ class Film {
     video.currentTime = time;
     await arrived;
     this.took = performance.now() - started;
-    if (!drawn) await Promise.race([frame, wait(patience)]);
+    if (!drawn) await Promise.race([frame, wait(this.lively ? 100 : 25)]);
     this.lively = drawn;
     return this.copy();
   }
@@ -207,7 +207,6 @@ class Film {
         const frame = frames.shift();
         if (frame) {
           idle = 0;
-          this.played = true;
           yield frame;
           continue;
         }

@@ -50,17 +50,6 @@ export class Keeper {
   private next: { doc: Doc | null; shots: ReadonlyMap<number, Shot> } | null = null;
   private running: Promise<void> | null = null;
   private works = 'caches' in window && 'subtle' in crypto && 'locks' in navigator;
-  /** Whether the page is about to go. Then nothing can be finished any more, which is not a failure. */
-  private isLeaving = false;
-
-  constructor() {
-    addEventListener('pagehide', () => {
-      this.isLeaving = true;
-    });
-    addEventListener('pageshow', () => {
-      this.isLeaving = false;
-    });
-  }
 
   /** Whether this tab was working on something before the page was loaded again. */
   get hasWork(): boolean {
@@ -117,11 +106,11 @@ export class Keeper {
         else await this.drop();
       }
     } catch (error) {
-      if (this.isLeaving) return;
-      // Some private windows allow none of this, and a device can be full.
+      // Some private windows allow none of this, and a device can be full. But everything fails as well
+      // when the page is just being left. In that case it will not be here any more to clear up.
       console.warn('Your work is not kept', error);
       this.works = false;
-      await this.drop().catch(() => {});
+      setTimeout(() => void this.drop().catch(() => {}), 2000);
     }
   }
 
@@ -206,7 +195,7 @@ function hold(name: string): Promise<boolean> {
       resolve(true);
       return new Promise(() => {});
     };
-    navigator.locks.request(name, { signal: AbortSignal.timeout(1000) }, forever).catch(() => resolve(false));
+    navigator.locks.request(name, { signal: AbortSignal.timeout(3000) }, forever).catch(() => resolve(false));
   });
 }
 

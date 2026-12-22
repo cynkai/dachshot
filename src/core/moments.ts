@@ -15,6 +15,8 @@ const FRAMES_OFF = [0, 1, 2, 3, 4, 6, 9, 13, 19, 28, 40];
 /** Part of the screen by which a picture may be off at most, and by how much it may be off without looking for a better one. */
 const TOLERANCE = 0.05;
 const NEAR = 0.01;
+/** Rows by which it may be off where the page begins or ends, and stood still. */
+const EXACT = 2;
 /** Part of the screen by which two pictures may be apart so that one can tell which of them is further down. */
 const REACH = 0.4;
 /** Seconds that a page has to stay after a jump, so that it counts as something that was looked at. */
@@ -61,11 +63,13 @@ export interface Moments {
  * that, `look` is asked for the screen at a time in between. In the end, `take` is asked for the
  * picture of every chosen moment, together with the share that is done. It returns the screen that it
  * got, because browsers can be wrong about the time of a picture that they showed while playing fast.
+ * With `strict`, this gives up when the first or the last picture is not exactly what was seen there.
  */
 export async function chooseMoments(
   frames: AsyncIterable<Frame>,
   look: (time: number) => Promise<Strip>,
   take: (time: number, share: number) => Promise<Strip> = look,
+  strict = false,
 ): Promise<Moments> {
   const scenes: Scene[] = [];
   let scene: Scene | undefined;
@@ -117,10 +121,11 @@ export async function chooseMoments(
   const times: number[] = [];
   for (const [k, { looks, bars }] of used.entries()) {
     const chosen = choose(looks, bars);
-    for (const [n, one] of chosen.entries()) {
+    for (const [n, { look: one, rest }] of chosen.entries()) {
       const share = (k + (n + 1) / chosen.length) / used.length;
       const isEnd = n === 0 || n === chosen.length - 1;
-      times.push(await find(one, bars, isEnd, look, (time) => take(time, share)));
+      const most = strict && isEnd && rest > 0 ? EXACT : one.light.length * TOLERANCE;
+      times.push(await find(one, bars, isEnd, most, look, (time) => take(time, share)));
     }
   }
   return { times, still };
@@ -144,9 +149,10 @@ function isSameApp(a: Strip, b: Strip, bars: Bars): boolean {
 
 /**
  * Takes the picture of a chosen look, if need be some frames later or earlier. Between two others a
- * few rows do not matter. At both ends of the page nothing else shows what is missing.
+ * few rows do not matter. At both ends of the page nothing else shows what is missing. It must not be
+ * off by more than `most` rows.
  */
-async function find(wanted: Look, bars: Bars, isEnd: boolean, look: (time: number) => Promise<Strip>, take: (time: number) => Promise<Strip>): Promise<number> {
+async function find(wanted: Look, bars: Bars, isEnd: boolean, most: number, look: (time: number) => Promise<Strip>, take: (time: number) => Promise<Strip>): Promise<number> {
   const enough = isEnd ? 0 : wanted.light.length * NEAR;
   const timeOf = (frame: number): number => Math.max(0, wanted.time + FRAME * frame);
   const offIn = (strip: Strip): number | null => rowsBetween(wanted.light, rowLight(strip), bars);
@@ -177,7 +183,7 @@ async function find(wanted: Look, bars: Bars, isEnd: boolean, look: (time: numbe
   // The page may have passed that place between two frames. Then the closest one has to do.
   const [closest] = [...seen].sort(([, a], [, b]) => Math.abs(a) - Math.abs(b));
   const off = closest ? offIn(await take(timeOf(closest[0]))) : null;
-  if (off === null || Math.abs(off) > wanted.light.length * TOLERANCE) throw new Error('The recording did not show the same picture again');
+  if (off === null || Math.abs(off) > most) throw new Error('The recording did not show the same picture again');
   return timeOf(closest[0]);
 }
 
@@ -274,8 +280,8 @@ function markedRows({ cols, rows, data }: Strip): Uint8Array {
   return marked;
 }
 
-/** Picks the looks that cover everything the scene showed, preferring those at which the page stood still. */
-function choose(looks: Look[], bars: Bars): Look[] {
+/** Picks the looks that cover everything the scene showed, preferring those at which the page stood still, and says for how long it did. */
+function choose(looks: Look[], bars: Bars): { look: Look; rest: number }[] {
   const rows = looks[0].marked.length;
   const height = rows - bars.top - bars.bottom;
   const rests = restsOf(looks);
@@ -301,7 +307,7 @@ function choose(looks: Look[], bars: Bars): Look[] {
   const start = Math.min(...views.map((v) => v.top));
   const end = Math.max(...views.map((v) => v.end));
   let current = steadiest(views.filter((v) => v.top <= start + 2));
-  const chosen = [current.look];
+  const chosen = [current];
   while (current.end < end - 2) {
     const below = views.filter((v) => v.y > current.y + 1);
     if (below.length === 0) break;
@@ -313,7 +319,7 @@ function choose(looks: Look[], bars: Bars): Look[] {
     // Not too small a step just because the page happened to rest there.
     const far = possible.filter((v) => v.y >= current.y + height * 0.25);
     current = finishing.length > 0 ? steadiest(finishing) : farthest(far.length > 0 ? far : possible);
-    chosen.push(current.look);
+    chosen.push(current);
   }
   return chosen;
 }
