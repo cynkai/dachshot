@@ -189,7 +189,7 @@ describe('finding the people in a chat', () => {
         expect(covers(faces, image, 12, 52, 611, 621), `picture at the bottom of ${image}`).toBe(true);
       }
       // Nothing is painted over the bars because of that.
-      expect(names.every(({ rect }) => rect.y >= 26 && rect.y + rect.h <= 621)).toBe(true);
+      expect([...names, ...faces].every(({ rect }) => rect.y >= 25 && rect.y + rect.h <= 622)).toBe(true);
       expect(found).toHaveLength(3);
     });
 
@@ -245,8 +245,13 @@ describe('finding the people in a chat', () => {
       fill(shot, 0, 632, 400, 108, [250, 250, 250]);
     }
     const found = find(shots, 146, 632);
-    expect(found.map((p) => rows(p.faces).map((y) => Math.round(y / 10) * 10))).toEqual([[260, 260, 610, 610], [370, 370], [130, 130, 480, 480]]);
-    for (const y of rows(found.flatMap((p) => p.faces))) expect(SPEAKERS.some(([, at]) => Math.abs(at - y) <= 3)).toBe(true);
+    expect(found.map((p) => rows(p.faces).map((y) => Math.round(y / 10) * 10))).toEqual([[260, 260, 610, 610], [370, 370], [150, 150, 480, 480]]);
+    // Of the first picture and of the last one, only what the bars leave is hidden.
+    for (const { rect } of found.flatMap((p) => p.faces)) {
+      const [, at] = SPEAKERS.find(([, y]) => Math.abs(y + 40 - rect.y - rect.h) <= 3 || Math.abs(y - rect.y) <= 3)!;
+      expect(Math.abs(rect.y - Math.max(at, 146))).toBeLessThanOrEqual(3);
+      expect(Math.abs(rect.y + rect.h - Math.min(at + 40, 632))).toBeLessThanOrEqual(3);
+    }
   });
 
   test('takes nothing wide for a picture, even if a bar covers its upper half', () => {

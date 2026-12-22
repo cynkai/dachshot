@@ -14,8 +14,9 @@ export interface Found {
 /** Something at the edge of the screen that has the shape of a profile picture, together with a little of what is around it. */
 interface Face extends Speaker {
   around: Pixels;
-  /** The row of the whole chat at which it begins. */
+  /** The row of the whole chat at which it begins, and the rows between the bars of its screenshot. */
   at: number | null;
+  bars: [from: number, to: number];
   /** Where the picture is in `around`, and what can be seen of it. A bar may cover the rest. */
   inner: Rect;
   seen: Rect;
@@ -141,7 +142,7 @@ export class People {
         const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, at, spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, seen: { ...whole, y: first, h: bottom - first } });
+        this.faces.push({ image, ...piece, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }
@@ -184,11 +185,18 @@ export class People {
     const chance = own.length > 0 && (own[0].faces.length < 3 || own[0].faces.length < atRight * 0.7);
     if (chance) people.splice(0, people.length, ...people.filter((p) => !own.includes(p)));
     const place = ({ image, rect }: Place): Place => ({ image, rect });
+    /** Nothing is painted over a bar, unless another screenshot shows the same picture without one. */
+    const visible = (face: Face): Place => {
+      if (this.faces.some((other) => other !== face && other.spot === face.spot)) return place(face);
+      // On a single screenshot, the edge of a bar is only known to a row or so.
+      const [y, end] = [Math.max(face.rect.y, face.bars[0] - 1), Math.min(face.rect.y + face.rect.h, face.bars[1] + 1)];
+      return { image: face.image, rect: { ...face.rect, y, h: end - y } };
+    };
     const names = findNames(people.map(({ faces }) => faces), this.tails, this.cut.map(({ speaker }) => speaker));
     // Nobody can tell whose pictures these are, but they have to be hidden as well. If another screenshot shows more of one, that is enough.
     const isSeen = ({ at, rect }: (typeof this.cut)[number]): boolean => at !== null && this.faces.some((face) => face.at !== null && Math.abs(face.at - at) < face.rect.h * 0.3 && Math.abs(face.rect.x - rect.x) < rect.w);
     const others = this.cut.filter((one) => !isSeen(one)).map(({ speaker: { image }, rect }) => ({ image, rect }));
-    return people.map(({ faces }, k) => ({ faces: [...faces.map(place), ...(k === 0 ? others : [])], names: names[k].map(place), tone: toneOf(faces[0].around, faces[0].inner), nameTone: names[k][0]?.tone ?? [0, 0, 0] }));
+    return people.map(({ faces }, k) => ({ faces: [...faces.map(visible), ...(k === 0 ? others : [])], names: names[k].map(place), tone: toneOf(faces[0].around, faces[0].inner), nameTone: names[k][0]?.tone ?? [0, 0, 0] }));
   }
 }
 
