@@ -50,13 +50,13 @@ export interface Prepared {
  * Finds what does not scroll: status bar, title, input box, wallpaper, floating buttons.
  * A pixel counts as fixed when most screenshots show the same edge in the same place.
  */
-export function fixedMasks(strips: Strip[], content?: Range): Uint8Array[] {
+export function fixedMasks(strips: Strip[], content?: Range, turned = false): Uint8Array[] {
   const masks = strips.map((s) => new Uint8Array(s.data.length));
   const groups = new Map<number, number[]>();
   strips.forEach((s, i) => {
     const list = groups.get(s.rows);
     // The same screen twice has everything in the same place, which says nothing about what scrolls.
-    const twin = list?.find((other) => isSameScreen(strips[other], s));
+    const twin = list?.find((other) => isSameScreen(strips[other], s, turned));
     if (twin !== undefined) masks[i] = masks[twin];
     else if (list) list.push(i);
     else groups.set(s.rows, [i]);
@@ -72,11 +72,13 @@ export function fixedMasks(strips: Strip[], content?: Range): Uint8Array[] {
 }
 
 /** True when nothing differs but the clock, and perhaps something as small as a blinking cursor. */
-export function isSameScreen(a: Strip, b: Strip): boolean {
+export function isSameScreen(a: Strip, b: Strip, turned = false): boolean {
   const { cols, rows } = a;
-  const [x0, x1] = comparedColumns(cols);
+  const [first, x1] = comparedColumns(cols);
+  // The clock at the top may go on.
+  const [x0, y0] = turned ? [Math.max(first, Math.floor(cols * 0.07)), 0] : [first, Math.floor(rows * 0.07)];
   let [left, right, top] = [cols, 0, rows];
-  for (let y = Math.floor(rows * 0.07); y < rows; y++) {
+  for (let y = y0; y < rows; y++) {
     for (let x = x0, i = y * cols + x0; x < x1; x++, i++) {
       const d = a.data[i] - b.data[i];
       if (d <= 40 && d >= -40) continue;

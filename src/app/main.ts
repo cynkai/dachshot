@@ -103,13 +103,14 @@ async function start(): Promise<void> {
     draw();
   };
   // What other apps share is something new.
-  if (shared.length === 0) void app.restore().then(() => app.tidy());
+  if (shared.length === 0) void app.restore();
   draw();
   acceptDrops(app);
 
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     void keepOffline(app, draw).catch((error: unknown) => console.warn('Not available offline', error));
   }
+  void app.tidy();
   const { pixels } = await app.client.call('ready', []);
   if (!pixels) app.element.prepend(h('p', { class: 'stopped' }, t.blocked));
   else await app.addFiles(shared);

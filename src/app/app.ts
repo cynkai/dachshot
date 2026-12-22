@@ -534,9 +534,10 @@ export class App {
     for (const listener of [...this.listeners]) listener();
   }
 
-  /** Clears up after tabs that are gone. */
-  tidy(): Promise<void> {
-    return this.keeper.tidy();
+  /** Clears up after tabs that are gone. If that does not work now, it will at the next visit. */
+  async tidy(): Promise<void> {
+    await this.last;
+    await this.keeper.tidy().catch(() => {});
   }
 
   private restart(): void {

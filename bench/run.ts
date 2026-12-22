@@ -26,9 +26,11 @@ interface Result {
   treatment: string;
   orderRight: boolean;
   joins: JoinResult[];
-  /** Neighbours that overlap, and how many of those were joined at the right place. */
+  /** Neighbours that overlap, and how many of those were joined at the right place. `large` counts those that share a tenth of the screen. */
   overlaps: number;
   found: number;
+  large: number;
+  largeFound: number;
   /** Columns beside the content that stay, on both sides of every right join, and how many were found. `invented` counts those that are not there. */
   columns: { real: number; found: number; invented: number };
   /** Whether the app would notice by itself in which direction the page was scrolled. */
@@ -65,7 +67,8 @@ function evaluate(dir: string): Result {
   });
   const sorted = [...images.keys()].sort((a, b) => truth.positions[a] - truth.positions[b]);
   const pairs = sorted.slice(1).map((lower, k) => ({ upper: sorted[k], lower, real: truth.positions[lower] - truth.positions[sorted[k]] })).filter((p) => sharedRows(truth, p.upper, p.lower) >= 24);
-  const found = pairs.filter((p) => layout.joins.some((j) => j.confidence !== 'none' && j.upper === p.upper && j.lower === p.lower && Math.abs(j.offset - p.real) <= tolerance)).length;
+  const isFound = (p: (typeof pairs)[number]): boolean => layout.joins.some((j) => j.confidence !== 'none' && j.upper === p.upper && j.lower === p.lower && Math.abs(j.offset - p.real) <= tolerance);
+  const large = pairs.filter((p) => sharedRows(truth, p.upper, p.lower) >= truth.height * 0.1);
   // Order is only knowable inside a run of overlapping images.
   const orderRight = layout.joins.every((j) => j.confidence === 'none' || truth.positions[j.lower] >= truth.positions[j.upper]);
   const columns = { real: 0, found: 0, invented: 0 };
@@ -81,7 +84,7 @@ function evaluate(dir: string): Result {
       if (real === 0 && width > 0) columns.invented++;
     }
   }
-  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found, columns, direction, ms };
+  return { key: dir.split('/').at(-1)!, scenario: truth.scenario, treatment: truth.treatment, orderRight, joins, overlaps: pairs.length, found: pairs.filter(isFound).length, large: large.length, largeFound: large.filter(isFound).length, columns, direction, ms };
 }
 
 if (isMainThread) {
@@ -103,6 +106,8 @@ if (isMainThread) {
   for (const t of [...new Set(results.map((r) => r.treatment))].sort()) line(t, results.filter((r) => r.treatment === t));
   console.log();
   line('all', results);
+  const total = (key: 'large' | 'largeFound'): number => results.reduce((n, r) => n + r[key], 0);
+  console.log(`overlaps of a tenth of the screen or more: found ${total('largeFound')}/${total('large')}; right among those to check: ${results.flatMap((r) => r.joins).filter((j) => j.confidence === 'check' && j.right).length}`);
   const columns = (key: keyof Result['columns']): number => results.reduce((n, r) => n + r.columns[key], 0);
   console.log(`columns that stay: found ${columns('found')}/${columns('real')}, invented ${columns('invented')}`);
   console.log(`direction noticed: ${results.filter((r) => r.direction).length}/${results.length}${results.filter((r) => !r.direction).map((r) => ` ${r.key}`).join('')}`);

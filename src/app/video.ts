@@ -79,7 +79,7 @@ async function* watch(film: Film, mayPlay: boolean, progress: (share: number) =>
     progress(time / film.end);
   }
   // A busy phone records few pictures. What moved last may be on the very last one only.
-  yield { time: film.last, strip: await film.at(film.last) };
+  yield { time: film.last, strip: await film.at(film.last, 500) };
 }
 
 /** A recording that shows whichever frame is asked for. */
@@ -133,8 +133,12 @@ class Film {
     URL.revokeObjectURL(this.url);
   }
 
-  /** Jumps to a time and returns a small copy of what is there. */
-  async at(time: number): Promise<Strip> {
+  /**
+   * Jumps to a time and returns a small copy of what is there. Safari ends a jump before it shows the
+   * new frame, and says nothing when the frame stays the same. So this waits for up to `patience`
+   * milliseconds, but not for long again and again while nothing changes.
+   */
+  async at(time: number, patience = this.lively ? 100 : 25): Promise<Strip> {
     const { video, signal } = this;
     signal.throwIfAborted();
     video.pause();
@@ -152,9 +156,7 @@ class Film {
     video.currentTime = time;
     await arrived;
     this.took = performance.now() - started;
-    // Safari ends a jump before it shows the new frame, and says nothing when the frame stays the same.
-    // So this waits, but not for long again and again while nothing changes.
-    if (!drawn) await Promise.race([frame, wait(this.lively ? 100 : 25)]);
+    if (!drawn) await Promise.race([frame, wait(patience)]);
     this.lively = drawn;
     return this.copy();
   }

@@ -23,8 +23,17 @@ const copies = (page: Page): Promise<{ name: string; entries: { address: string;
     }
     return found;
   }, PREFIX);
-/** Waits until everything on the screen has been written down. */
-const written = (page: Page, pictures: number): Promise<void> => expect.poll(async () => (await copies(page)).map(({ entries }) => entries.length)).toEqual([pictures + 1]);
+/** Waits until everything on the screen has been written down, which is when nothing has changed for a while. */
+async function written(page: Page, pictures: number): Promise<void> {
+  await expect.poll(async () => (await copies(page)).map(({ entries }) => entries.length), { timeout: 8000 }).toEqual([pictures + 1]);
+  let before = '';
+  await expect.poll(async () => {
+    const now = JSON.stringify(await copies(page));
+    const isSame = now === before;
+    before = now;
+    return isSame;
+  }, { interval: 400, timeout: 8000 }).toBe(true);
+}
 
 describe('when the page is loaded again', () => {
   it('everything is as it was', async () => {
@@ -119,15 +128,34 @@ describe('what is kept', () => {
     await page.waitForFunction(() => document.querySelector('.words h1')?.textContent === '3 screenshots joined');
   });
 
+  it('is still there when the page goes away in the middle of writing', async () => {
+    const page = await open();
+    await add(page, shots);
+    await written(page, 3);
+    await press(page, 'Cut');
+    await clickPicture(page, 200, 1100);
+    await page.waitForFunction(() => document.querySelectorAll('.cut-line').length === 1);
+    // In the same moment as the last change.
+    await page.evaluate(() => {
+      [...document.querySelectorAll<HTMLElement>('.tools button')].find((button) => button.textContent === 'Remove below')!.click();
+      setTimeout(() => location.reload());
+    });
+    await page.waitForFunction(() => document.querySelector('.toast p')?.textContent === 'Your work is back.');
+    expect(await page.textContent('.words h1')).toBe('3 screenshots joined');
+  });
+
   it('is removed a day after the tab was closed', async () => {
     const page = await open();
+    // The page would remove everything that does not look finished. So this happens elsewhere.
+    await page.goto(`${address}icon.svg`);
     await page.evaluate(async (prefix) => {
       for (const [name, age] of [['old', 25], ['new', 2]] as const) {
         const cache = await caches.open(prefix + name);
         await cache.put('/doc', new Response('?', { headers: { 'X-Time': String(Date.now() - age * 3_600_000) } }));
       }
     }, PREFIX);
-    await page.reload();
+    await page.goto(`${address}?lang=en`);
+    await page.waitForSelector('.drop');
     await expect.poll(async () => (await copies(page)).map(({ name }) => name)).toEqual([`${PREFIX}new`]);
   });
 });

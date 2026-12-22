@@ -50,6 +50,17 @@ export class Keeper {
   private next: { doc: Doc | null; shots: ReadonlyMap<number, Shot> } | null = null;
   private running: Promise<void> | null = null;
   private works = 'caches' in window && 'subtle' in crypto && 'locks' in navigator;
+  /** Whether the page is about to go. Then nothing can be finished any more, which is not a failure. */
+  private isLeaving = false;
+
+  constructor() {
+    addEventListener('pagehide', () => {
+      this.isLeaving = true;
+    });
+    addEventListener('pageshow', () => {
+      this.isLeaving = false;
+    });
+  }
 
   /** Whether this tab was working on something before the page was loaded again. */
   get hasWork(): boolean {
@@ -106,6 +117,7 @@ export class Keeper {
         else await this.drop();
       }
     } catch (error) {
+      if (this.isLeaving) return;
       // Some private windows allow none of this, and a device can be full.
       console.warn('Your work is not kept', error);
       this.works = false;

@@ -7,10 +7,10 @@ const { open, problems } = useBrowser();
 const content = makePage(12, 390, 4000);
 const shots = await Promise.all([0, 420, 860].map((y, k) => png(screen(content, y, 844, { top: 80, bottom: 60 }), `${k}.png`)));
 
-/** Goes on with Tab until a button has the focus, and presses it. */
-async function goTo(page: Page, name: string): Promise<void> {
+/** Goes on with Tab until a button has the focus, or back with Shift, and presses it. */
+async function goTo(page: Page, name: string, key: 'Tab' | 'Shift+Tab' = 'Tab'): Promise<void> {
   for (let n = 0; n < 40; n++) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(key);
     if (await page.evaluate((wanted) => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent) === wanted, name)) {
       await page.keyboard.press('Enter');
       return;
@@ -52,7 +52,7 @@ describe('without a mouse and without a finger', () => {
     await page.waitForFunction(() => document.querySelectorAll('.cut-line').length === 2);
     const [from, to] = await page.locator('.cut-line').evaluateAll((lines) => lines.map((line) => Number(line.getAttribute('aria-valuenow'))));
     expect([Math.abs(from - 500) < 50, Math.abs(to - 900) < 50]).toEqual([true, true]);
-    await goTo(page, 'Remove');
+    await goTo(page, 'Remove', 'Shift+Tab');
     await page.waitForFunction((h) => !document.querySelector('.measure')?.textContent?.includes(h), before.toLocaleString('en'));
     expect(before - (await size(page))[1]).toBeGreaterThan(300);
     // Back to where it started.

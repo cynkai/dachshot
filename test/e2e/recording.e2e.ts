@@ -56,12 +56,11 @@ async function record(page: Page, swipes: typeof SWIPES, seconds: number, busy =
           const time = (performance.now() - started) / 1000;
           if (time < busy || time >= seconds) draw(time);
           if (time < seconds) requestAnimationFrame(step);
-          else resolve();
+          // Until the last picture has arrived. The recording ends with it, however long that takes.
+          else setTimeout(resolve, 250);
         };
         step();
       });
-      // The last picture is there for less than a tenth of a second.
-      await new Promise((resolve) => setTimeout(resolve, 40));
       recorder.stop();
       await stopped;
       const files = new DataTransfer();

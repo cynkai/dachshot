@@ -53,9 +53,9 @@ export class Aligner {
 
   /** With `turned`, the columns beside the content are the bars above and below it, which every screen can have. */
   constructor(strips: Strip[], progress: (share: number) => void = () => {}, turned = false) {
-    const columns = strips.length > 1 && (turned || strips.every(hasRoomForColumns)) ? columnsInPlace(strips, isSameScreen) : [];
+    const columns = strips.length > 1 && (turned || strips.every(hasRoomForColumns)) ? columnsInPlace(strips, (a, b) => isSameScreen(a, b, turned)) : [];
     const between = contentBetween(columns, strips[0]?.cols ?? 0);
-    const masks = fixedMasks(strips, between);
+    const masks = fixedMasks(strips, between, turned);
     this.turned = turned;
     this.mayHaveColumns = columns.length > 0 && !hasWallpaper(strips, [...strips.keys()], masks, between);
     const content = this.mayHaveColumns ? between : comparedColumns(strips[0]?.cols ?? 0);

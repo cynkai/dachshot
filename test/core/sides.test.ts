@@ -111,6 +111,14 @@ describe('columns beside the content', () => {
     }
   });
 
+  test('leave the same screen out that was taken again a minute later', () => {
+    const table = sheet(5, 16, 17);
+    const shots = [0, 170, 170, 170, 170].map((x, clock) => turned(swiped(table, x, 390, { top: 86, bottom: 64, clock })));
+    const { joins, duplicates } = arrange(shots, true);
+    expect(joins.map((j) => [j.offset, j.confidence])).toEqual([[170, 'exact']]);
+    expect(duplicates).toEqual([2, 3, 4]);
+  });
+
   test('are not looked for on a phone', () => {
     const narrow = page(3, 360, 4000);
     expect(arrange([0, 500, 1000].map((y) => screen(narrow, y, 780, { top: 60, bottom: 50 }))).widths).toEqual([[0, 0], [0, 0]]);
