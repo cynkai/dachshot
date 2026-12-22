@@ -44,6 +44,10 @@ interface Sight extends Shape {
 /** The same with a line of text beside it, and the row of the whole chat at which it begins, if that is known. */
 interface Pair extends Sight, Text {
   at: number | null;
+  /** Which of the lines beside the picture it is. Above a name, there can be a note such as who has passed the message on. */
+  order: number;
+  /** Whether it stands on a card that has another colour than the edge of the screen. */
+  isOnCard: boolean;
 }
 
 /** Something without a shape of its own, but with a line of text beside it. */
@@ -132,28 +136,31 @@ export class People {
     const letters = this.letters(pixels, from, to);
     const { squares, others } = findSquares(pixels, phone, from, to);
     const at = (y: number): number | null => (start === null ? null : start + y);
+    const edge = { x: Math.round(phone * 0.004), w: Math.max(2, Math.round(phone * 0.012)) };
     for (const { x, y, size } of letters ? squares : []) {
-      const text = this.textBeside(letters!, width, x, y, size);
-      if (text) this.pairs.push({ x, y, size, ...text, image: this.looked, at: at(y) });
+      const [page, card] = [edge, { x: Math.max(0, x - edge.w - 2 * cell), w: edge.w }].map((strip) => toneOf(pixels, { ...strip, y, h: size }));
+      const isOnCard = page.some((v, c) => Math.abs(v - card[c]) > PAINTED);
+      this.textsBeside(letters!, width, x, y, size).forEach((text, order) => this.pairs.push({ x, y, size, ...text, order, isOnCard, image: this.looked, at: at(y) }));
     }
     for (const { x, y, w, h } of letters ? others : []) {
-      const text = this.textBeside(letters!, width, x + w - h, y, h);
+      const [text] = this.textsBeside(letters!, width, x + w - h, y, h);
       if (text) this.vague.push({ x, y, w, h, line: { x: x + w + text.dx, y: y + text.dy * h, h: text.h }, image: this.looked, at: at(y) });
     }
     this.looked++;
     this.found = null;
   }
 
-  /** The first line of text right beside a picture. Something that stands in the middle of a line has text on both sides. */
-  private textBeside(letters: Letters, width: number, x: number, y: number, size: number): Text | null {
-    const { cell } = this;
-    const [line] = this.linesOf(letters, width, x + size, y - size * 0.25, y + size * 0.85);
-    if (!line || line.rect.w < line.rect.h * 1.5) return null;
+  /** The first lines of text right beside a picture. Something that stands in the middle of a line has text on both sides. */
+  private textsBeside(letters: Letters, width: number, x: number, y: number, size: number): Text[] {
+    const { cell, phone } = this;
+    const lines = this.linesOf(letters, width, x + size, y - size * 0.25, y + size * 0.85, 3);
+    const [first] = lines;
+    if (!first || first.rect.w < first.rect.h * 1.5) return [];
     const [left, top, bottom] = [x / cell, y / cell, (y + size) / cell];
     const reach = size / cell;
-    if (letters.boxes.some((b) => b.x1 <= left + 1 && b.x1 > left - reach * 0.35 && tall(b) > reach * 0.25 && wide(b) > reach * 0.1 && b.y0 < bottom - reach * 0.2 && b.y1 > top + reach * 0.2)) return null;
-    // A line is a little higher than its letters.
-    return { dx: line.rect.x - x - size, dy: (line.rect.y + line.rect.h / 2 - y) / size, h: line.rect.h / LINE };
+    if (letters.boxes.some((b) => b.x1 <= left + 1 && b.x1 > left - reach * 0.35 && tall(b) > reach * 0.25 && wide(b) > reach * 0.1 && b.y0 < bottom - reach * 0.2 && b.y1 > top + reach * 0.2)) return [];
+    // A line is a little higher than its letters. Three dots are no letters.
+    return lines.map(({ rect }) => ({ dx: rect.x - x - size, dy: (rect.y + rect.h / 2 - y) / size, h: rect.h / LINE })).filter(({ h }) => h > phone * 0.014);
   }
 
   /** Everything between two rows that is as small as a letter. Next to a bar there can be a line. Letters that touch it would look like a part of it. */
@@ -213,7 +220,7 @@ export class People {
     if (!letters) return;
     const linesOf = (x: number, first: number, last: number, limit = Infinity): Written[] => this.linesOf(letters, width, x, first, last, limit);
     for (const column of columns) {
-      const { x, size, kind, isOwn, isInside } = column;
+      const { x, size, kind, isOwn, isInside, text } = column;
       // Beside a picture there is always a little space. At the edge of the screen it is on the left, where no bubble can reach.
       const space = Math.max(2, Math.round(size * 0.1));
       const page = isInside ? { x: x + size + 2 * cell, w: Math.max(2, Math.round(column.text!.dx * 0.4)) } : { x: Math.max(0, x - space - 2 * cell), w: space };
@@ -229,13 +236,15 @@ export class People {
       for (const [k, y] of all.entries()) {
         const rect = { x: Math.max(0, x - cell), y: y - cell, w: size + 2 * cell, h: size + 2 * cell };
         const edge = rect.x + rect.w;
-        const { lines: beside, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), content, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
+        const { lines, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), content, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
+        const isAbove = ({ rect: { x: left, y: top, h } }: Line): boolean => text !== null && top + h / 2 < y + text.dy * size - text.h * 0.8 && Math.abs(left - x - size - text.dx) > text.h * 0.5;
+        const [beside, notes] = [lines.filter((line) => !isAbove(line)), lines.filter((line) => isAbove(line) && line.isOnPage)];
         const [under] = isLeft ? linesOf(x - 2 * cell, y + size, y + size * 2, 1) : [];
         const isOver = under !== undefined && Math.abs(under.rect.x - x) <= under.rect.h * 0.4;
         const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
         if (pieces.includes(y)) {
           const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
-          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above, isFirst: k === 0, isOver, isStuck: false }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, notes, area, above, isFirst: k === 0, isOver, isStuck: false }, rect: { ...rect, y: first, h: bottom - first }, at: start === null ? null : start + y, kind });
           continue;
         }
         rect.y = Math.max(0, rect.y);
@@ -246,7 +255,7 @@ export class People {
         const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, area, above, isFirst: k === 0, isOver, isStuck: false, seen: { ...whole, y: first, h: bottom - first } });
+        this.faces.push({ image, ...piece, kind, isOwn, at, bars: [from, to], spot: known?.spot ?? this.faces.length, beside, notes, area, above, isFirst: k === 0, isOver, isStuck: false, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }
@@ -271,7 +280,7 @@ export class People {
       // The space can also be the one between two words. Then there are letters of the same size on the other side of it, and close to it.
       const [center, h] = [(rect.y + rect.h / 2) / cell, rect.h / LINE / cell];
       const before = boxes.filter((b) => b.x1 > (x + size * 0.3) / cell && b.x1 <= rect.x / cell && Math.abs((b.y0 + b.y1) / 2 - center) < h * 0.4 && tall(b) > h * 0.4 && tall(b) < h * 1.4);
-      if (before.length < 2 || before.every((b) => b.x1 < rect.x / cell - h * 0.6)) found.push(y);
+      if (before.length < 2 || before.every((b) => b.x1 < rect.x / cell - h * 0.45)) found.push(y);
     }
     return found;
   }
@@ -290,12 +299,15 @@ export class People {
     const known = best(this.shapes.left, 2);
     const [left, right] = [known ?? best(this.shapes.left, 1), best(this.shapes.right, 3)];
     const found = this.kinds();
-    // What was found both ways is where most chats have it.
+    // What was found both ways is where most chats have it. If it is smaller at the edge of the screen, there is a ring around it.
     const same = left && found.find((one) => isSame(left, one));
-    if (left && same) Object.assign(same, left, { isInside: false });
+    if (left && same) {
+      const isOnCard = this.pairs.some((one) => one.isOnCard && like(same, 3 * cell)(one));
+      Object.assign(same, same.size > left.size * 1.1 ? {} : left, { isInside: isOnCard });
+    }
     this.isGuess = !same && known === null;
     if (left && !same) {
-      const near = this.pairs.filter(like(left, 6 * cell));
+      const near = this.pairs.filter((one) => one.order === 0 && like(left, 6 * cell)(one));
       const text = near.length > 0 ? { dx: middle(near.map(({ dx }) => dx)), dy: middle(near.map(({ dy }) => dy)), h: middle(near.map(({ h }) => h)) } : null;
       found.push({ ...left, kind: -1, isOwn: false, isInside: false, text });
     }
@@ -320,7 +332,7 @@ export class People {
    */
   private guess(): Column[] {
     const { cell, phone } = this;
-    const things = [...this.vague, ...this.pairs.map(({ size, dx, dy, h, ...one }): Vague => ({ ...one, w: size, h: size, line: { x: one.x + size + dx, y: one.y + dy * size, h } }))];
+    const things = [...this.vague, ...this.pairs.filter(({ order }) => order === 0).map(({ size, dx, dy, h, ...one }): Vague => ({ ...one, w: size, h: size, line: { x: one.x + size + dx, y: one.y + dy * size, h } }))];
     const alike = (one: Vague): Vague[] => things.filter(({ line }) => Math.abs(line.x - one.line.x) <= 2 * cell && Math.max(line.h, one.line.h) < Math.min(line.h, one.line.h) * 1.4);
     const [group, count] = things.map((one): [Vague[], number] => [alike(one), spotsIn(alike(one)).length]).reduce((most, one) => (one[1] > most[1] ? one : most), [[], 0]);
     if (count < 2) return [];
@@ -336,23 +348,27 @@ export class People {
   private kinds(): Column[] {
     const { cell } = this;
     let left = [...this.pairs];
+    const single: Pair[] = [];
     const found: Column[] = [];
     const add = (group: Pair[], size: number, kind: number, text: Text): void => {
       // Beside a picture in the same column, there can be one line or several, and then the first one is further up.
       for (const { x } of group) if (!found.some((other) => isSame(other, { x, size }))) found.push({ x, size, kind, isOwn: false, isInside: true, text });
     };
     for (let kind = 0; left.length > 1; kind++) {
-      const alike = (one: Pair): Pair[] => left.filter((other) => Math.abs(other.size - one.size) <= Math.max(2 * cell, one.size * 0.04) && Math.abs(other.dx - one.dx) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.dy - one.dy) <= 0.12);
+      // A sign in the lower right corner makes a picture larger, but neither the left side nor the text moves.
+      const alike = (one: Pair): Pair[] => left.filter((other) => Math.abs(other.size - one.size) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.size + other.dx - one.size - one.dx) <= Math.max(2 * cell, one.size * 0.08) && Math.abs(other.dy * other.size - one.dy * one.size) <= one.size * 0.12);
       const group = left.map(alike).reduce((most, one) => (one.length > most.length ? one : most));
-      left = left.filter((one) => !group.includes(one));
+      left = left.filter((one) => !group.some((other) => other.image === one.image && other.x === one.x && other.y === one.y));
       const over = middle(group.map(({ size, h }) => size / h));
-      if (spotsIn(group).length < 2 || over < OVER_EMOJI || (over < OVER_TEXT && middle(group.map(({ dx, h }) => dx / h)) < AWAY)) continue;
-      const [size, text] = [middle(group.map((one) => one.size)), { dx: middle(group.map(({ dx }) => dx)), dy: middle(group.map(({ dy }) => dy)), h: middle(group.map(({ h }) => h)) }];
-      add(group, size, kind, text);
+      const isAlone = spotsIn(group).length < 2;
+      if (isAlone) single.push(...group);
+      if (isAlone || over < OVER_EMOJI || (over < OVER_TEXT && middle(group.map(({ dx, h }) => dx / h)) < AWAY)) continue;
+      const size = group.map((one) => one.size).sort((p, q) => p - q)[(group.length - 1) >> 1];
+      add(group, size, kind, { dx: middle(group.map((one) => one.size + one.dx)) - size, dy: middle(group.map((one) => one.dy * one.size)) / size, h: middle(group.map(({ h }) => h)) });
     }
     // Whoever writes the first comment can have a larger picture than those who answer. The text beside it is at the same place.
-    for (const one of left) {
-      const model = found.find(({ text }) => text !== null && Math.abs(text.dx - one.dx) <= 2 * cell && Math.abs(text.dy - one.dy) <= 0.08 && Math.max(text.h, one.h) < Math.min(text.h, one.h) * 1.25);
+    for (const one of [...single, ...left]) {
+      const model = found.find(({ size, text }) => text !== null && Math.abs(text.dx - one.dx) <= 2 * cell && (Math.abs(text.dy - one.dy) <= 0.08 || Math.abs(text.dy * size - one.dy * one.size) <= 2 * cell) && Math.max(text.h, one.h) < Math.min(text.h, one.h) * 1.25);
       if (model) add([one], one.size, model.kind, { dx: one.dx, dy: one.dy, h: one.h });
     }
     return found;

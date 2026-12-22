@@ -35,6 +35,8 @@ export interface Speaker {
   spot: number;
   /** Lines next to its upper half, from top to bottom, and everything else that is there. */
   beside: Line[];
+  /** What is written above the name, but begins somewhere else, such as who has passed the message on. */
+  notes: Line[];
   area: Area | null;
   /**
    * The first lines since the picture before. Some apps show the picture of somebody beside the last
@@ -234,7 +236,7 @@ export function findNames(everybody: Speaker[][], tails: Line[][], strangers: Sp
       const one = found[k];
       const sure = one?.names.get(speaker);
       const own = sure ? [nameIn(sure)] : usual!.nameOf(speaker, one?.width ?? null);
-      return own.length > 0 ? [...own, ...(bylines.get(speaker) ?? []).map(nameIn)] : own;
+      return own.length > 0 ? [...own, ...[...speaker.notes, ...(bylines.get(speaker) ?? [])].map(nameIn)] : own;
     }),
   );
   const widest = Math.max(0, ...found.map((one) => one?.width ?? 0));
@@ -512,6 +514,9 @@ class Usual {
       return own && this.traits.length > 0 ? [nameIn(own)] : [];
     }
     if (line) return [nameIn(width === null || line.missing ? widened(line, least) : shortened(line, width))];
+    // With a date below it, a name can be further up than the others. It still begins at the same place, to the pixel.
+    const [first] = speaker.beside;
+    if (this.side === 'beside' && first && !first.missing && first.isOnPage && this.isBeside(speaker, first) && Math.abs(first.rect.x - right(speaker) - this.x) <= this.h * 0.15 && this.down(speaker, first) < this.y) return [nameIn(first)];
     const rect = this.placeOf(speaker, width, least);
     const area = speaker.area ?? speaker.above[0]?.area;
     if (!rect || !area) return [];

@@ -334,14 +334,50 @@ describe('finding people below an article', () => {
 
   test('knows those who have a larger picture than the others', () => {
     const list: Person[] = [[1, 330, 40, 44], [2, 380, 190, 30], [3, 380, 340, 30], [4, 380, 490, 30]].map(([who, x, y, size]) => ({ who, x, y, size }));
-    const [faces, names] = [look(comments(32, 1200, 640, list)).flatMap((p) => p.faces), look(comments(32, 1200, 640, list)).flatMap((p) => p.names)];
-    for (const { x, y, size } of list.slice(1)) expect(isCovered(faces, x, y, size, size)).toBe(true);
-    expect(names.length).toBeGreaterThanOrEqual(3);
+    expectAll(look(comments(32, 1200, 640, list)), list);
+  });
+
+  test('is not misled by a sign on a picture or a note above a name', () => {
+    const list: Person[] = [[1, 330, 40], [2, 330, 190], [3, 330, 340]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const image = comments(41, 1200, 480, list);
+    fill(image, 330 + 33, 40 + 33, 10, 10, [240, 180, 40]);
+    line(image, random(41), 330 + 72, 190 - 14, 120, 11, GREY);
+    line(image, random(42), 330 + 80, 340 - 14, 150, 11, GREY);
+    const found = look(image);
+    const [faces, names] = [found.flatMap((p) => p.faces), found.flatMap((p) => p.names)];
+    for (const { who, x, y } of list) {
+      expect(isCovered(faces, x, y, 40, 40), `the picture of ${who}`).toBe(true);
+      expect(isCovered(names, x + 54, y + 2, 56 + ((who * 23) % 60), 11), `the name of ${who}`).toBe(true);
+    }
+    // The note can say who has passed the message on.
+    expect(isCovered(names, 330 + 72, 190 - 13, 110, 8)).toBe(true);
+  });
+
+  test('finds all of a name that is further up than the others, because there is a date below it', () => {
+    const image = blank(480, 760);
+    const rand = random(43);
+    const list = [0, 1, 2, 3, 4].map((k) => ({ y: 40 + k * 140, name: k === 3 ? 2 : 13 }));
+    for (const [k, { y, name }] of list.entries()) {
+      fill(image, 40, y, 40, 40, [90 + ((k * 61) % 130), 80 + ((k * 97) % 120), 200]);
+      line(image, random(900 + k), 53, y + 12, 24, 16, [255, 255, 255]);
+      line(image, random(500 + k), 94, y + name, 100, 14, DARK);
+      if (k === 3) line(image, rand, 94, y + 24, 80, 11, GREY);
+      for (const n of [0, 1]) line(image, rand, 40, y + 58 + n * 22, 200 + rand() * 180, 14, DARK);
+    }
+    const names = look(image).flatMap((p) => p.names);
+    for (const { y, name } of list) expect(isCovered(names, 94, y + name, 80, 12), `the name at ${y}`).toBe(true);
   });
 
   test('finds them on cards that have another colour than the page', () => {
     const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 36 }));
     expectAll(look(comments(33, 480, 640, list, { ground: [226, 232, 229] })), list);
+  });
+
+  test('finds them on a card if the page beside it has more than one colour', () => {
+    const list: Person[] = [[1, 40, 40], [2, 40, 190], [3, 40, 340], [4, 40, 490]].map(([who, x, y]) => ({ who, x, y, size: 40 }));
+    const image = comments(44, 480, 640, list);
+    fill(image, 0, 0, 26, 300, [214, 208, 240]);
+    expectAll(look(image), list);
   });
 
   test('covers all of a picture that has the colour of the page around it', () => {
