@@ -1,8 +1,10 @@
 /**
  * Measures how well profile pictures and names are found without anybody pointing at them, in chats
- * that look like those of common apps. node bench/people.ts [first] [last] [wide] [-v]
- * `wide` puts them on computers and tablets, beside a list of other chats. The chats stay in
- * bench/.data/people, which is not part of the repository, and `-v` names those in which something is wrong.
+ * that look like those of common apps. node bench/people.ts [first] [last] [wide] [others] [-v]
+ * `wide` puts them on computers and tablets, beside a list of other chats. `others` are looks that
+ * nothing in the app was ever adjusted to. Please leave it at that: they show what to expect from an
+ * app that nobody here has thought of. The chats stay in bench/.data/people, which is not part of the
+ * repository, and `-v` names those in which something is wrong.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +21,9 @@ import { DEVICES, treat, WIDE } from './render.ts';
 import { rng } from './screens.ts';
 
 const STYLES = ['kakao', 'line', 'whatsapp', 'discord', 'wechat', 'x', 'imessage', 'telegram', 'instagram', 'slack'] as const;
-type Style = (typeof STYLES)[number];
+/** Comments below a video, a chat at work, a dark one with names in the bubbles, a forum, and a chat with a photo as wallpaper. */
+const OTHERS = ['comments', 'work', 'night', 'forum', 'photo'] as const;
+type Style = (typeof STYLES)[number] | (typeof OTHERS)[number];
 const NAMES = ['지우', '민준', 'Mina', 'Nina', 'さくら', '田中', '李娜', 'Alexander', '김서연', 'Omar', 'Dana Lee', '박 부장'];
 const WORDS = '네 좋아요 ok see you there 今日は 三時から 가는 중 lol 谢谢 等我 내일 봐요 sounds good すみません 회의 자료 확인 부탁드려요 where are you now'.split(' ');
 const TREATMENTS = ['png', 'jpeg', 'messenger'] as const;
@@ -47,7 +51,9 @@ interface Chat {
  * Apps in which the picture stands beside the last of several messages in a row, and the name above
  * the first one. In others, both are at the same height.
  */
-const APART: Style[] = ['imessage', 'telegram', 'instagram'];
+const APART: Style[] = ['imessage', 'telegram', 'instagram', 'night'];
+/** Apps in which nobody has a side of their own. */
+const ONE_SIDED: Style[] = ['x', 'discord', 'slack', 'comments', 'forum'];
 
 function chat(style: Style, seed: number): string {
   const r = rng(seed * 6007 + style.length);
@@ -68,23 +74,25 @@ function chat(style: Style, seed: number): string {
   const run = (): string => {
     const who = r() < 0.35 ? -1 : pick(people);
     const count = 1 + Math.floor(r() * (r() < 0.4 ? 4 : 1.6));
-    const stamp = style === 'telegram' ? ` <u>${time()}</u>` : '';
-    const words = Array.from({ length: count }, (_, k) => `<p>${style === 'telegram' && who >= 0 && k === 0 ? `<b data-kind="name" style="color:hsl(${(who * 57) % 360} 65% 42%)">${NAMES[who]}</b><br>` : ''}<span data-kind="text">${text()}</span>${stamp}</p>`);
+    const isInside = style === 'telegram' || style === 'night';
+    const stamp = isInside ? ` <u>${time()}</u>` : '';
+    const words = Array.from({ length: count }, (_, k) => `<p>${isInside && who >= 0 && k === 0 ? `<b data-kind="name" style="color:hsl(${(who * 57) % 360} 65% ${style === 'night' ? 70 : 42}%)">${NAMES[who]}</b><br>` : ''}<span data-kind="text">${text()}</span>${stamp}</p>`);
     const day = r() < 0.08 ? `<div class="day">Today ${time()}</div>` : '';
     if (who === -1) return `${day}<div class="row me"><div>${words.join('')}</div></div>`;
-    return `${day}<div class="row apart">${face(who)}<div>${style === 'telegram' ? '' : `<div class="over">${name(who)}</div>`}${words.join('')}</div></div>`;
+    return `${day}<div class="row apart">${face(who)}<div>${isInside ? '' : `<div class="over">${name(who)}</div>`}${words.join('')}</div></div>`;
   };
   let last = -2;
   const rows = APART.includes(style) ? Array.from({ length: 34 }, run) : Array.from({ length: 46 }, () => {
-    const who = style !== 'x' && style !== 'discord' && style !== 'slack' && r() < 0.35 ? -1 : pick(people);
+    const who = !ONE_SIDED.includes(style) && r() < 0.35 ? -1 : pick(people);
     const again = who === last && r() < 0.8;
     last = who;
     const words = `<p><span data-kind="text">${text()}</span>${style === 'whatsapp' ? `<u>${time()}</u>` : ''}</p>`;
     if (who === -1) return `<div class="row me">${style === 'whatsapp' ? '' : `<u>${time()}</u>`}${words}${style === 'wechat' ? face(people[0]) : ''}</div>`;
-    if (again && style !== 'x' && style !== 'wechat') return `<div class="row more"><i class="none"></i><div>${words}</div></div>`;
+    if (again && !['x', 'wechat', 'comments', 'forum'].includes(style)) return `<div class="row more"><i class="none"></i><div>${words}</div></div>`;
     if (style === 'whatsapp') return `<div class="row">${face(who)}<div><p><b data-kind="name" style="color:hsl(${(who * 57) % 360} 60% 38%)">${NAMES[who]}</b><br><span data-kind="text">${text()}</span><u>${time()}</u></p></div></div>`;
-    const beside = style === 'discord' ? ` <u>Today at ${time()}</u>` : style === 'slack' ? ` <u>${time()} PM</u>` : style === 'x' ? ` <u>@user${who} · ${1 + Math.floor(r() * 23)}h</u>` : '';
-    return `<div class="row">${face(who)}<div><div>${name(who)}${beside}</div>${words}${style === 'x' ? '<u class="act">♡ 12　💬 3　↗</u>' : ''}</div></div>`;
+    const beside = style === 'discord' ? ` <u>Today at ${time()}</u>` : style === 'slack' ? ` <u>${time()} PM</u>` : style === 'x' ? ` <u>@user${who} · ${1 + Math.floor(r() * 23)}h</u>` : style === 'comments' ? ` <u>· ${1 + Math.floor(r() * 11)} months ago</u>` : style === 'work' ? ` <u>${time()}</u>` : '';
+    const below = style === 'x' ? '♡ 12　💬 3　↗' : style === 'comments' ? '👍 12　👎　💬 3' : style === 'forum' ? `${1 + Math.floor(r() * 23)}시간 전 · 답글쓰기` : '';
+    return `<div class="row">${face(who)}<div><div>${name(who)}${beside}</div>${words}${below && `<u class="act">${below}</u>`}</div></div>`;
   });
   const doodle = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="170"><g fill="none" stroke="#d3c6b4" stroke-width="2"><circle cx="28" cy="34" r="13"/><path d="M80 20l18 24-30 6zM20 110q20-34 44 0t40 4M100 90h24v18h-24z"/></g></svg>');
   const css: Record<Style, string> = {
@@ -98,6 +106,11 @@ function chat(style: Style, seed: number): string {
     instagram: `body{background:#fff}i{width:28px;height:28px;border-radius:50%}b{font-size:12px;font-weight:400;color:#737373}.over{padding-left:12px;margin-bottom:2px}p{background:#efefef;border-radius:20px;padding:8px 13px;font-size:15px}.me p{background:#7a3ff0;color:#fff}`,
     slack: `body{background:#fff}i{width:36px;height:36px;border-radius:8px}b{font-size:15px;font-weight:700;color:#1d1c1d}u{color:#616061;font-size:12px}p{padding:0;font-size:15px}`,
     x: `body{background:#fff}i{width:40px;height:40px;border-radius:50%}b{font-size:15px;font-weight:700}u{color:#536471;font-size:15px}p{padding:0}.row{border-bottom:1px solid #eff3f4;padding-bottom:10px}`,
+    comments: `body{background:#fff}i{width:32px;height:32px;border-radius:50%}b{font-size:12.5px;font-weight:500;color:#606060}u{color:#606060;font-size:12.5px;opacity:1;margin:0}p{padding:0;font-size:14.5px;max-width:300px}.act{margin:8px 0 6px}`,
+    work: `body{background:#f0f0f0}i{width:32px;height:32px;border-radius:50%;margin-top:18px}b{font-size:12px;font-weight:400;color:#616161}u{font-size:12px;color:#616161;opacity:1}p{background:#fff;border-radius:8px;padding:8px 12px}.me p{background:#dfe3fa}`,
+    night: `body{background:#1b1b1d;color:#e9e9eb}i{width:28px;height:28px;border-radius:50%}b{font-size:13px;font-weight:600}p{background:#3a3a3d;border-radius:18px;padding:7px 12px;font-size:16px}.me p{background:#2c6bed;color:#fff}`,
+    forum: `body{background:#fff}i{width:36px;height:36px;border-radius:50%}b{font-size:14px;font-weight:700}p{padding:0;font-size:15px;max-width:310px}.act{color:#8b95a1;font-size:12px}.row{border-bottom:1px solid #edf0f3;padding:4px 14px 12px}`,
+    photo: `body{background:radial-gradient(circle at 78% 20%,#ffe9b8 0 7%,transparent 16%),linear-gradient(172deg,transparent 58%,#3d5a45 58.5% 70%,#2c4434 71%),linear-gradient(186deg,transparent 48%,#6d8791 48.5% 60%,transparent 61%),linear-gradient(#7fa6c9,#d9c3b0 62%,#5b7560) fixed;background-attachment:fixed}i{width:40px;height:40px;border-radius:16px}b{font-size:12px;font-weight:400;color:#fff;text-shadow:0 0 2px rgb(0 0 0/.55)}p{background:#fff;border-radius:14px;padding:8px 11px}.me p{background:#fee500}`,
   };
   const room = ['우리 가족', 'Weekend hike', '週末の会', '项目讨论组', '김서연', 'Dana Lee'][seed % 6];
   const icons = '<s style="right:14px">⌕　☰</s>';
@@ -112,12 +125,17 @@ function chat(style: Style, seed: number): string {
     instagram: `<s style="left:12px">‹</s><i data-kind="picture" data-who="room" style="position:absolute;left:40px;top:50px;background:linear-gradient(135deg,#f9a,#639)"></i><div style="text-align:left;padding-left:78px"><b data-kind="title">${room}</b></div>${icons}`,
     slack: `<s style="left:14px">‹</s><div style="text-align:left;padding-left:44px"><b data-kind="title"># ${room}</b></div>${icons}`,
     x: `<s style="left:14px">←</s><div style="text-align:left;padding-left:52px"><b data-kind="title">Post</b></div>`,
+    comments: `<div style="text-align:left;padding-left:16px"><b data-kind="title">Comments</b></div><s style="right:14px">✕</s>`,
+    work: `<s style="left:12px">‹</s><div style="line-height:1.1;margin-top:-4px"><b data-kind="title">${room}</b><br><small data-kind="title">${people.length + 1} people</small></div>`,
+    night: `<s style="left:10px">‹</s><i data-kind="picture" data-who="room" style="position:absolute;left:36px;top:50px;background:linear-gradient(135deg,#87c,#246)"></i><div style="text-align:left;padding-left:76px"><b data-kind="title">${room}</b></div>${icons}`,
+    forum: `<s style="left:14px">←</s><b data-kind="title">${room}</b>`,
+    photo: `<s style="left:12px">‹ 12</s><b data-kind="title">${room}</b> <small>${people.length + 1}</small>${icons}`,
   };
   return `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;font:15px/1.35 -apple-system,system-ui,sans-serif;color:#16181b;padding:96px 0 90px}
     .row{display:flex;gap:${8 + Math.floor(r() * 3)}px;padding:0 12px;margin:0 0 ${7 + Math.floor(r() * 6)}px;align-items:flex-start}.me{justify-content:flex-end}.apart{align-items:flex-end}.apart p+p,.me p+p{margin-top:3px}.me p{margin-left:auto}.day{text-align:center;font-size:11px;color:#8a8a8e;padding:6px}
     i{flex:none;display:grid;place-items:center;color:#fff;font:600 17px system-ui}i.none{background:none;height:1px}
     p{margin:2px 0 0;max-width:250px;width:fit-content;overflow-wrap:anywhere}u{text-decoration:none;font-size:11px;opacity:.75;align-self:flex-end;margin:0 6px}.act{display:block;margin:6px 0 0}
-    header,footer{position:fixed;left:0;right:0;background:#fafafa;z-index:2;color:#111}header{top:0;height:88px;border-bottom:1px solid #ddd;padding:54px 0 0;text-align:center;font-weight:600;font-size:16px}header b{font-size:17px;font-weight:600;color:#111!important}header small{font-size:12px;font-weight:400;color:#777}header s{position:absolute;top:53px;text-decoration:none;font-weight:400}header em{position:absolute;top:15px;font-style:normal;font-size:14px}footer{bottom:0;height:78px;border-top:1px solid #ddd;padding:16px 30px;color:#999}
+    header,footer{position:fixed;left:0;right:0;background:#fafafa;z-index:2;color:#111}header{top:0;height:88px;border-bottom:1px solid #ddd;padding:54px 0 0;text-align:center;font-weight:600;font-size:16px}header b{font-size:17px;font-weight:600;color:#111!important;text-shadow:none}header small{font-size:12px;font-weight:400;color:#777}header s{position:absolute;top:53px;text-decoration:none;font-weight:400}header em{position:absolute;top:15px;font-style:normal;font-size:14px}footer{bottom:0;height:78px;border-top:1px solid #ddd;padding:16px 30px;color:#999}
     ${css[style]}</style><header><em style="left:26px">9:41</em><em style="right:22px">▮▮▮ 87</em>${bars[style]}</header>${rows.join('')}<footer>메시지</footer>`;
 }
 
@@ -274,13 +292,14 @@ function cropped({ width, height, data }: Pixels, left: number): Pixels {
 if (isMainThread) {
   const [first = 1, last = 12] = process.argv.slice(2).filter((a) => /^\d+$/.test(a)).map(Number);
   const wide = process.argv.includes('wide');
-  const jobs = STYLES.flatMap((style) => Array.from({ length: last - first + 1 }, (_, k) => ({ style, seed: first + k })));
+  const styles = process.argv.includes('others') ? OTHERS : STYLES;
+  const jobs = styles.flatMap((style) => Array.from({ length: last - first + 1 }, (_, k) => ({ style, seed: first + k })));
   await draw(jobs, wide);
   const results = await runPool<string, ReturnType<typeof evaluate>>(import.meta.filename, jobs.map(({ style, seed }) => folder(style, seed, wide)));
   const sum = (list: typeof results): Counts => list.reduce((all, { counts }) => Object.fromEntries(Object.entries(all).map(([key, n]) => [key, key === 'ms' ? Math.max(n, counts.ms) : n + counts[key as keyof Counts]])) as Counts, NOTHING);
   const line = (name: string, t: Counts): void =>
     console.log(`${name.padEnd(9)} pictures ${t.found}/${t.faces}   names ${t.named}/${t.names}, ${t.partly} only in part, ${t.hidden}/${t.cut} cut by a bar   titles ${t.titled}/${t.titles}, ${t.buttons} buttons   messages hidden by mistake ${t.text}   other things ${t.stray}   people counted right in ${t.counted}/${t.chats}   ${t.ms.toFixed(0)} ms per screenshot`);
-  for (const style of STYLES) line(style, sum(results.filter((r) => r.chat.style === style)));
+  for (const style of styles) line(style, sum(results.filter((r) => r.chat.style === style)));
   line('all', sum(results));
   if (process.argv.includes('-v')) for (const { chat: { style, seed, treatment }, missed } of results) if (missed.length > 0) console.log(`  ${style}-${seed} [${treatment}] ${missed.join('; ')}`);
 } else {
