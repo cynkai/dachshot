@@ -6,11 +6,18 @@ interface Area {
   image: number;
   rect: Rect;
   light: Uint8Array;
+  /** The rows at which the bars above and below begin. */
+  bars: [from: number, to: number];
+}
+
+/** Where something is written. A bar can cover its upper or its lower part. */
+export interface Written {
+  rect: Rect;
+  missing: 'top' | 'bottom' | null;
 }
 
 /** A line of text that may be a name. */
-export interface Line {
-  rect: Rect;
+export interface Line extends Written {
   area: Area;
   /** Brightness of what is behind the letters. */
   ground: number;
@@ -47,29 +54,47 @@ const ENOUGH = 8;
 /** Pixels that are kept above and below a line, in case something else begins a little earlier. */
 const MARGIN = 8;
 
+/** What can be read of a screenshot: rows between two bars, a little away from them, and `wide` columns at most. */
+export interface Readable {
+  wide: number;
+  from: number;
+  to: number;
+  /** Where the bars are. */
+  bars: [from: number, to: number];
+}
+
 /** Keeps the lines at some places of a screenshot, but none of its colours. That takes a fifth of the memory. */
-export function readLines(image: number, pixels: Pixels, places: Rect[], wide: number, more?: Rect): { lines: Line[]; area: Area | null } {
-  const rects = places.map((rect) => ({ ...rect, w: Math.min(rect.w, wide, pixels.width - rect.x) }));
-  const all = more ? [...rects, more] : rects;
+export function readLines(image: number, pixels: Pixels, places: Written[], { wide, from, to, bars }: Readable, more?: Rect): { lines: Line[]; area: Area | null } {
+  const written = places.map(({ rect, missing }) => ({ missing, rect: { ...rect, w: Math.min(rect.w, wide, pixels.width - rect.x) } }));
+  const all = [...written.map(({ rect }) => rect), ...(more ? [more] : [])];
   if (all.length === 0) return { lines: [], area: null };
   const x = Math.max(0, Math.min(...all.map((r) => r.x)) - MARGIN);
-  const y = Math.max(0, Math.round(Math.min(...all.map((r) => r.y))) - MARGIN);
+  const y = Math.max(from, Math.round(Math.min(...all.map((r) => r.y))) - MARGIN);
   const right = Math.min(pixels.width, Math.round(Math.max(...all.map((r) => r.x + r.w))) + MARGIN);
-  const bottom = Math.min(pixels.height, Math.round(Math.max(...all.map((r) => r.y + r.h))) + MARGIN);
-  const area: Area = { image, rect: { x, y, w: right - x, h: bottom - y }, light: new Uint8Array((right - x) * (bottom - y)) };
+  const bottom = Math.max(y, Math.min(to, Math.round(Math.max(...all.map((r) => r.y + r.h))) + MARGIN));
+  const area: Area = { image, rect: { x, y, w: right - x, h: bottom - y }, light: new Uint8Array((right - x) * (bottom - y)), bars };
   const { width, height, data } = pixels;
   const bright = (p: number): number => 77 * data[p] + 150 * data[p + 1] + 29 * data[p + 2];
   for (let row = y, i = 0; row < bottom; row++) {
     const [above, below] = [row > 0 ? -width * 4 : 0, row < height - 1 ? width * 4 : 0];
     for (let p = (row * width + x) * 4, end = p + area.rect.w * 4; p < end; p += 4, i++) area.light[i] = (bright(p + above) + 2 * bright(p) + bright(p + below) + 512) >> 10;
   }
-  return { area, lines: rects.map((rect) => lineAt(area, rect, pixels)) };
+  return { area, lines: written.map((place) => lineAt(area, place, pixels)) };
 }
 
-function lineAt(area: Area, place: Rect, pixels: Pixels): Line {
+function lineAt(area: Area, { rect: place, missing }: Written, pixels: Pixels): Line {
   const ground = groundOf(area, place);
   const rect = fitted(area, place, ground);
-  return { rect, area, ground, style: styleOf(area, rect, ground, pixels), tone: toneOf(pixels, rect) };
+  const style = styleOf(area, rect, ground, pixels);
+  if (missing) {
+    // What goes on below a bar is hidden up to the bar, and no further.
+    const [top, end] = [missing === 'top' ? area.bars[0] : rect.y, missing === 'bottom' ? area.bars[1] : rect.y + rect.h];
+    // Letters can be wider where they cannot be seen.
+    const pad = Math.round(place.h * 0.5);
+    const x = Math.max(0, rect.x - pad);
+    Object.assign(rect, { x, w: Math.min(pixels.width, rect.x + rect.w + pad) - x, y: top, h: Math.max(1, end - top) });
+  }
+  return { rect, missing, area, ground, style, tone: toneOf(pixels, rect) };
 }
 
 /** Moves the upper and the lower edge of a line to where its letters begin and end. Of small letters, only a part may have been recognised. */
@@ -155,9 +180,10 @@ function styleOf(area: Area, rect: Rect, ground: number, { width, data }: Pixels
  * Finds the names of every person in a chat. A name is the same every time, while messages are not,
  * and it is in the same place for everybody. Where nobody speaks twice, it can still be told by the
  * way it is written. `tails` are the lines below the last picture of every screenshot. The picture
- * that goes with them may be below the bar.
+ * that goes with them may be below the bar. `strangers` are pictures of which so little can be seen
+ * that nobody knows whose they are. What is found for them comes with the names of the first person.
  */
-export function findNames(people: Speaker[][], tails: Line[][]): Name[][] {
+export function findNames(people: Speaker[][], tails: Line[][], strangers: Speaker[]): Name[][] {
   const others = (k: number): Speaker[][] => people.filter((_, n) => n !== k);
   const [beside, above] = (['beside', 'above'] as const).map((side) => people.map((all, k) => sameNames(all, others(k), side)));
   const count = (list: (Known | null)[]): number => list.reduce((n, one) => n + (one ? bySpot([...one.names.keys()]).length : 0), 0);
@@ -182,21 +208,20 @@ export function findNames(people: Speaker[][], tails: Line[][]): Name[][] {
       const one = found[k];
       const sure = one?.names.get(speaker);
       if (sure) return [nameIn(sure)];
-      const line = speaker[side].find((l) => usual!.fits(speaker, l));
-      if (line) return [nameIn(one ? shortened(line, one.width) : line)];
-      const rect = usual!.placeOf(speaker, one?.width ?? null);
-      return rect ? [{ image: speaker.image, rect, tone: usual!.tone }] : [];
+      return usual!.nameOf(speaker, one?.width ?? null);
     }),
   );
+  const widest = Math.max(0, ...found.map((one) => one?.width ?? 0));
   for (const lines of tails) {
     for (const line of lines) {
       const k = found.findIndex((one) => one && commonStart(one.name, line).length >= one.core * 0.9);
       // Names above the messages are written in their own way, and only the first line can be one. Whose it is does not matter then.
       if (k < 0 && (side !== 'above' || line !== lines[0] || !usual.isWritten(line))) continue;
-      names[Math.max(0, k)].push(nameIn(k < 0 ? line : shortened(line, found[k]!.width)));
+      names[Math.max(0, k)].push(nameIn(k < 0 ? widened(line, widest) : shortened(line, found[k]!.width)));
       break;
     }
   }
+  names[0].push(...strangers.flatMap((speaker) => usual.nameOf(speaker, null, widest)));
   return names;
 }
 
@@ -216,7 +241,7 @@ interface Known {
  * perhaps followed by a time that is different every time. Lines that share nothing are messages.
  */
 function sameNames(all: Speaker[], others: Speaker[][], side: Side, usual: Usual | null = null): Known | null {
-  const linesOf = (speaker: Speaker): Line[] => speaker[side].filter((line) => !usual || usual.fits(speaker, line));
+  const linesOf = (speaker: Speaker): Line[] => speaker[side].filter((line) => !line.missing && (!usual || usual.fits(speaker, line)));
   const speaking = all.filter((s) => linesOf(s).length > 0);
   // Where screenshots overlap, everything is there twice, and not only the name.
   const some = sample(bySpot(speaking), ENOUGH);
@@ -275,6 +300,11 @@ function shortened(line: Line, width: number): Line {
   return { ...line, rect: { ...line.rect, w: Math.min(line.rect.w, width + MARGIN) } };
 }
 
+/** A line of which a bar covers a part, as wide as a name can be. Of some letters, nothing may be left. */
+function widened(line: Line, width: number): Line {
+  return line.missing ? { ...line, rect: { ...line.rect, w: Math.max(line.rect.w, width + MARGIN) } } : line;
+}
+
 const middle = (list: number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
 
 /** Where names stand in a chat, and how they are written. */
@@ -293,11 +323,13 @@ class Usual {
     this.side = side;
     this.tone = names[0][1].tone;
     this.x = middle(names.map(([speaker, { rect }]) => rect.x - speaker.rect.x));
-    this.y = middle(names.map(([speaker, name]) => down(speaker, name)));
     this.h = middle(names.map(([, { rect }]) => rect.h));
+    this.y = middle(names.map(([speaker, name]) => this.down(speaker, name)));
     this.contrast = middle(names.map(([, { style, ground }]) => Math.abs(style.ink * 60 - ground)));
     // Whatever is where a name could be may be one that nobody knows yet.
-    const messages = speakers.flatMap((s) => (side === 'above' ? [...s.above.slice(1), ...s.beside.filter((line) => line.rect.y !== s.above[0]?.rect.y)] : s.beside.filter((line) => down(s, line) > this.y + 0.2)));
+    const messages = speakers
+      .flatMap((s) => (side === 'above' ? [...s.above.slice(1), ...s.beside.filter((line) => line.rect.y !== s.above[0]?.rect.y)] : s.beside.filter((line) => this.down(s, line) > this.y + 0.2)))
+      .filter((line) => !line.missing);
     this.traits = messages.length < 2 ? [] : TRAITS.map((trait) => ({ trait, name: middle(names.map(([, { style }]) => style[trait])), message: middle(messages.map(({ style }) => style[trait])) })).filter(({ trait, name, message }) => {
       const isName = ({ style }: Line): boolean => Math.abs(style[trait] - name) < Math.abs(style[trait] - message);
       return Math.abs(name - message) >= 1 && names.filter(([, line]) => isName(line)).length >= names.length * 0.85 && messages.filter(isName).length <= messages.length * 0.15;
@@ -311,7 +343,7 @@ class Usual {
 
   /** The first lines may all be names, even if none of them was seen twice. That shows if they are written in another way than everything else. */
   static guess(speakers: Speaker[], side: Side): Usual | null {
-    const names = speakers.flatMap((s): [Speaker, Line][] => (s[side].length > 0 ? [[s, s[side][0]]] : []));
+    const names = speakers.flatMap((s): [Speaker, Line][] => (s[side].length > 0 && !s[side][0].missing ? [[s, s[side][0]]] : []));
     if (names.length === 0) return null;
     const usual = new Usual(side, names, speakers);
     return usual.traits.length > 0 ? usual : null;
@@ -320,21 +352,37 @@ class Usual {
   /** Whether a line is written like a name. */
   isWritten(line: Line): boolean {
     // Letters of some languages are half as tall again as those of others.
-    return Math.max(line.rect.h, this.h) <= Math.min(line.rect.h, this.h) * 1.5 && this.isAlike(line);
+    return (line.missing !== null || Math.max(line.rect.h, this.h) <= Math.min(line.rect.h, this.h) * 1.5) && this.isAlike(line);
   }
 
-  /** Whether a line is closer to the names than to the messages in all that makes them different. */
-  private isAlike({ style }: Line): boolean {
-    const away = (from: 'name' | 'message'): number => this.traits.reduce((sum, one) => sum + Math.abs(style[one.trait] - one[from]), 0);
-    return this.traits.length === 0 || away('name') < away('message');
+  /** Whether a line is closer to the names than to the messages in all that makes them different. How tall it is counts only if all of it can be seen. */
+  private isAlike({ style, missing }: Line): boolean {
+    const traits = missing ? this.traits.filter(({ trait }) => trait !== 'size') : this.traits;
+    const away = (from: 'name' | 'message'): number => traits.reduce((sum, one) => sum + Math.abs(style[one.trait] - one[from]), 0);
+    return traits.length === 0 || away('name') < away('message');
+  }
+
+  /** How far down beside a picture the middle of a line is. If a part of the line is missing, the edge that can be seen tells it. */
+  private down({ rect: picture }: Speaker, { rect, missing }: Line): number {
+    const center = missing === 'top' ? rect.y + rect.h - this.h / 2 : missing === 'bottom' ? rect.y + this.h / 2 : rect.y + rect.h / 2;
+    return (center - picture.y) / picture.h;
   }
 
   /** Whether a line is also where the name of somebody should be. */
   fits(speaker: Speaker, line: Line): boolean {
     if (Math.abs(line.rect.x - speaker.rect.x - this.x) > this.h * 0.5) return false;
     // Above the messages, a drawing on the wallpaper can come first. That only matters if names have nothing of their own.
-    const isThere = this.side === 'above' ? this.traits.length > 0 || line === speaker.above[0] : Math.abs(down(speaker, line) - this.y) < 0.14;
+    const isThere = this.side === 'above' ? this.traits.length > 0 || (line === speaker.above[0] && !line.missing) : Math.abs(this.down(speaker, line) - this.y) < (line.missing ? 0.25 : 0.14);
     return isThere && this.isWritten(line);
+  }
+
+  /** The name that goes with a picture, if there is one. It can be known how wide it is, or how wide it should be at least if a bar covers most of it. */
+  nameOf(speaker: Speaker, width: number | null, least = width ?? 0): Name[] {
+    // Beside a picture, the place tells more than what a bar leaves of a line.
+    const line = speaker[this.side].find((l) => this.fits(speaker, l) && (this.side === 'above' || !l.missing));
+    if (line) return [nameIn(width === null || line.missing ? widened(line, least) : shortened(line, width))];
+    const rect = this.placeOf(speaker, width, least);
+    return rect ? [{ image: speaker.image, rect, tone: this.tone }] : [];
   }
 
   /**
@@ -342,27 +390,26 @@ class Usual {
    * the wallpaper can be a part of the first line. Beside a picture, the name goes on for as long as
    * something is written, unless it is known how wide it is.
    */
-  placeOf({ rect: picture, area, above }: Speaker, width: number | null): Rect | null {
+  private placeOf({ rect: picture, area, above }: Speaker, width: number | null, least: number): Rect | null {
     if (this.side === 'above') return above.find((line) => this.traits.length > 0 && line.rect.h < this.h * 2.2 && this.isAlike(line))?.rect ?? null;
     if (!area) return null;
     const place = { x: picture.x + this.x, y: Math.round(picture.y + this.y * picture.h - this.h / 2), w: area.rect.x + area.rect.w - picture.x - this.x, h: this.h };
     const start = { ...place, w: Math.min(place.w, this.h * 4) };
     const ground = groundOf(area, start);
-    const { y, h } = fitted(area, start, ground);
+    const [top, bottom] = area.bars;
+    const isCut = place.y < top || place.y + place.h > bottom;
+    const { y, h } = isCut ? { y: Math.max(top, place.y), h: Math.min(bottom, place.y + place.h) - Math.max(top, place.y) } : fitted(area, start, ground);
+    if (isCut && h < this.h * 0.2) return null;
     const rect = { ...place, y, h };
     const written = new Uint8Array(Math.max(0, rect.w));
     each(area, rect, (i, column) => {
       if (Math.abs(area.light[i] - ground) > this.contrast * 0.4) written[column] = 1;
     });
     let end = 0;
-    for (let x = 0; x < written.length && x - end <= this.h; x++) if (written[x]) end = x + 1;
+    for (let x = 0; x < written.length && x - end <= this.h * (isCut ? 1.5 : 1); x++) if (written[x]) end = x + 1;
+    if (isCut) return end === 0 ? null : { ...rect, x: Math.max(0, rect.x - MARGIN), w: Math.min(rect.w, Math.max(end, least) + Math.round(this.h * 0.5)) + MARGIN };
     return end < this.h * 0.5 || h < this.h * 0.5 ? null : { ...rect, w: Math.min(rect.w, (width ?? end) + 2) };
   }
-}
-
-/** How far down beside a picture the middle of a line is. */
-function down({ rect: picture }: Speaker, { rect }: Line): number {
-  return (rect.y + rect.h / 2 - picture.y) / picture.h;
 }
 
 /** Width of the words with which two lines begin alike, or 0, and by how much the second one begins later than its box. */

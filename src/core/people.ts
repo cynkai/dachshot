@@ -1,4 +1,4 @@
-import { findNames, type Line, readLines, type Speaker, toneOf } from './names.ts';
+import { findNames, type Line, type Readable, readLines, type Speaker, toneOf, type Written } from './names.ts';
 import { type Box, busyCells, compare, components, DIFFERENCE, findSame, luminance, makePatch, type Patch, searchable, tall, wide } from './patch.ts';
 import type { Place, Rect } from './plan.ts';
 import type { Pixels } from './types.ts';
@@ -43,6 +43,8 @@ export class People {
   /** How wide a phone would be if its pixels were as small as these. Sizes are measured by that. */
   private readonly phone: number;
   private readonly faces: Face[] = [];
+  /** Pictures of which a bar covers more than half, and what is left of each. */
+  private readonly cut: { speaker: Speaker; rect: Rect }[] = [];
   /** The first lines below the last picture of every screenshot. The picture that goes with them may be below the bar, or further down. */
   private readonly tails: Line[][] = [];
   private readonly shapes: { left: Column[]; right: Column[] } = { left: [], right: [] };
@@ -88,29 +90,44 @@ export class People {
     const { phone } = this;
     const cell = Math.max(1, Math.round(phone / 540));
     const wide = Math.round(phone * WIDEST_NAME);
-    const [cols, rows] = [Math.ceil(width / cell), Math.ceil(height / cell)];
-    const letters = components(busyCells(luminance(pixels, 0, height), width, cell, cols, rows, 30), cols, rows).filter((b) => tall(b) <= (phone / cell) * 0.06);
-    const linesOf = (x: number, first: number, last: number, limit = Infinity): Rect[] => linesFrom(letters, { x, from: first, to: last, limit }, cell, width, phone);
+    const cols = Math.ceil(width / cell);
+    // Next to a bar there can be a line. Letters that touch it would look like a part of it.
+    const edge = Math.round(phone * 0.004);
+    const [top, end] = [Math.ceil((from > 0 ? from + edge : 0) / cell), Math.floor((to < height ? to - edge : height) / cell)];
+    if (end - top < 2) return;
+    const letters = components(busyCells(luminance(pixels, top * cell, end * cell), width, cell, cols, end - top, 30), cols, end - top)
+      .filter((b) => tall(b) <= (phone / cell) * 0.06)
+      .map((b) => ({ ...b, y0: b.y0 + top, y1: b.y1 + top }));
+    const linesOf = (x: number, first: number, last: number, limit = Infinity): Written[] => linesFrom(letters, { x, from: first, to: last, limit, top, end }, cell, width, phone);
+    const content: Readable = { wide, from: top * cell, to: end * cell, bars: [from, to] };
     for (const { x, size } of columns) {
       const isLeft = x < width / 2;
       const left = Math.max(0, Math.floor(x - size * 0.2));
       const mask = new Mask(pixels, left, Math.min(width - left, Math.ceil(size * 1.4)), cell, phone);
       const squares = mask.squares(x, size, from, to);
-      const end = squares.length > 0 ? squares[squares.length - 1] + size : from;
-      if (isLeft && end < to) this.tails.push(readLines(image, pixels, linesOf(Math.max(0, x - cell) + size + 2 * cell, end, to, 2), wide).lines);
-      for (const [k, y] of squares.entries()) {
-        const rect = { x: Math.max(0, x - cell), y: Math.max(0, y - cell), w: size + 2 * cell, h: size + 2 * cell };
+      const pieces = mask.pieces(x, size, content.from, content.to).filter((y) => squares.every((other) => Math.abs(other - y) > size * 0.6));
+      const all = [...squares, ...pieces].sort((a, b) => a - b);
+      const last = all.length > 0 ? all[all.length - 1] + size : from;
+      if (isLeft && last < to) this.tails.push(readLines(image, pixels, linesOf(Math.max(0, x - cell) + size + 2 * cell, last, to, 2), content).lines);
+      for (const [k, y] of all.entries()) {
+        const rect = { x: Math.max(0, x - cell), y: y - cell, w: size + 2 * cell, h: size + 2 * cell };
         const edge = rect.x + rect.w;
-        const { lines: beside, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), wide, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
-        const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? squares[k - 1] + size : from, y + size, 2), wide).lines : [];
+        const { lines: beside, area } = isLeft ? readLines(image, pixels, linesOf(edge, y - size * 0.25, y + size * 0.85), content, { x: edge, y: rect.y, w: wide, h: size * 0.8 }) : { lines: [], area: null };
+        const above = isLeft ? readLines(image, pixels, linesOf(edge, k > 0 ? all[k - 1] + size : from, y + size, 2), content).lines : [];
+        if (pieces.includes(y)) {
+          const [first, bottom] = [Math.max(from, rect.y), Math.min(to, rect.y + rect.h)];
+          this.cut.push({ speaker: { image, rect, spot: -1, beside, area, above }, rect: { ...rect, y: first, h: bottom - first } });
+          continue;
+        }
+        rect.y = Math.max(0, rect.y);
         const piece = cutOut(pixels, rect);
         const whole = center(piece.inner);
         // Compressed pictures are not quite themselves right next to a bar.
         const blur = Math.ceil(size * 0.04);
-        const [first, last] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
+        const [first, bottom] = [from + blur, to - blur].map((row) => Math.max(whole.y, Math.min(whole.y + whole.h, Math.round(row) - rect.y + piece.inner.y)));
         const at = start === null ? null : start + y;
         const known = this.faces.find((face) => at !== null && face.at !== null && Math.abs(face.at - at) < size * 0.3 && Math.abs(face.rect.x - rect.x) < size);
-        this.faces.push({ image, ...piece, at, spot: known?.spot ?? this.faces.length, beside, area, above, seen: { ...whole, y: first, h: last - first } });
+        this.faces.push({ image, ...piece, at, spot: known?.spot ?? this.faces.length, beside, area, above, seen: { ...whole, y: first, h: bottom - first } });
       }
     }
   }
@@ -153,8 +170,10 @@ export class People {
     const chance = own.length > 0 && (own[0].faces.length < 3 || own[0].faces.length < atRight * 0.7);
     if (chance) people.splice(0, people.length, ...people.filter((p) => !own.includes(p)));
     const place = ({ image, rect }: Place): Place => ({ image, rect });
-    const names = findNames(people.map(({ faces }) => faces), this.tails);
-    return people.map(({ faces }, k) => ({ faces: faces.map(place), names: names[k].map(place), tone: toneOf(faces[0].around, faces[0].inner), nameTone: names[k][0]?.tone ?? [0, 0, 0] }));
+    const names = findNames(people.map(({ faces }) => faces), this.tails, this.cut.map(({ speaker }) => speaker));
+    // Nobody can tell whose pictures the others are, but they have to be hidden as well.
+    const others = this.cut.map(({ speaker: { image }, rect }) => ({ image, rect }));
+    return people.map(({ faces }, k) => ({ faces: [...faces.map(place), ...(k === 0 ? others : [])], names: names[k].map(place), tone: toneOf(faces[0].around, faces[0].inner), nameTone: names[k][0]?.tone ?? [0, 0, 0] }));
   }
 }
 
@@ -234,6 +253,26 @@ class Mask {
     return (sum(x1, y1) - sum(x0, y1) - sum(x1, y0) + sum(x0, y0)) / Math.max(1, (w * h) / this.cell ** 2);
   }
 
+  /** The rows at which pictures begin of which a bar covers about half or more. From the bar on, the middle of the column is painted up to where the picture ends. */
+  pieces(x: number, size: number, from: number, to: number): number[] {
+    const { cell } = this;
+    const found: number[] = [];
+    const rim = Math.max(2, Math.round(size / cell / 14)) * cell;
+    for (const step of [cell, -cell]) {
+      const start = step > 0 ? from : to - cell;
+      let y = start;
+      while (y >= from && y < to && Math.abs(y - start) <= size && this.share(x + size * 0.15, y, size * 0.7, cell) > 0.45) y += step;
+      const [first, last] = step > 0 ? [from, y] : [y + cell, to];
+      const seen = last - first;
+      if (seen < size * 0.12 || seen > size * 0.7) continue;
+      // Beyond it there is nothing, and neither is there directly beside it.
+      const beyond = this.share(x + size * 0.2, step > 0 ? last + cell : first - rim - cell, size * 0.6, rim);
+      if (beyond > 0.45 || this.share(x + size + cell, first, size * 0.12, seen) > 0.5) continue;
+      found.push(step > 0 ? last - size : first);
+    }
+    return found;
+  }
+
   /** The rows at which a painted square of the given size stands by itself. Bars may cover almost half of it: only what is between two rows counts. */
   squares(x: number, size: number, from: number, to: number): number[] {
     const { cell } = this;
@@ -266,9 +305,10 @@ class Mask {
 
 /**
  * The lines of text that start at the left side of the messages, from top to bottom. The middle of a
- * line has to be between two rows. With a limit, only the first ones.
+ * line has to be between two rows. With a limit, only the first ones. `top` and `end` are where the
+ * bars are, in cells: a line that touches one of them goes on below it.
  */
-function linesFrom(letters: Box[], area: { x: number; from: number; to: number; limit: number }, cell: number, width: number, phone: number): Rect[] {
+function linesFrom(letters: Box[], area: { x: number; from: number; to: number; limit: number; top: number; end: number }, cell: number, width: number, phone: number): Written[] {
   const [edge, first, last] = [area.x / cell, area.from / cell, area.to / cell];
   const cols = phone / cell;
   const middle = (b: Box): number => (b.y0 + b.y1) / 2;
@@ -276,7 +316,9 @@ function linesFrom(letters: Box[], area: { x: number; from: number; to: number; 
   const lines: Box[] = [];
   for (const start of near) {
     if (start.x0 > edge + cols * 0.1) break;
-    if (middle(start) < first || middle(start) > last || tall(start) < cols * 0.01 || wide(start) < 3) continue;
+    // Of letters that go on below a bar, hardly anything may be left.
+    const isCut = start.y0 <= area.top || start.y1 >= area.end - 1;
+    if (middle(start) < first || middle(start) > last || tall(start) < cols * (isCut ? 0.005 : 0.01) || wide(start) < 3) continue;
     if (lines.some((l) => middle(start) > l.y0 && middle(start) < l.y1)) continue;
     // Whatever follows at the same height, up to a gap that is wider than the space between two words.
     const line = { ...start };
@@ -285,7 +327,7 @@ function linesFrom(letters: Box[], area: { x: number; from: number; to: number; 
       const slack = Math.max(2, tall(line) * 0.4);
       const height = Math.max(line.y1, b.y1) - Math.min(line.y0, b.y0);
       if (b.x0 < line.x0 - 2 || middle(b) < line.y0 - slack || middle(b) > line.y1 + slack || height > cols * 0.06) continue;
-      if (b.x0 > line.x1 + Math.max(cols * 0.012, tall(line) * 0.9)) break;
+      if (b.x0 > line.x1 + Math.max(cols * (isCut ? 0.03 : 0.012), tall(line) * 0.9)) break;
       line.x0 = Math.min(line.x0, b.x0);
       line.x1 = Math.max(line.x1, b.x1);
       line.y0 = Math.min(line.y0, b.y0);
@@ -300,7 +342,8 @@ function linesFrom(letters: Box[], area: { x: number; from: number; to: number; 
       const pad = Math.max(1, Math.round(tall(line) * 0.15));
       const x = Math.max(0, (line.x0 - pad) * cell);
       const y = Math.max(0, (line.y0 - pad) * cell);
-      return { x, y, w: Math.min(width, (line.x1 + pad) * cell) - x, h: (line.y1 + pad) * cell - y };
+      const missing = line.y0 <= area.top ? 'top' : line.y1 >= area.end - 1 ? 'bottom' : null;
+      return { rect: { x, y, w: Math.min(width, (line.x1 + pad) * cell) - x, h: (line.y1 + pad) * cell - y }, missing };
     });
 }
 

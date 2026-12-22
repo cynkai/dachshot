@@ -149,6 +149,39 @@ describe('finding the people in a chat', () => {
     expect(find(shots).map((p) => p.faces.length).sort()).toEqual(find([chat(15), chat(16)]).map((p) => p.faces.length).sort());
   });
 
+  describe('hides what a bar leaves', () => {
+    /** Draws bars over both ends of a screen, each with a line along its edge. */
+    const between = (shot: Pixels, from: number, to: number): Pixels => {
+      fill(shot, 0, 0, 400, from, [250, 250, 250]);
+      fill(shot, 0, from - 1, 400, 1, [200, 202, 206]);
+      fill(shot, 0, to, 400, 740 - to, [250, 250, 250]);
+      fill(shot, 0, to, 400, 1, [200, 202, 206]);
+      return shot;
+    };
+    const covers = (places: Found['names'], image: number, x: number, right: number, y: number, bottom: number): boolean => places.some((p) => p.image === image && p.rect.x <= x && p.rect.x + p.rect.w >= right && p.rect.y <= y && p.rect.y + p.rect.h >= bottom);
+
+    test('of a picture and of the name beside it, at both ends', () => {
+      // The first one is at row 20 with the name on the rows from 21 to 33, the last one at row 610.
+      const found = find([1, 2, 3].map((seed) => between(chat(seed), 26, 621)), 26, 621);
+      const [names, faces] = [found.flatMap((p) => p.names), found.flatMap((p) => p.faces)];
+      for (const image of [0, 1, 2]) {
+        expect(covers(names, image, 62, 105, 26, 32), `name at the top of ${image}`).toBe(true);
+        expect(covers(names, image, 62, 105, 612, 621), `name at the bottom of ${image}`).toBe(true);
+        expect(covers(faces, image, 12, 52, 611, 621), `picture at the bottom of ${image}`).toBe(true);
+      }
+      // Nothing is painted over the bars because of that.
+      expect(names.every(({ rect }) => rect.y >= 26 && rect.y + rect.h <= 621)).toBe(true);
+      expect(found).toHaveLength(3);
+    });
+
+    test('of a name above messages that are below the bar', () => {
+      // The name of the last one is on the rows from 360 to 371.
+      const shots = [8, 9].map((seed) => between(runs(seed, [[0, 2], [1, 1], [2, 3], [1, 2]], 30), 20, 368));
+      const names = find(shots, 20, 368).flatMap((p) => p.names);
+      expect([0, 1].map((image) => covers(names, image, 74, 146, 361, 368))).toEqual([true, true]);
+    });
+  });
+
   test('is not misled by a picture in the title bar', () => {
     const shots = [chat(12), chat(13), chat(14)];
     for (const shot of shots) {
