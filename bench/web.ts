@@ -19,6 +19,12 @@ const seed = Number(args.find((a) => a.startsWith('seed='))?.slice(5) ?? 1);
 const shuffled = args.includes('shuffled');
 const addresses = args.flatMap((a) => (existsSync(a) ? readFileSync(a, 'utf8').split(/\s+/) : [a])).filter((a) => a.startsWith('http'));
 const root = join(import.meta.dirname, '.data', 'web');
+
+interface Shot {
+  at: number;
+  /** One digit for every row of CSS pixels: 1 where the page itself can be seen, 0 where something fixed covers it. */
+  open: string;
+}
 const folder = (address: string): string => join(root, `${address.replace(/^https?:\/\/(www\.)?/, '').replace(/[^\w.-]+/g, '-').slice(0, 60)}-${seed}`);
 
 /** Resolves to the reason why a page cannot be used, or to nothing. */
@@ -36,7 +42,7 @@ async function shoot(page: Page, address: string, height: number, dpr: number, r
     return document.documentElement.scrollHeight;
   }, height * 0.8);
   if (length < height * 3) return `too short (${length} pixels)`;
-  const positions: number[] = [];
+  const shots: Shot[] = [];
   let y = r() * height * 0.7;
   const dir = folder(address);
   rmSync(dir, { recursive: true, force: true });
@@ -47,15 +53,34 @@ async function shoot(page: Page, address: string, height: number, dpr: number, r
       scrollTo({ top, behavior: 'instant' });
       await new Promise((resolve) => setTimeout(resolve, 350));
       // Pages that are too wide are shown smaller than they are.
-      return [scrollY, document.documentElement.scrollHeight, visualViewport!.scale];
+      const zoom = visualViewport!.scale;
+      const covered = (x: number, y: number): boolean => {
+        let element = document.elementFromPoint(x, y);
+        for (let inner = element?.shadowRoot?.elementFromPoint(x, y); inner && inner !== element; inner = element?.shadowRoot?.elementFromPoint(x, y)) element = inner;
+        for (let e: Node | null = element; e; e = e.parentNode ?? (e as ShadowRoot).host ?? null) {
+          if (e instanceof Element && ['fixed', 'sticky'].includes(getComputedStyle(e).position)) return true;
+        }
+        return false;
+      };
+      let open = '';
+      for (let y = 0; y < innerHeight; y++) open += [0.1, 0.3, 0.5, 0.7, 0.9].filter((x) => covered(innerWidth * x, y)).length < 3 ? '1' : '0';
+      return { y: scrollY, length: document.documentElement.scrollHeight, zoom, open };
     }, y);
-    if (Math.abs(at[1] - length) > 2) return `changes while it is read (${length} to ${at[1]} pixels)`;
-    const position = at[0] * at[2] * dpr;
-    if (k > 0 && position - positions[k - 1] < 8) break;
-    positions.push(position);
+    if (Math.abs(at.length - length) > 2) return `changes while it is read (${length} to ${at.length} pixels)`;
+    const position = at.y * at.zoom * dpr;
+    if (k > 0 && position - shots[k - 1].at < 8) break;
+    shots.push({ at: position, open: at.open });
     writeFileSync(join(dir, `${k}.png`), await page.screenshot({ type: 'png' }));
   }
-  writeFileSync(join(dir, 'truth.json'), JSON.stringify({ address, positions }));
+  writeFileSync(join(dir, 'truth.json'), JSON.stringify({ address, shots, scale: dpr }));
+}
+
+/** How many rows of the page can be seen on both screenshots. A dialog about cookies may leave none of them. */
+function common(upper: Shot, lower: Shot, scale: number): number {
+  const distance = Math.round((lower.at - upper.at) / scale);
+  let rows = 0;
+  for (let y = Math.max(0, distance); y < upper.open.length; y++) if (upper.open[y] === '1' && lower.open[y - distance] === '1') rows++;
+  return distance < 0 ? 0 : rows * scale;
 }
 
 const browser = await launch();
@@ -74,28 +99,37 @@ await Promise.all(
 );
 await browser.close();
 
-const total = { joins: 0, right: 0, check: 0, silent: 0 };
+const total = { overlaps: 0, found: 0, apart: 0, check: 0, wrong: 0, silent: 0 };
 for (const address of addresses) {
   const dir = folder(address);
   if (!existsSync(join(dir, 'truth.json'))) continue;
-  const { positions } = JSON.parse(readFileSync(join(dir, 'truth.json'), 'utf8')) as { positions: number[] };
-  const r = rng(seed + positions.length);
-  const shots = positions.map((at, k) => ({ at, file: `${k}.png`, key: shuffled ? r() : k })).sort((a, b) => a.key - b.key);
-  if (readdirSync(dir).length <= positions.length || positions.length < 2) continue;
+  const { shots: taken, scale } = JSON.parse(readFileSync(join(dir, 'truth.json'), 'utf8')) as { shots: Shot[]; scale: number };
+  const r = rng(seed + taken.length);
+  const shots = taken.map((shot, k) => ({ ...shot, file: `${k}.png`, key: shuffled ? r() : k })).sort((a, b) => a.key - b.key);
+  if (readdirSync(dir).length <= taken.length || taken.length < 2) continue;
   const aligner = new Aligner(shots.map((s) => toStrip(readPng(readFileSync(join(dir, s.file))))));
   const { joins, bars, duplicates } = aligner.arrange();
   const notes: string[] = [];
+  const right = new Set<string>();
   for (const { upper, lower, offset, confidence } of joins) {
+    if (confidence === 'none') continue;
     const real = shots[lower].at - shots[upper].at;
-    const next = Math.min(...positions.filter((p) => p > shots[upper].at));
-    const right = confidence !== 'none' && Math.abs(real - offset) <= 2.5 && shots[lower].at === next;
-    total.joins++;
-    if (right) total.right++;
+    const fits = Math.abs(real - offset) <= 2.5;
+    if (fits) right.add(`${shots[upper].file}>${shots[lower].file}`);
+    else total.wrong++;
     if (confidence === 'check') total.check++;
-    if (!right && confidence === 'exact') total.silent++;
-    if (!right || confidence === 'check') notes.push(`${upper}>${lower} ${right ? 'right, but asks' : `real ${real.toFixed(0)} got ${confidence === 'none' ? 'gap' : `${offset} (${confidence})`}`}`);
+    if (!fits && confidence === 'exact') total.silent++;
+    if (!fits || confidence === 'check') notes.push(`${shots[upper].file[0]}>${shots[lower].file[0]} ${fits ? 'right, but asks' : `real ${real.toFixed(0)} got ${offset} (${confidence})`}`);
+  }
+  for (let k = 0; k + 1 < taken.length; k++) {
+    const rows = common(taken[k], taken[k + 1], scale);
+    const found = right.has(`${k}.png>${k + 1}.png`);
+    if (rows < 24 && !found) total.apart++;
+    else total.overlaps++;
+    if (found) total.found++;
+    else notes.push(`${k}>${k + 1} ${rows < 24 ? 'has nothing in common to see' : `not found, ${rows} rows in common`}`);
   }
   if (duplicates.length > 0) notes.push(`left out ${duplicates.join(' ')}`);
-  console.log(`${notes.length === 0 ? 'ok  ' : 'LOOK'} ${address.slice(0, 78).padEnd(78)} ${joins.length} joins, bars ${[...new Set(bars.map((b) => `${b.top}/${b.bottom}`))].join(' ')} ${notes.join('; ')}`);
+  console.log(`${notes.length === 0 ? 'ok  ' : 'LOOK'} ${address.slice(0, 78).padEnd(78)} ${taken.length} screenshots, bars ${[...new Set(bars.map((b) => `${b.top}/${b.bottom}`))].join(' ')} ${notes.join('; ')}`);
 }
-console.log(`\n${total.right} of ${total.joins} joins right, ${total.check} asked to check, ${total.silent} wrong without warning`);
+console.log(`\n${total.found} of ${total.overlaps} overlaps found, ${total.apart} neighbours with nothing in common to see, ${total.check} asked to check, ${total.wrong} wrong, ${total.silent} of them without warning`);

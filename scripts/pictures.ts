@@ -81,21 +81,31 @@ async function social(path: string): Promise<void> {
   await page.context().close();
 }
 
-/** The three things that need a word of explanation, on a phone. */
+/** The things that need a word of explanation, on a phone. */
 async function features(language: string, folder: string): Promise<void> {
   const page = await open(language, 390, 800, 2, true);
   const actions = page.locator('.actions button');
   const shot = (name: string): Promise<Buffer> => page.screenshot({ path: join(folder, `${name}.png`) });
 
+  await actions.nth(2).tap();
+  await page.evaluate(() => scrollTo(0, 430));
+  const tap = async (y: number): Promise<void> => {
+    const lines = await page.locator('.cut-line').count();
+    const box = (await page.locator('.strip').boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width * 0.6, y);
+    await page.waitForFunction((n) => document.querySelectorAll('.cut-line').length > n, lines);
+  };
+  await tap(190);
+  await tap(430);
+  await page.waitForTimeout(300);
+  await shot('cut');
+  await page.keyboard.press('Escape');
+
   await actions.nth(3).tap();
-  await page.evaluate(() => scrollTo(0, 300));
-  const box = (await page.locator('.strip').boundingBox())!;
-  // Picture and name of the first two people, as shares of the width. The second name depends on the length of the first message.
-  for (const [x, y] of [[0.084, 0.361], [0.19, 0.335], [0.084, 0.72], [0.19, language === 'ko' ? 0.65 : 0.707]]) {
-    await page.touchscreen.tap(box.x + box.width * x, box.y + box.width * y);
-    await page.waitForTimeout(150);
-    await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''));
-  }
+  await page.evaluate(() => scrollTo(0, 430));
+  await page.locator('.tools > button').tap();
+  await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''));
+  await page.waitForTimeout(600);
   await shot('hide');
   await page.locator('.tools .primary').tap();
 

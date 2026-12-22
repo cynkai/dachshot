@@ -8,6 +8,7 @@ Dachshot has no server and no accounts. Screenshots are opened, joined and saved
 |---|---|---|
 | Screenshots are sent somewhere, on purpose or by mistake | The Content Security Policy forbids the page and its worker every connection (`connect-src 'none'`), and pictures, scripts and styles from other places | `vite.config.ts`, checked by `test/e2e/offline.e2e.ts` |
 | Hidden names are recovered from the saved file | The mosaic is made of random tiles around one average colour. It is not made from the pixels underneath, which are overwritten before the file is written | `src/core/cover.ts`, checked by `test/e2e/join.e2e.ts` |
+| Something that was cut away is still in the file | Files are written anew from the rows and columns that stay | `src/worker/engine.ts`, checked by `test/e2e/cut.e2e.ts` |
 | A hidden spot shows on the neighbouring screenshot | Where screenshots overlap, the same spot is hidden on each of them | `coversFor` in `src/core/cover.ts` |
 | Shared screenshots stay on the phone | Pictures that arrive through the Android share menu are deleted from the cache as soon as the page has opened them | `src/offline/` |
 | Code from a dependency ends up in the page | There are no dependencies at run time, and development tools are pinned to exact versions | `package.json` |

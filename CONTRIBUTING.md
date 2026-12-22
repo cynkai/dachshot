@@ -8,9 +8,12 @@ Use the [issue form](https://github.com/cynkai/dachshot/issues/new/choose). Ever
 
 ## Adding a language
 
-1. Copy `src/app/strings/en.ts` and translate it. TypeScript reports every text that is missing.
+1. Copy `src/app/strings/en.ts` and translate it, including the invented chat at the end. TypeScript reports every text that is missing.
 2. Add the language to `src/app/language.ts`.
-3. Run `npm run dev` and look at the page at a width of 375 pixels. Buttons should not break into two lines.
+3. Copy `src/pages/en.ts`, which holds the title, the description and the questions and answers, translate it, and add it to `src/pages/pages.ts`. The language now has a page of its own, such as `/dachshot/it/`.
+4. Run `npm run dev` and look at the page at a width of 375 pixels. Buttons should not break into two lines.
+
+Five of the languages have not been read by a native speaker yet: traditional Chinese, Spanish, Portuguese, French and German. Corrections are just as welcome as new languages.
 
 ## Changing code
 
@@ -34,7 +37,8 @@ If you change `src/core`, measure before and after:
 ```sh
 npm run bench               # draws 160 sequences the first time, then measures joins, in order and shuffled
 node bench/many.ts          # thirty screenshots of one page at a time
-node bench/hide.ts 1 60     # names and profile pictures
+node bench/hide.ts 1 60     # tapping one name or profile picture
+node bench/people.ts 1 12   # hiding everybody at once
 node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it
 ```
 
