@@ -6,6 +6,8 @@ import type { Bars } from '../core/signature.ts';
 
 /** Images are referred to by the number they got when they were added. */
 export interface Arranged {
+  /** Whether the screenshots continue to the side. Then everything here is turned, see `Plan`. */
+  turned: boolean;
   width: number;
   /** Height of every image once it is scaled to the common width. */
   rows: Record<number, number>;
@@ -56,8 +58,8 @@ export interface Api {
   ready(): Promise<{ pixels: boolean }>;
   add(id: number, blob: Blob): Promise<{ width: number; height: number }>;
   remove(ids: number[]): Promise<void>;
-  /** With `turned`, for screenshots that continue to the side. Everything that comes back is turned then, see `Plan`. */
-  arrange(ids: number[], turned: boolean): Promise<Arranged>;
+  /** Without a direction, screenshots are put beside each other only if nothing fits below each other. */
+  arrange(ids: number[], turned: boolean | null): Promise<Arranged>;
   /** Uses the given order and offsets instead of finding them. */
   stitch(order: number[], offsets: Offset[]): Promise<Join[]>;
   /** How well two images agree at an offset, 0..1. */

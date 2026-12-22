@@ -1,6 +1,6 @@
 import { average, type Cover, paintArea, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
-import { Aligner, type Join, type Offset } from '../core/layout.ts';
+import { Aligner, type Join, type Layout, type Offset } from '../core/layout.ts';
 import { markColor, paintMark } from '../core/mark.ts';
 import { toneOf } from '../core/names.ts';
 import { findSame, makePatch, phoneWidth, pick, searchable } from '../core/patch.ts';
@@ -33,6 +33,15 @@ interface Source {
   strip: Strip | null;
   /** All that were made, by the width for which they were made and the way round. Trying both directions takes both. */
   strips: Map<string, Strip>;
+}
+
+/** The screenshots one way round, and what was found out about them. */
+interface Attempt {
+  turned: boolean;
+  width: number;
+  strips: Strip[];
+  aligner: Aligner;
+  layout: Layout;
 }
 
 export interface Task {
@@ -79,27 +88,18 @@ export class Engine {
     }
   }
 
-  async arrange(task: Task, ids: number[], turned: boolean): Promise<Arranged> {
-    this.closeAll();
-    this.aligner = null;
-    this.phone = null;
+  async arrange(task: Task, ids: number[], turned: boolean | null): Promise<Arranged> {
     this.ids = ids;
-    this.turned = turned;
-    this.width = commonWidth(ids.map((id) => this.source(id)[turned ? 'height' : 'width']));
-    const made = `${this.width}${turned ? ' turned' : ''}`;
-    for (const id of ids) {
-      const source = this.source(id);
-      const known = source.strips.get(made);
-      source.strip = known ?? makeStrip(await this.picture(id));
-      if (known) continue;
-      if (source.strips.size > 1) source.strips.clear();
-      source.strips.set(made, source.strip);
-      check(task);
+    const isOpen = turned === null;
+    let found = (await this.attempt(task, turned ?? false, 0, isOpen ? 0.7 : 1))!;
+    if (isOpen && ids.length > 1 && found.layout.joins.every((j) => j.confidence === 'none')) {
+      const beside = await this.attempt(task, true, 0.7, 1, true);
+      if (beside?.layout.joins.some((j) => j.confidence === 'exact')) found = beside;
+      else this.use(found);
     }
-    const aligner = new Aligner(ids.map((id) => this.source(id).strip!), (share) => task.progress(share * 0.4), turned);
-    const layout = aligner.arrange((share) => task.progress(0.4 + share * 0.6));
-    this.aligner = aligner;
+    const { layout } = found;
     return {
+      turned: this.turned,
       width: this.width,
       rows: Object.fromEntries(ids.map((id) => [id, this.rows(id)])),
       order: layout.order.map((i) => ids[i]),
@@ -107,6 +107,43 @@ export class Engine {
       duplicates: layout.duplicates.map((i) => ids[i]),
       bars: Object.fromEntries(ids.map((id, i) => [id, layout.bars[i]])),
     };
+  }
+
+  /** Arranges the screenshots one way round. If they only may belong together like this, it gives up as soon as nothing speaks for it. */
+  private async attempt(task: Task, turned: boolean, from: number, to: number, isDoubtful = false): Promise<Attempt | null> {
+    const progress = (share: number): void => task.progress(from + share * (to - from));
+    this.closeAll();
+    this.aligner = null;
+    this.phone = null;
+    this.turned = turned;
+    this.width = commonWidth(this.ids.map((id) => this.source(id)[turned ? 'height' : 'width']));
+    const made = `${this.width}${turned ? ' turned' : ''}`;
+    const strips: Strip[] = [];
+    for (const id of this.ids) {
+      const source = this.source(id);
+      const known = source.strips.get(made);
+      source.strip = known ?? makeStrip(await this.picture(id));
+      strips.push(source.strip);
+      if (known) continue;
+      if (source.strips.size > 1) source.strips.clear();
+      source.strips.set(made, source.strip);
+      check(task);
+    }
+    const aligner = new Aligner(strips, (share) => progress(share * 0.4), turned);
+    if (isDoubtful && !aligner.isRelated()) return null;
+    const layout = aligner.arrange((share) => progress(0.4 + share * 0.6));
+    this.aligner = aligner;
+    return { turned, width: this.width, strips, aligner, layout };
+  }
+
+  /** Goes back to an earlier attempt. */
+  private use({ turned, width, strips, aligner }: Attempt): void {
+    this.closeAll();
+    this.phone = null;
+    this.turned = turned;
+    this.width = width;
+    this.aligner = aligner;
+    for (const [k, id] of this.ids.entries()) this.source(id).strip = strips[k];
   }
 
   stitch(_: Task, order: number[], offsets: Offset[]): Join[] {

@@ -35,6 +35,8 @@ export type Offset = number | null | 'auto';
 /** Pairs further apart than this in the given order are only compared when few images were added. */
 const WINDOW = 6;
 const COMPARE_ALL_UP_TO = 16;
+/** Among more images than this, it is enough to try some of them to find out whether they belong together at all. */
+const TRY_ALL_UP_TO = 8;
 /** Of many images, those that look most like a loose end are compared with it. Its real neighbour is almost always among them. */
 const LIKELY = 10;
 /** How much better than any other a weak link has to be. */
@@ -87,6 +89,16 @@ export class Aligner {
       this.cache.set(key, result);
     }
     return result;
+  }
+
+  /** Whether any image certainly continues one that is near it in the given order. Of many images that belong together some do, whatever their order is. */
+  isRelated(): boolean {
+    const n = this.images.length;
+    const reach = n <= TRY_ALL_UP_TO ? n - 1 : 2;
+    for (let apart = 1; apart <= reach; apart++) {
+      for (let i = 0; i + apart < n; i++) if (grade(this.match(i, i + apart), this.images[i], this.images[i + apart], apart === 1) === 'exact') return true;
+    }
+    return false;
   }
 
   /** Works out order, positions and seams without any help from the user. */
@@ -172,6 +184,8 @@ export class Aligner {
         if (--left === 1) return;
       }
       progress(0.3 + (++done / likely.size) * 0.7);
+      // If any of them belonged together, one of those that look most alike would have fitted.
+      if (links.length === 0 && done >= this.images.length) return;
     }
   }
 

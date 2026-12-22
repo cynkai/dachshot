@@ -2,7 +2,7 @@ import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Offset } from '../core/layout.ts';
 import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
-import type { Arranged, Found } from '../worker/protocol.ts';
+import type { Found } from '../worker/protocol.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
@@ -228,20 +228,11 @@ export class App {
   private async arrange(ids: number[], added: number[], work: Work, before = this.doc, turned = before && directionOf(before)): Promise<void> {
     this.report(work, t.arranging, 0.7);
     const signal = work.controller.signal;
-    const attempt = async (side: boolean, from: number, to: number): Promise<Arranged> => {
-      this.known = { ids: [], turned: side };
-      const found = await this.client.call('arrange', [ids, side], { signal, progress: (value) => this.report(work, t.arranging, from + value * (to - from)) });
-      this.known = { ids, turned: side };
-      return found;
-    };
-    let side = turned ?? false;
-    let found = await attempt(side, 0.7, turned === null ? 0.9 : 1);
-    if (turned === null && isApart(found)) {
-      const beside = await attempt(true, 0.9, 1);
-      side = beside.joins.some((j) => j.confidence === 'exact');
-      found = side ? beside : await attempt(false, 1, 1);
-    }
-    const next: Doc = { ...found, ids, turned: side, chosen: before?.chosen ?? false, plain: before?.plain ?? false, hidden: [], approved: [], options: before?.options ?? SHOW_ALL, trim: UNCUT };
+    this.known = { ids: [], turned: false };
+    const found = await this.client.call('arrange', [ids, turned], { signal, progress: (value) => this.report(work, t.arranging, 0.7 + value * 0.3) });
+    const side = found.turned;
+    this.known = { ids, turned: side };
+    const next: Doc = { ...found, ids, chosen: before?.chosen ?? false, plain: before?.plain ?? false, hidden: [], approved: [], options: before?.options ?? SHOW_ALL, trim: UNCUT };
     const isTurned = before !== null && before.turned !== side;
     if (isTurned) {
       // Pictures that have nothing in common are put side by side on purpose.

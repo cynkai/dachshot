@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { Aligner } from '../../src/core/layout.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels } from '../../src/core/types.ts';
@@ -30,6 +30,27 @@ describe('arranging screenshots', () => {
     const layout = align(shuffled.map(shot)).arrange();
     expect(layout.order.map((i) => shuffled[i])).toEqual(scrolls);
     expect(layout.joins.every((j) => j.confidence === 'exact')).toBe(true);
+  });
+
+  test('finds out whether any of them belong together without comparing them all', () => {
+    // Only the two in the middle are near each other in both ways.
+    const shuffled = [3, 8, 0, 11, 5, 9, 10, 6, 1, 2, 7, 4].map((k) => k * 380);
+    expect(align(shuffled.map(shot)).isRelated()).toBe(true);
+    const others = shuffled.map((_, k) => screen(page(200 + k, 320, 640), 0, 640, { top: 60, bottom: 50, clock: k }));
+    expect(align(others).isRelated()).toBe(false);
+    // Of a few, all are compared: 0 and 380 are at both ends here.
+    expect(align([0, 1140, 2280, 380].map(shot)).isRelated()).toBe(true);
+  });
+
+  test('gives unrelated screenshots up soon, and keeps all of them in the given order', () => {
+    const others = Array.from({ length: 20 }, (_, k) => screen(page(300 + k, 320, 640), 0, 640, { top: 60, bottom: 50, clock: k }));
+    const aligner = align(others);
+    const match = vi.spyOn(aligner, 'match');
+    const layout = aligner.arrange();
+    expect(layout.order).toEqual(others.map((_, k) => k));
+    expect(layout.joins.every((j) => j.confidence === 'none')).toBe(true);
+    const compared = new Set(match.mock.calls.map(([a, b]) => `${Math.min(a, b)} ${Math.max(a, b)}`));
+    expect(compared.size).toBeLessThan((20 * 19) / 2 - 50);
   });
 
   test('finds overlaps that are too small to be certain, in any order, and asks for a look', () => {
