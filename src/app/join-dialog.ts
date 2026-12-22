@@ -14,7 +14,6 @@ export function openJoinDialog(app: App, position: number): void {
   let settled = Promise.resolve();
   /** Offset while the picture is being moved, before the join is worked out again. */
   let moving: number | null = null;
-  let turn = 0;
   let checks = 0;
   let steps = 0;
 
@@ -97,8 +96,9 @@ export function openJoinDialog(app: App, position: number): void {
   }
 
   async function tryAnother(): Promise<void> {
-    const choices = offsets.filter((o) => join.confidence === 'none' || o !== join.offset);
-    if (choices.length > 0) await place(choices[turn++ % choices.length]);
+    // Always the one after the present, so that they come round again and again.
+    const present = join.confidence === 'none' ? -1 : offsets.indexOf(target);
+    await place(offsets[(present + 1) % offsets.length]);
   }
 
   async function finish(): Promise<void> {
@@ -129,9 +129,10 @@ export function openJoinDialog(app: App, position: number): void {
     if (!grab) return;
     grab = null;
     if (moving === null) return;
+    target = moving;
+    const step = ++steps;
     // Close to a clear match, the picture jumps into place by itself.
-    const dropped = moving;
-    void app.client.call('snap', [upper, lower, dropped]).then(place);
+    settled = app.client.call('snap', [upper, lower, target]).then((offset) => (step === steps ? place(offset) : undefined));
   };
   view.addEventListener('pointerup', release);
   view.addEventListener('pointercancel', release);

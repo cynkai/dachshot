@@ -63,8 +63,15 @@ export function button(label: string, options: { icon?: Icon; class?: string; on
 export function openDialog(title: string, closeLabel: string, content: Node[], onclose: () => void = () => {}): HTMLDialogElement {
   const heading = h('h2', { id: 'dialog-title' }, title);
   const dialog = h('dialog', { 'aria-labelledby': 'dialog-title' }, h('header', {}, heading, button(closeLabel, { icon: 'close', quiet: true, class: 'round', onclick: () => dialog.close() })), ...content);
+  // For events, the edge of the dialog and the area around it are the same element. What counts is
+  // where the press began: dragging may well end outside.
+  let outside = false;
+  dialog.addEventListener('pointerdown', ({ clientX: x, clientY: y }) => {
+    const box = dialog.getBoundingClientRect();
+    outside = x < box.left || x > box.right || y < box.top || y > box.bottom;
+  });
   dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
+    if (outside && event.target === dialog) dialog.close();
   });
   dialog.addEventListener('close', () => {
     dialog.remove();

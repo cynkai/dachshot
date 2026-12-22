@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { blank, line, page as makePage, random, screen } from '../pictures.ts';
+import { blank, line, numbered, page as makePage, random, screen } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, type Upload, useBrowser } from './app.ts';
 
 const { open, problems } = useBrowser();
@@ -141,6 +141,57 @@ describe('joining', () => {
     await page.mouse.move(x, y - (97 * box.width) / WIDTH, { steps: 5 });
     await page.mouse.up();
     await page.waitForFunction(() => document.querySelector('.join-state')?.textContent === 'These two fit exactly.');
+  });
+
+  it('keeps a picture where it was dropped, however quickly that is confirmed', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 500]));
+    await page.locator('.join-exact').click();
+    // Confirms in the very moment in which the picture is let go.
+    await page.locator('.meet').evaluate((view) => view.addEventListener('pointerup', () => document.querySelector<HTMLElement>('.join-dialog .primary')!.click()));
+    const box = (await page.locator('.meet').boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + (130 * box.width) / WIDTH, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForSelector('.join-dialog', { state: 'detached' });
+    const height = Number((await page.textContent('.measure'))!.split('×')[1].replace(/\D/g, ''));
+    expect(Math.abs(height - (chrome.top + 630 + VISIBLE + chrome.bottom))).toBeLessThanOrEqual(1);
+  });
+
+  it('goes through all other positions again and again', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 300], numbered(WIDTH, 25)));
+    await page.locator('.join').click();
+    const place = (): Promise<string> => page.locator('.meet-lower').evaluate((e) => (e as HTMLElement).style.transform + (e.closest('.apart') ? ' apart' : ''));
+    const seen = [await place()];
+    for (let n = 0; n < 12; n++) {
+      await page.getByRole('button', { name: 'Try another position' }).click();
+      await page.waitForFunction((before) => (document.querySelector('.meet-lower') as HTMLElement).style.transform !== before, seen[seen.length - 1]);
+      seen.push(await place());
+    }
+    const different = new Set(seen).size;
+    expect(different).toBeGreaterThan(2);
+    expect(seen.map((one) => seen.indexOf(one))).toEqual(seen.map((_, k) => k % different));
+  });
+
+  it('closes a dialog after a click beside it, but not after one on its edge', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 500]));
+    await openSave(page);
+    const dialog = page.locator('.save-dialog');
+    const box = (await dialog.boundingBox())!;
+    await page.mouse.click(box.x + 8, box.y + box.height / 2);
+    expect(await dialog.isVisible(), 'after a click on the edge').toBe(true);
+    // Pressed inside and let go outside, for example while selecting text.
+    await page.mouse.move(box.x + 60, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 60, box.y + 40, { steps: 4 });
+    await page.mouse.up();
+    expect(await dialog.isVisible(), 'after dragging out of it').toBe(true);
+    await page.mouse.click(box.x - 60, box.y + 40);
+    await page.waitForSelector('.save-dialog', { state: 'detached' });
   });
 
   it('changes the order and takes screenshots out', async () => {
