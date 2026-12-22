@@ -1,6 +1,6 @@
 /**
  * Takes screenshots of real web pages the way a person would, and checks what becomes of them:
- * node bench/web.ts <address or file with addresses> ... [seed=1] [shuffled]
+ * node bench/web.ts <address or file with addresses> ... [seed=1] [shuffled] [screen=phone|tablet|desktop]
  * The pictures stay in bench/.data/web, which is not part of the repository.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,19 @@ const SHOTS = 6;
 const args = process.argv.slice(2);
 const seed = Number(args.find((a) => a.startsWith('seed='))?.slice(5) ?? 1);
 const shuffled = args.includes('shuffled');
+const SCREENS: Record<string, { width: number; height: number; dpr: number }[]> = {
+  phone: DEVICES,
+  tablet: [
+    { width: 820, height: 1180, dpr: 2 },
+    { width: 1180, height: 820, dpr: 2 },
+  ],
+  desktop: [
+    { width: 1280, height: 720, dpr: 2 },
+    { width: 1440, height: 900, dpr: 1 },
+    { width: 1920, height: 1080, dpr: 1 },
+  ],
+};
+const screen = args.find((a) => a.startsWith('screen='))?.slice(7) ?? 'phone';
 const addresses = args.flatMap((a) => (existsSync(a) ? readFileSync(a, 'utf8').split(/\s+/) : [a])).filter((a) => a.startsWith('http'));
 const root = join(import.meta.dirname, '.data', 'web');
 
@@ -25,7 +38,7 @@ interface Shot {
   /** One digit for every row of CSS pixels: 1 where the page itself can be seen, 0 where something fixed covers it. */
   open: string;
 }
-const folder = (address: string): string => join(root, `${address.replace(/^https?:\/\/(www\.)?/, '').replace(/[^\w.-]+/g, '-').slice(0, 60)}-${seed}`);
+const folder = (address: string): string => join(root, `${address.replace(/^https?:\/\/(www\.)?/, '').replace(/[^\w.-]+/g, '-').slice(0, 60)}-${screen === 'phone' ? '' : `${screen}-`}${seed}`);
 
 /** Resolves to the reason why a page cannot be used, or to nothing. */
 async function shoot(page: Page, address: string, height: number, dpr: number, r: () => number): Promise<string | undefined> {
@@ -89,8 +102,8 @@ await Promise.all(
   Array.from({ length: 6 }, async () => {
     for (let address = waiting.shift(); address; address = waiting.shift()) {
       const r = rng(seed * 977 + address.length * 31);
-      const device = DEVICES[Math.floor(r() * DEVICES.length)];
-      const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr, isMobile: true, hasTouch: true, locale: 'en-US' });
+      const device = SCREENS[screen][Math.floor(r() * SCREENS[screen].length)];
+      const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr, isMobile: screen !== 'desktop', hasTouch: screen !== 'desktop', locale: 'en-US' });
       const problem = await shoot(await context.newPage(), address, device.height, device.dpr, r).catch((error: Error) => error.message.split('\n')[0]);
       if (problem) console.log(`  left out: ${address}: ${problem}`);
       await context.close();

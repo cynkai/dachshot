@@ -28,7 +28,7 @@ export function toStrip(image: Pixels, group = columnGroup(image.width)): Strip 
       out[o++] = v > 255 ? 255 : v;
     }
   }
-  return { cols, rows: height, data: out };
+  return { cols, rows: height, group, data: out };
 }
 
 /** The width most images have. Of several equally common ones, the largest. */

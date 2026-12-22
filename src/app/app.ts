@@ -1,14 +1,14 @@
 import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Offset } from '../core/layout.ts';
-import { type Cut, type Edge, endsOf, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
+import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, UNCUT, withCut } from '../core/plan.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
 import { inNaturalOrder } from './files.ts';
 import { openJoinDialog } from './join-dialog.ts';
 import { t } from './language.ts';
-import { coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, withoutHalves } from './model.ts';
+import { columnsOf, coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, withoutHalves } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
 import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
@@ -49,6 +49,7 @@ export class App {
       openJoin: (k) => openJoinDialog(this, k),
       tapCover: (cover) => this.offerToShow(cover.group),
       tapSpot: (place) => void this.hideAt(place),
+      tapNothing: () => toast(t.nothingHere),
       select: (places) => void this.hideArea(places),
       openCut: (cut) => toast(t.cutHere, [{ label: t.putBack, run: () => void this.change((doc) => ({ ...doc, trim: { ...doc.trim, cuts: doc.trim.cuts.filter((_, k) => k !== cut) } })) }]),
       cutAt: (y) => void this.addLine(y),
@@ -181,7 +182,7 @@ export class App {
     this.known = [];
     const found = await this.client.call('arrange', [ids], { signal, progress: (value) => this.report(work, t.arranging, 0.7 + value * 0.3) });
     this.known = ids;
-    const next: Doc = { ...found, ids, hidden: [], approved: before?.approved ?? [], options: before?.options ?? { topBar: true, bottomBar: true, marks: true }, trim: before ? scaledTrim(before.trim, found.width / before.width) : UNCUT };
+    const next: Doc = { ...found, ids, hidden: [], approved: before?.approved ?? [], options: before?.options ?? SHOW_ALL, trim: before ? scaledTrim(before.trim, found.width / before.width) : UNCUT };
     if (before) {
       // What the user placed by hand stays where it is.
       const offsets = next.joins.map((join): Offset => {
@@ -228,7 +229,7 @@ export class App {
       const doc = this.doc!;
       const order = doc.order.filter((other) => other !== id);
       if (order.length === doc.order.length) return;
-      const rest = { ...doc, hidden: withoutImage(doc.hidden, id, doc) as HiddenItem[], trim: trimWithout(id, doc) };
+      const rest = { ...doc, hidden: withoutImage(doc.hidden, id, doc.width, doc) as HiddenItem[], trim: trimWithout(id, doc) };
       // Something may have been left out only because this picture showed it too.
       if (doc.duplicates.length > 0) await this.working((work) => this.arrange([...order, ...doc.duplicates], [], work, rest));
       else await this.reorder(rest, order);
@@ -360,7 +361,7 @@ export class App {
     toast(t.searching, [], true);
     return this.inTurn(async () => {
       const doc = this.doc!;
-      const people = withoutHalves(await this.client.call('people', [doc.ids]), doc);
+      const people = withoutHalves(await this.client.call('people', [doc.ids, columnsOf(doc)]), doc);
       if (this.mode !== 'hide') return;
       const covered = coversOf(doc);
       const isNew = ({ image, rect }: Place): boolean => !covered.some((c) => c.image === image && Math.abs(c.x - rect.x) < rect.h * 0.4 && Math.abs(c.y - rect.y) < rect.h * 0.4);
@@ -384,8 +385,8 @@ export class App {
   /** Number of covers that can be seen in the finished picture. */
   private countShown(items: HiddenItem[]): number {
     const doc = this.doc!;
-    const { slices } = planOf(doc);
-    return coversOf({ ...doc, hidden: items }).filter((c) => slices.some((s) => s.image === c.image && c.y < s.to && c.y + c.h > s.from)).length;
+    const plan = planOf(doc);
+    return coversOf({ ...doc, hidden: items }).filter((c) => isShown({ image: c.image, rect: c }, plan)).length;
   }
 
   /** Says how much is hidden, and lets the user take it back. */
@@ -616,6 +617,9 @@ export class App {
             }),
           ];
     const trimmed = doc.trim.cuts.length > 0 || doc.trim.left > 0 || doc.trim.right > 0;
+    const beside = columnsOf(doc);
+    const [left, right] = [Math.max(doc.trim.left, beside.left), Math.max(doc.trim.right, beside.right)];
+    const dropColumns = (left > doc.trim.left || right > doc.trim.right) && button(t.cutColumns, { onclick: () => void this.change((now) => ({ ...now, trim: { ...now.trim, left, right } })) });
     const clear = (): void => {
       this.lines = [];
       this.render();
@@ -629,7 +633,7 @@ export class App {
         { class: 'row' },
         ...(lines.length > 0
           ? [...choices, button(t.cancel, { icon: 'close', quiet: true, class: 'round', onclick: clear })]
-          : [trimmed && button(t.uncut, { onclick: () => this.restoreCuts() }), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
+          : [dropColumns || (trimmed && button(t.uncut, { onclick: () => this.restoreCuts() })), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })]),
       ),
     );
   }

@@ -5,6 +5,7 @@ import type { Join } from '../../src/core/layout.ts';
 import { buildPlan, type Cut, endsOf, locate, sameSpot, sliceAt, withCut } from '../../src/core/plan.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import { blank, fill } from '../pictures.ts';
+import { NO_COLUMNS } from '../../src/core/sides.ts';
 
 const bars = [0, 1, 2, 3].map(() => ({ top: 60, bottom: 50, softTop: 60, softBottom: 50 }));
 const join = (upper: number, offset: number, seam: number, confidence: Join['confidence'] = 'exact'): Join => ({
@@ -14,8 +15,9 @@ const join = (upper: number, offset: number, seam: number, confidence: Join['con
   seam,
   confidence,
   alternatives: [],
+  still: NO_COLUMNS,
 });
-const all = { topBar: true, bottomBar: true, marks: true };
+const all = { topBar: true, bottomBar: true, marks: true, columns: true };
 
 describe('planning the result', () => {
   const joins = [join(0, 300, 450), join(1, 200, 400)];
@@ -123,7 +125,7 @@ describe('cutting something away', () => {
 describe('finding a spot on neighbouring screenshots', () => {
   const joins = [join(0, 300, 450), join(1, 200, 400), join(2, 530, 590, 'none')];
   const rows = [640, 640, 640, 640];
-  const spots = (image: number, y: number) => sameSpot({ image, rect: { x: 5, y, w: 20, h: 30 } }, [0, 1, 2, 3], joins, rows, bars).map((s) => [s.image, s.rect.y]);
+  const spots = (image: number, y: number) => sameSpot({ image, rect: { x: 5, y, w: 20, h: 30 } }, 320, [0, 1, 2, 3], joins, rows, bars).map((s) => [s.image, s.rect.y]);
 
   test('follows the overlap in both directions', () => {
     expect(spots(0, 500)).toEqual([[0, 500], [1, 200]]);

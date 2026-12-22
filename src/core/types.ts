@@ -12,6 +12,8 @@ export interface Pixels {
 export interface Strip {
   cols: number;
   rows: number;
+  /** How many columns of the picture were averaged into one. */
+  group: number;
   data: Uint8Array;
 }
 

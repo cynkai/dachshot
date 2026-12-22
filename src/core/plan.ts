@@ -1,4 +1,5 @@
 import type { Join } from './layout.ts';
+import type { Column } from './sides.ts';
 import type { Bars } from './signature.ts';
 
 /** A run of rows taken from one image. */
@@ -19,6 +20,23 @@ export interface Break {
   cut?: number;
 }
 
+/**
+ * A piece of a column that does not scroll, such as a menu. Every screenshot shows all of it once
+ * more. So it is taken from the first one, and drawn over what the others have in that place.
+ */
+export interface Patch {
+  /** Columns of the screenshots, and rows of the result. */
+  x: number;
+  w: number;
+  y: number;
+  h: number;
+  image: number;
+  /** Row of the image at which the piece starts. */
+  from: number;
+  /** The column has ended further up. Only that one empty row is shown, as high as needed. */
+  empty: boolean;
+}
+
 /** What goes where in the finished picture. */
 export interface Plan {
   width: number;
@@ -27,6 +45,8 @@ export interface Plan {
   left: number;
   full: number;
   slices: Slice[];
+  /** Drawn over the slices. */
+  patches: Patch[];
   breaks: Break[];
   /** Row of the result at which each join is, or `null` where it was cut away. */
   seams: (number | null)[];
@@ -39,6 +59,8 @@ export interface PlanOptions {
   bottomBar: boolean;
   /** Draw a mark where something is missing. */
   marks: boolean;
+  /** Show columns beside the content that do not scroll only once. */
+  columns: boolean;
 }
 
 /** Anything that is looked up by image number. */
@@ -126,7 +148,7 @@ export function withCut(cuts: Cut[], added: Cut, stack: Arrangement): Cut[] {
 
 export function buildPlan(full: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions, trim: Trim = UNCUT): Plan {
   const width = full - trim.left - trim.right;
-  const plan: Plan = { width, height: 0, left: trim.left, full, slices: [], breaks: [], seams: joins.map(() => null) };
+  const plan: Plan = { width, height: 0, left: trim.left, full, slices: [], patches: [], breaks: [], seams: joins.map(() => null) };
   if (order.length === 0) return plan;
   const last = order.length - 1;
   const starts = startsOf({ order, joins });
@@ -178,7 +200,39 @@ export function buildPlan(full: number, rows: ByImage<number>, order: number[], 
     show(part.from, part.to);
     if (part.cut !== undefined) mark(part.cut);
   }
+  if (options.columns) {
+    const sources = { left: columnSources(joins, 'left'), right: columnSources(joins, 'right') };
+    for (const slice of plan.slices) {
+      const k = order.indexOf(slice.image);
+      for (const side of ['left', 'right'] as const) {
+        const source = sources[side][k];
+        if (!source) continue;
+        const [image, { width: w, empty, aboveBar }] = [order[source.from], source.column];
+        const x = side === 'left' ? 0 : full - w;
+        // The same rows, counted from the start of the screenshot that shows the column.
+        const shift = starts[k] - starts[source.from];
+        const stop = Math.min(slice.to, aboveBar && k === last ? rows[slice.image] - bars[slice.image].bottom : Infinity) + shift;
+        const end = rows[image] - (aboveBar ? bars[image].bottom : 0);
+        const add = (from: number, to: number, row: number | null): void => {
+          if (to > from) plan.patches.push({ x, w, y: slice.y + from - shift - slice.from, h: to - from, image, from: row ?? from, empty: row !== null });
+        };
+        add(slice.from + shift, Math.min(stop, end), null);
+        add(Math.max(slice.from + shift, end), stop, empty);
+      }
+    }
+  }
   return plan;
+}
+
+/** For every screenshot, the one further up that already shows the same column, if there is one. */
+function columnSources(joins: Join[], side: 'left' | 'right'): ({ from: number; column: Column } | null)[] {
+  const sources: ({ from: number; column: Column } | null)[] = [null];
+  joins.forEach(({ still }, k) => {
+    const column = still[side];
+    const before = sources[k];
+    sources.push(column ? (before ?? { from: k, column }) : null);
+  });
+  return sources;
 }
 
 export interface Rect {
@@ -211,6 +265,23 @@ export function locate({ image, row }: Edge, plan: Plan, arrangement: Arrangemen
   return best;
 }
 
+/** The piece of a column that is drawn over the slices at one spot of the result. */
+export function patchAt({ patches, left }: Pick<Plan, 'patches' | 'left'>, x: number, y: number): Patch | undefined {
+  return patches.find((p) => x + left >= p.x && x + left < p.x + p.w && y >= p.y && y < p.y + p.h);
+}
+
+/** Whether any part of a spot on a screenshot can be seen in the result. */
+export function isShown({ image, rect }: Place, { slices, patches }: Pick<Plan, 'slices' | 'patches'>): boolean {
+  const meets = (at: number, size: number, from: number, to: number): boolean => at < to && at + size > from;
+  if (patches.some((p) => p.image === image && !p.empty && meets(rect.y, rect.h, p.from, p.from + p.h) && meets(rect.x, rect.w, p.x, p.x + p.w))) return true;
+  return slices.some((s) => {
+    if (s.image !== image || !meets(rect.y, rect.h, s.from, s.to)) return false;
+    // All of it may be below a column that is drawn over it.
+    const [middle, y] = [rect.x + rect.w / 2, s.y + Math.max(rect.y, s.from) - s.from];
+    return !patches.some((p) => y >= p.y && y < p.y + p.h && middle >= p.x && middle < p.x + p.w);
+  });
+}
+
 /** The slice that is shown at a row of the result, or undefined inside a gap mark. */
 export function sliceAt(plan: Pick<Plan, 'slices'>, y: number): Slice | undefined {
   return plan.slices.find((s) => y >= s.y && y < s.y + s.to - s.from);
@@ -220,12 +291,15 @@ export function sliceAt(plan: Pick<Plan, 'slices'>, y: number): Slice | undefine
  * Finds the same spot on every screenshot that shows it. Neighbours overlap, so something hidden on
  * one of them would come back as soon as a seam moves.
  */
-export function sameSpot({ image, rect }: Place, order: number[], joins: Join[], rows: ByImage<number>, bars: ByImage<Bars>): Place[] {
+export function sameSpot({ image, rect }: Place, full: number, order: number[], joins: Join[], rows: ByImage<number>, bars: ByImage<Bars>): Place[] {
   const at = order.indexOf(image);
   const found = [{ image, rect }];
   const middle = rect.y + rect.h / 2;
   // What is on a bar does not belong to the page, so it is nowhere on the pages of the others.
   if (at < 0 || middle < bars[image].top || middle >= rows[image] - bars[image].bottom) return found;
+  const across = rect.x + rect.w / 2;
+  /** Columns beside the content do not scroll, so everything on them is in the same place again. */
+  const isStill = ({ still: { left, right } }: Join): boolean => (left !== null && across < left.width) || (right !== null && across >= full - right.width);
   const add = (k: number, y: number): boolean => {
     // Content that lies under a bar of the other screenshot is not visible there.
     const { top, bottom } = bars[order[k]];
@@ -233,12 +307,12 @@ export function sameSpot({ image, rect }: Place, order: number[], joins: Join[],
     if (visible) found.push({ image: order[k], rect: { ...rect, y } });
     return visible;
   };
-  for (let k = at, y = rect.y; k + 1 < order.length && joins[k].confidence !== 'none'; k++) {
-    y -= joins[k].offset;
+  for (let k = at, y = rect.y; k + 1 < order.length && (joins[k].confidence !== 'none' || isStill(joins[k])); k++) {
+    if (!isStill(joins[k])) y -= joins[k].offset;
     if (!add(k + 1, y)) break;
   }
-  for (let k = at, y = rect.y; k > 0 && joins[k - 1].confidence !== 'none'; k--) {
-    y += joins[k - 1].offset;
+  for (let k = at, y = rect.y; k > 0 && (joins[k - 1].confidence !== 'none' || isStill(joins[k - 1])); k--) {
+    if (!isStill(joins[k - 1])) y += joins[k - 1].offset;
     if (!add(k - 1, y)) break;
   }
   return found;

@@ -50,7 +50,7 @@ export interface Prepared {
  * Finds what does not scroll: status bar, title, input box, wallpaper, floating buttons.
  * A pixel counts as fixed when most screenshots show the same edge in the same place.
  */
-export function fixedMasks(strips: Strip[]): Uint8Array[] {
+export function fixedMasks(strips: Strip[], content?: Range): Uint8Array[] {
   const masks = strips.map((s) => new Uint8Array(s.data.length));
   const groups = new Map<number, number[]>();
   strips.forEach((s, i) => {
@@ -66,13 +66,13 @@ export function fixedMasks(strips: Strip[]): Uint8Array[] {
     const most = members.length <= 3 ? members.length : Math.ceil(Math.min(members.length, SAMPLE) * 0.6);
     markFixed(strips, members, most, masks);
     // Message bubbles cover much of a wallpaper, so few screenshots show any one spot of it.
-    if (members.length >= 3 && hasWallpaper(strips, members, masks)) markFixed(strips, members, 2, masks);
+    if (members.length >= 3 && hasWallpaper(strips, members, masks, content)) markFixed(strips, members, 2, masks);
   }
   return masks;
 }
 
 /** True when nothing differs but the clock, and perhaps something as small as a blinking cursor. */
-function isSameScreen(a: Strip, b: Strip): boolean {
+export function isSameScreen(a: Strip, b: Strip): boolean {
   const { cols, rows } = a;
   const [x0, x1] = comparedColumns(cols);
   let [left, right, top] = [cols, 0, rows];
@@ -121,16 +121,17 @@ function markFixed(strips: Strip[], members: number[], need: number, masks: Uint
 }
 
 /** True when fixed detail also shows up all over the middle of the screen, where content scrolls. */
-function hasWallpaper(strips: Strip[], members: number[], masks: Uint8Array[]): boolean {
+export function hasWallpaper(strips: Strip[], members: number[], masks: Uint8Array[], content?: Range): boolean {
   const { cols, rows } = strips[members[0]];
+  const [x0, x1] = content ?? [0, cols];
   const bands = new Uint8Array(16);
   const from = Math.floor(rows * 0.25);
   const band = Math.ceil((rows * 0.5) / bands.length);
   for (const m of spread(members, 3)) {
     for (let k = 0; k < bands.length; k++) {
       let fixed = 0;
-      for (let i = (from + k * band) * cols, stop = i + band * cols; i < stop; i++) fixed += masks[m][i];
-      if (fixed > cols * 0.25) bands[k] = 1;
+      for (let y = from + k * band; y < from + (k + 1) * band; y++) for (let x = x0; x < x1; x++) fixed += masks[m][y * cols + x];
+      if (fixed > (x1 - x0) * 0.25) bands[k] = 1;
     }
   }
   return bands.reduce((s, v) => s + v, 0) >= bands.length * 0.75;
@@ -151,7 +152,7 @@ export interface Bars {
  * the rows at either end where nothing does. A ticking clock changes too, but only in a narrow spot,
  * so activity is judged by how much of the width it covers.
  */
-export function measureBars(strips: Strip[], fixed: Uint8Array[]): Bars {
+export function measureBars(strips: Strip[], fixed: Uint8Array[], content: Range = comparedColumns(strips[0]?.cols ?? 0)): Bars {
   if (strips.length < 2) return { top: 0, bottom: 0, softTop: 0, softBottom: 0 };
   const rows = Math.min(...strips.map((s) => s.rows));
   const top = new Uint32Array(rows);
@@ -159,7 +160,7 @@ export function measureBars(strips: Strip[], fixed: Uint8Array[]): Bars {
   const stillTop = new Uint16Array(rows);
   const stillBottom = new Uint16Array(rows);
   strips.forEach((s, n) => {
-    const [x0, x1] = comparedColumns(s.cols);
+    const [x0, x1] = s.cols === strips[0].cols ? content : comparedColumns(s.cols);
     const perBin = (x1 - x0) / BINS;
     for (let y = 0; y < s.rows - 1; y++) {
       if (y >= rows && s.rows - 1 - y >= rows) continue;
@@ -206,9 +207,9 @@ const TALLEST_TOP = 0.3;
  * what two of them show at the same end of the screen does not scroll. Rows that belong to such a bar
  * are marked as fixed.
  */
-export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars): { own: Bars[]; odd: Prepared['odd'][] } {
+export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars, content: Range = comparedColumns(strips[0]?.cols ?? 0)): { own: Bars[]; odd: Prepared['odd'][] } {
   const own = strips.map(() => ({ ...shared }));
-  const wallpaper = strips.length > 1 && hasWallpaper(strips, [...strips.keys()], fixed);
+  const wallpaper = strips.length > 1 && hasWallpaper(strips, [...strips.keys()], fixed, content);
   /** What every two of them have in common at both ends. */
   const common: { i: number; j: number; top: number; bottom: number }[] = [];
   strips.forEach((a, i) => {
@@ -216,8 +217,9 @@ export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars): { o
       const b = strips[j];
       if (a.rows !== b.rows || a.cols !== b.cols || fixed[i] === fixed[j]) continue;
       const known = wallpaper ? fixed[i] : null;
-      const top = commonRows(a, b, known, true, shared.top);
-      const bottom = commonRows(a, b, known, false, shared.bottom);
+      const range = a.cols === strips[0].cols ? content : comparedColumns(a.cols);
+      const top = commonRows(a, b, range, known, true, shared.top);
+      const bottom = commonRows(a, b, range, known, false, shared.bottom);
       common.push({ i, j, top, bottom });
       for (const bars of [own[i], own[j]]) {
         bars.top = Math.max(bars.top, top);
@@ -248,9 +250,8 @@ export function ownBars(strips: Strip[], fixed: Uint8Array[], shared: Bars): { o
  * more than the first `least` rows only count if there is a line across the whole screen in them, as
  * every bar has one where it ends.
  */
-function commonRows(a: Strip, b: Strip, wallpaper: Uint8Array | null, atTop: boolean, least: number): number {
+function commonRows(a: Strip, b: Strip, [x0, x1]: Range, wallpaper: Uint8Array | null, atTop: boolean, least: number): number {
   const { cols, rows } = a;
-  const [x0, x1] = comparedColumns(cols);
   const limit = Math.floor(rows * TALLEST);
   let score = 0;
   let best = 0;
@@ -331,8 +332,11 @@ function spread(items: number[], count: number): number[] {
   return Array.from({ length: count }, (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))]);
 }
 
+/** The first column and the one after the last. */
+export type Range = [from: number, to: number];
+
 /** Columns that are compared. The right edge is left out because scroll bars live there. */
-export function comparedColumns(cols: number): [number, number] {
+export function comparedColumns(cols: number): Range {
   return [Math.floor(cols * 0.01), Math.max(1, Math.floor(cols * 0.97) - 1)];
 }
 

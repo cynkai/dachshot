@@ -17,6 +17,9 @@ export const SCENARIOS = [
   'liquid-tabs',
   'browser',
   'keyboard',
+  'docs',
+  'split',
+  'files',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -146,6 +149,27 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
       inkMe = '#191600';
       body = chat(120);
       break;
+    case 'docs':
+      background = '#ffffff';
+      body = '<div class="art">';
+      for (let i = 0; i < 46 * long; i++) {
+        const kind = r();
+        if (kind < 0.1) body += `<div class="fig" data-noise="${Math.floor(r() * 1e9)}"></div>`;
+        else if (kind < 0.24) body += `<pre class="box">${Array.from({ length: 3 + Math.floor(r() * 9) }, () => '  '.repeat(Math.floor(r() * 3)) + sentence(2, 7)).join('\n')}</pre>`;
+        else if (kind < 0.36) body += `<h2>${sentence(2, 6)}</h2>`;
+        else body += `<p>${sentence(18, 60)}</p>`;
+      }
+      body += '</div>';
+      break;
+    case 'split':
+      background = '#ffffff';
+      bubbleYou = '#eceef1';
+      body = r() < 0.7 ? chat(150) : feed(30);
+      break;
+    case 'files':
+      background = '#ffffff';
+      body = Array.from({ length: 170 * long }, () => `<div class="fi"><i>📁</i><p>${sentence(1, 4)}</p><em>${1 + Math.floor(r() * 12)}/${1 + Math.floor(r() * 28)} ${time()}</em><em>${r() < 0.5 ? '--' : `${Math.floor(r() * 900)} KB`}</em></div>`).join('');
+      break;
     case 'moving':
       extraCss = `.mv{width:130px;height:130px;border-radius:12px;margin:6px 14px}`;
       body = chat(110).replace(/<div class="day">.*?<\/div>/g, () => `<div class="mv" data-moving="${hue()}"></div>`);
@@ -200,7 +224,7 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
   }
 
   const glass = scenario === 'glass';
-  const changing = scenario === 'browser' ? browserBars(r() < 0.5) : scenario === 'keyboard' ? keyboard() : '';
+  const changing = scenario === 'browser' ? browserBars(r() < 0.5) : scenario === 'keyboard' ? keyboard() : scenario === 'docs' || scenario === 'split' || scenario === 'files' ? sideColumns(scenario, sentence, avatar, r) : '';
   const floatingGlass = liquid ? liquidGlass(scenario === 'liquid-chat', dark, background, NAMES[Math.floor(r() * NAMES.length)], r) : '';
   const overlayCss = liquid
     ? `#scroll{position:absolute!important;inset:0;padding:112px 0 110px}#top{position:absolute;left:0;right:0;top:0;z-index:3;background:none!important;border:0!important}#title{visibility:hidden}
@@ -321,6 +345,44 @@ window.liquid = (n, seed) => {
   for (const el of document.querySelectorAll('.gl')) el.classList.toggle('other', (n * 5 + seed + el.id.charCodeAt(1) * 3) % 7 === 0);
 };
 </script>`;
+}
+
+/**
+ * What stays beside the content on a computer or a tablet: the menu and the table of contents of a web
+ * page, a list of chats, or the folders of a file manager. Small things in there change all the same.
+ */
+function sideColumns(kind: 'docs' | 'split' | 'files', sentence: (min: number, max: number) => string, avatar: (who: number) => string, r: () => number): string {
+  const list = (count: number, make: (k: number) => string): string => Array.from({ length: count }, (_, k) => make(k)).join('');
+  const left = kind === 'docs' ? 220 + Math.floor(r() * 90) : kind === 'split' ? 270 + Math.floor(r() * 110) : r() < 0.5 ? 190 : 0;
+  const right = kind === 'docs' ? (r() < 0.7 ? 180 + Math.floor(r() * 60) : 0) : kind === 'split' && r() < 0.35 ? 210 : 0;
+  const ground = kind === 'docs' ? (r() < 0.5 ? '#ffffff' : '#f4f5f7') : kind === 'split' ? (r() < 0.3 ? '#3f1a44' : '#f6f7f9') : '#eceef0';
+  const ink = ground === '#3f1a44' ? '#e6dbe7' : '#333940';
+  const rail = kind === 'split' && r() < 0.4;
+  const menu =
+    kind === 'docs'
+      ? list(12 + Math.floor(r() * 30), (k) => (k % 7 === 0 ? `<h4>${sentence(1, 2)}</h4>` : `<p${k === 3 ? ' class="on"' : ''}>${sentence(1, 3)}</p>`))
+      : kind === 'split'
+        ? list(16, (k) => `<div class="ch${k === 2 ? ' on' : ''}">${avatar(k % NAMES.length)}<div><strong>${NAMES[(k * 3) % NAMES.length]}</strong><p>${sentence(2, 6)}</p></div><u></u></div>`)
+        : `<h4>Favourites</h4>${list(7, (k) => `<p${k === 1 ? ' class="on"' : ''}>📁 ${sentence(1, 2)}</p>`)}<h4>Places</h4>${list(4, () => `<p>💽 ${sentence(1, 2)}</p>`)}`;
+  const contents = kind === 'docs' ? `<h4>On this page</h4>${list(5 + Math.floor(r() * 9), () => `<p class="toc">${sentence(1, 4)}</p>`)}` : list(9, (k) => `<div class="ch">${avatar((k * 5) % NAMES.length)}<div><strong>${NAMES[(k * 5) % NAMES.length]}</strong></div></div>`);
+  const top = kind === 'docs' ? 64 : 0;
+  // Where the bars are as wide as the content, they do not reach into the columns beside it.
+  return `<style>#status{display:none}#screen{padding:0 ${right}px 0 ${left}px}#title{height:${kind === 'docs' ? 63 : 52}px;line-height:${kind === 'docs' ? 63 : 52}px}
+${kind === 'docs' ? `#top{margin:0 -${right}px 0 -${left}px}#bottom{display:none}` : kind === 'files' ? '#bottom{height:27px;padding:3px 16px;font-size:12px}#bottom div{border:0;height:20px;padding:0;font-size:12px;text-align:center}' : ''}
+.side{position:absolute;top:${top}px;bottom:0;background:${ground};color:${ink};overflow:hidden;font-size:14px;z-index:2}#left{left:0;width:${left}px;border-right:1px solid #d5d9de;${rail ? 'padding-left:64px' : ''}}#right{right:0;width:${right}px;border-left:1px solid #e3e6ea}
+.side h4{margin:18px 18px 6px;font-size:12px;opacity:.7}.side p{padding:5px 18px;white-space:nowrap;overflow:hidden}.side .on{background:rgba(64,120,240,.16)}.side .now{color:#2f6df6;font-weight:600;border-left:2px solid #2f6df6}
+.ch{display:flex;gap:10px;padding:10px 14px;align-items:center}.ch p{padding:0;opacity:.7}.ch>div:nth-child(2){flex:1;min-width:0}.ch u{min-width:18px;height:18px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;text-align:center;text-decoration:none;line-height:18px;visibility:hidden}
+#rail{position:absolute;left:0;top:0;bottom:0;width:64px;background:#2b1230;color:#fff;text-align:center;font-size:24px;line-height:58px}
+.box{background:#f3f5f8;border:1px solid #dde2e8;border-radius:8px;color:#223;padding:14px;margin:14px 0;white-space:pre-wrap}.art h2{margin:26px 0 8px;font-size:24px}
+.fi{display:flex;align-items:center;height:28px;padding:0 16px;gap:10px;font-size:13px}.fi:nth-child(even){background:#f5f6f8}.fi i{font-style:normal;width:20px}.fi p{flex:1;white-space:nowrap;overflow:hidden}.fi em{font-style:normal;opacity:.6;width:120px}</style>
+<script>addEventListener('DOMContentLoaded', () => {
+  const add = (id, html) => { const e = document.createElement('div'); e.id = id; e.className = 'side'; e.innerHTML = html; document.getElementById('screen').append(e); };
+  if (${left > 0}) add('left', ${JSON.stringify((rail ? '<div id="rail">⌂<br>✉<br>☏<br>⚙</div>' : '') + menu)}); if (${right > 0}) add('right', ${JSON.stringify(contents)});
+});
+window.bars = (n, seed) => {
+  document.querySelectorAll('.toc').forEach((e, k) => e.classList.toggle('now', k === Math.min(n, 4)));
+  document.querySelectorAll('.ch u').forEach((e, k) => { const v = (k * 7 + seed) % 5 === 0 ? 1 + ((k + n) % 4) : 0; e.textContent = v; e.style.visibility = v ? 'visible' : 'hidden'; });
+};</script>`;
 }
 
 /** A web browser on a phone. The header of the page and the address bar make way while somebody scrolls down, and come back. */

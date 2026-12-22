@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaledPlace, scaledTrim, trimWithout, withoutHalves } from '../../src/app/model.ts';
+import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, SHOW_ALL, scaledPlace, scaledTrim, trimWithout, withoutHalves } from '../../src/app/model.ts';
 import { placesIn } from '../../src/app/preview.ts';
 import type { Join } from '../../src/core/layout.ts';
 import type { Found as Person } from '../../src/core/people.ts';
 import { type Place, UNCUT } from '../../src/core/plan.ts';
+import { NO_COLUMNS } from '../../src/core/sides.ts';
 
-const join = (upper: number, lower: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset: 600, seam: 800, confidence, alternatives: [] });
+const join = (upper: number, lower: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset: 600, seam: 800, confidence, alternatives: [], still: NO_COLUMNS });
 
 function makeDoc(joins: Join[], more: Partial<Doc> = {}): Doc {
   const order = joins.length > 0 ? [joins[0].upper, ...joins.map((j) => j.lower)] : [1];
@@ -19,7 +20,7 @@ function makeDoc(joins: Join[], more: Partial<Doc> = {}): Doc {
     duplicates: [],
     hidden: [],
     approved: [],
-    options: { topBar: true, bottomBar: true, marks: true },
+    options: SHOW_ALL,
     trim: UNCUT,
     ...more,
   };

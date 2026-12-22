@@ -2,7 +2,7 @@ import type { Saved, SaveRequest } from '../worker/protocol.ts';
 import type { App } from './app.ts';
 import { button, h, icon, openDialog } from './dom.ts';
 import { language, t } from './language.ts';
-import { coversOf, openJoins, planOf } from './model.ts';
+import { columnsOf, coversOf, openJoins, planOf } from './model.ts';
 import { toast } from './toast.ts';
 
 /** Kept while the page is open, so that saving twice does not mean choosing twice. */
@@ -48,10 +48,16 @@ export function openSaveDialog(app: App): void {
     const { doc } = app;
     if (!doc) return;
     const focused = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
-    const toggle = (key: 'topBar' | 'bottomBar' | 'marks', label: string): HTMLElement =>
+    const toggle = (key: keyof typeof doc.options, label: string): HTMLElement =>
       h('label', {}, h('input', { type: 'checkbox', name: key, checked: doc.options[key], onchange: (event: Event) => app.setOption(key, (event.target as HTMLInputElement).checked) }), h('span', {}, label));
     const gaps = doc.joins.some((j) => j.confidence === 'none');
-    const toggles = [doc.bars[doc.order[0]].top > 0 && toggle('topBar', t.topBar), doc.bars[doc.order[doc.order.length - 1]].bottom > 0 && toggle('bottomBar', t.bottomBar), gaps && toggle('marks', t.marks)].filter((n) => n !== false);
+    const beside = columnsOf(doc);
+    const toggles = [
+      doc.bars[doc.order[0]].top > 0 && toggle('topBar', t.topBar),
+      doc.bars[doc.order[doc.order.length - 1]].bottom > 0 && toggle('bottomBar', t.bottomBar),
+      (beside.left > doc.trim.left || beside.right > doc.trim.right) && toggle('columns', t.columns),
+      gaps && toggle('marks', t.marks),
+    ].filter((n) => n !== false);
     const count = h('output', {}, t.images(choice.parts));
     options.replaceChildren(
       radios(

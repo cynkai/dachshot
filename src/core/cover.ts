@@ -24,12 +24,12 @@ export interface Hidden {
  * Everything that has to be painted over. Neighbouring screenshots overlap, so a spot that is hidden
  * on one of them is hidden on the others too, whichever of them ends up being shown.
  */
-export function coversFor(hidden: Hidden[], { order, joins, rows, bars }: Arrangement): Cover[] {
+export function coversFor(hidden: Hidden[], full: number, { order, joins, rows, bars }: Arrangement): Cover[] {
   const covers: Cover[] = [];
   for (const { group, style, tone, places } of hidden) {
     const own: Cover[] = [];
     for (const place of places) {
-      for (const { image, rect } of sameSpot(place, order, joins, rows, bars)) {
+      for (const { image, rect } of sameSpot(place, full, order, joins, rows, bars)) {
         if (!own.some((c) => c.image === image && sameRect(c, rect))) own.push({ image, ...rect, group, style, tone });
       }
     }
@@ -39,9 +39,9 @@ export function coversFor(hidden: Hidden[], { order, joins, rows, bars }: Arrang
 }
 
 /** Takes a screenshot out without losing what was hidden by way of it. */
-export function withoutImage(hidden: Hidden[], image: number, { order, joins, rows, bars }: Arrangement): Hidden[] {
+export function withoutImage(hidden: Hidden[], image: number, full: number, { order, joins, rows, bars }: Arrangement): Hidden[] {
   return hidden.map((h) => {
-    const moved = h.places.filter((p) => p.image === image).flatMap((p) => sameSpot(p, order, joins, rows, bars));
+    const moved = h.places.filter((p) => p.image === image).flatMap((p) => sameSpot(p, full, order, joins, rows, bars));
     return { ...h, places: [...h.places, ...moved].filter((p) => p.image !== image) };
   });
 }
@@ -74,7 +74,7 @@ export function tileColor(cover: Cover, column: number, row: number): [number, n
 export const SOLID: [number, number, number] = [28, 28, 30];
 
 /** Paints covers over rows `y0..y0 + rows` of the finished picture, at the full width of the screenshots. */
-export function paintCovers(rgba: Uint8ClampedArray, plan: Plan, covers: Cover[], y0: number, rows: number): void {
+export function paintCovers(rgba: Uint8ClampedArray, plan: Pick<Plan, 'full' | 'slices'>, covers: Cover[], y0: number, rows: number): void {
   const width = plan.full;
   for (const slice of plan.slices) {
     if (slice.y >= y0 + rows || slice.y + slice.to - slice.from <= y0) continue;

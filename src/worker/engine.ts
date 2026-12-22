@@ -4,7 +4,8 @@ import { Aligner, type Join, type Offset } from '../core/layout.ts';
 import { paintMark } from '../core/mark.ts';
 import { findSame, makePatch, pick, searchable } from '../core/patch.ts';
 import { type Found as Person, People } from '../core/people.ts';
-import type { ByImage, Place, Plan, Rect } from '../core/plan.ts';
+import type { ByImage, Patch, Place, Plan, Rect } from '../core/plan.ts';
+import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
 import type { Strip } from '../core/types.ts';
 import type { RowWriter } from '../encode/bytes.ts';
@@ -17,8 +18,8 @@ import type { Arranged, Found, Saved, SavedFile, SaveRequest } from './protocol.
 
 /** Rows that are worked on at a time while saving. */
 const BAND = 256;
-/** Decoded pictures that are kept for the next tap. */
-const KEEP_OPEN = 2;
+/** Decoded pictures that are kept: the one that is shown, and those from which the columns at both sides are taken. */
+const KEEP_OPEN = 3;
 
 interface Source {
   blob: Blob;
@@ -122,11 +123,12 @@ export class Engine {
     return rect && { ...rect, y: rect.y + from };
   }
 
-  async people(task: Task, ids: number[]): Promise<Person[]> {
+  async people(task: Task, ids: number[], { left, right }: { left: number; right: number }): Promise<Person[]> {
     const people = new People();
     const pixels = async (id: number): Promise<{ width: number; height: number; data: Uint8ClampedArray }> => {
-      const { width, height } = await this.picture(id);
-      return { width, height, data: (await this.picture(id)).read(0, height) };
+      const { width: full, height } = await this.picture(id);
+      const width = full - left - right;
+      return { width, height, data: columns((await this.picture(id)).read(0, height), { left, width, full }) };
     };
     // A few screenshots are enough to learn where the pictures stand.
     const some = ids.filter((_, k) => k % Math.ceil(ids.length / 8) === 0);
@@ -138,7 +140,8 @@ export class Engine {
       await pause();
       check(task);
     }
-    return people.groups();
+    const moved = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: { ...rect, x: rect.x + left } }));
+    return people.groups().map((person) => ({ ...person, faces: moved(person.faces), names: moved(person.names) }));
   }
 
   async search(task: Task, { image, rect: wanted }: Place, images: number[]): Promise<Found> {
@@ -239,8 +242,23 @@ export class Engine {
         const rows = Math.min(BAND, to - row);
         const rgba = picture.read(row, row + rows);
         paintCovers(rgba, plan, covers, piece.y + row - from, rows);
+        for (const patch of plan.patches) await this.patch(rgba, plan, covers, patch, piece.y + row - from, rows);
         await emit(columns(rgba, plan), piece.y + row - from);
       }
+    }
+  }
+
+  /** Draws a piece of a column that does not scroll over rows `y0..y0 + rows` of the finished picture. */
+  private async patch(rgba: Uint8ClampedArray, { full }: Plan, covers: Cover[], { x, w, y, h, image, from, empty }: Patch, y0: number, rows: number): Promise<void> {
+    const [first, last] = [Math.max(y, y0), Math.min(y + h, y0 + rows)];
+    if (first >= last) return;
+    const start = empty ? from : from + first - y;
+    const count = empty ? 1 : last - first;
+    const own = (await this.picture(image)).read(start, start + count);
+    paintCovers(own, { full, slices: [{ image, from: start, to: start + count, y: 0 }] }, covers, 0, count);
+    for (let row = first; row < last; row++) {
+      const source = (empty ? 0 : row - first) * full + x;
+      rgba.set(own.subarray(source * 4, (source + w) * 4), ((row - y0) * full + x) * 4);
     }
   }
 
@@ -284,7 +302,8 @@ export class Engine {
   }
 
   private named(join: Join): Join {
-    return { ...join, upper: this.ids[join.upper], lower: this.ids[join.lower] };
+    const upper = this.ids[join.upper];
+    return { ...join, upper, lower: this.ids[join.lower], still: inPixels(join.still, this.source(upper).strip!, this.width) };
   }
 }
 
@@ -297,11 +316,11 @@ function makeStrip(picture: Picture): Strip {
     const rows = Math.min(1024, height - y);
     data.set(toStrip({ width, height: rows, data: picture.read(y, y + rows) }, group).data, y * cols);
   }
-  return { cols, rows: height, data };
+  return { cols, rows: height, group, data };
 }
 
 /** Leaves out what was cut off at both sides. */
-function columns(rgba: Uint8ClampedArray, { left, width, full }: Plan): Uint8ClampedArray {
+function columns(rgba: Uint8ClampedArray, { left, width, full }: Pick<Plan, 'left' | 'width' | 'full'>): Uint8ClampedArray {
   if (width === full) return rgba;
   const rows = rgba.length / (full * 4);
   const out = new Uint8ClampedArray(rows * width * 4);

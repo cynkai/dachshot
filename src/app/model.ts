@@ -36,7 +36,16 @@ export function planOf(doc: Doc, whole = false): Plan {
 }
 
 export function coversOf(doc: Doc): Cover[] {
-  return coversFor(doc.hidden, doc);
+  return coversFor(doc.hidden, doc.width, doc);
+}
+
+/** What is shown unless somebody decides otherwise. */
+export const SHOW_ALL: PlanOptions = { topBar: true, bottomBar: true, marks: true, columns: true };
+
+/** How wide the columns beside the content are that do not scroll. */
+export function columnsOf({ joins }: Pick<Doc, 'joins'>): { left: number; right: number } {
+  const widest = (side: 'left' | 'right'): number => Math.max(0, ...joins.map(({ still }) => still[side]?.width ?? 0));
+  return { left: widest('left'), right: widest('right') };
 }
 
 export function joinKey(join: Join): string {

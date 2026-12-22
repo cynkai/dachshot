@@ -1,7 +1,7 @@
 import type { Cover } from '../core/cover.ts';
 import { SOLID, tileColor, tileSize } from '../core/cover.ts';
 import { paintMark } from '../core/mark.ts';
-import { type Edge, locate, type Place, type Plan, type Rect, sliceAt } from '../core/plan.ts';
+import { type Edge, locate, type Patch, patchAt, type Place, type Plan, type Rect, sliceAt } from '../core/plan.ts';
 import { type CutEvents, cutLayer } from './cut-layer.ts';
 import { h, icon } from './dom.ts';
 import { t } from './language.ts';
@@ -13,6 +13,8 @@ interface PreviewEvents extends CutEvents {
   openCut(cut: number): void;
   tapCover(cover: Cover): void;
   tapSpot(place: Place, x: number, y: number): void;
+  /** There was nothing at all in that place. */
+  tapNothing(): void;
   select(places: Place[]): void;
   /** A row was pointed at while cutting. */
   cutAt(y: number): void;
@@ -31,6 +33,8 @@ export class Preview {
   readonly element = h('div', { class: 'strip' });
   /** One element for every run of rows. Cutting out something in the middle makes two runs of one screenshot. */
   private readonly slices = new Map<string, HTMLElement>();
+  /** The same for columns that do not scroll. */
+  private readonly patches = new Map<string, HTMLElement>();
   private readonly events: PreviewEvents;
   private doc: Doc | null = null;
   private plan: Plan | null = null;
@@ -81,17 +85,10 @@ export class Preview {
       picture.style.setProperty('width', percent(plan.full, plan.width));
       picture.style.setProperty('transform', `translate(-${percent(plan.left, plan.full)}, -${percent(from, doc.rows[image])})`);
       old.forEach((node) => node.remove());
-      for (const cover of covers) {
-        if (cover.image !== image || cover.y >= to + extra || cover.y + cover.h <= from) continue;
-        const node = coverElement(cover);
-        node.style.setProperty('left', percent(cover.x - plan.left, plan.width));
-        node.style.setProperty('width', percent(cover.w, plan.width));
-        node.style.setProperty('top', percent(cover.y - from, shown));
-        node.style.setProperty('height', percent(cover.h, shown));
-        slice.append(node);
-      }
+      slice.append(...coverElements(covers, image, { x: plan.left, y: from, w: plan.width, h: shown }));
       return { y, node: slice };
     });
+    const patches = this.patchElements(doc, plan, covers, shots);
     for (const mark of plan.breaks) {
       const canvas = markElement(plan.width, mark.height);
       canvas.style.setProperty('top', percent(mark.y, plan.height));
@@ -102,9 +99,41 @@ export class Preview {
     parts.sort((a, b) => a.y - b.y);
     const layer = mode === 'cut' ? cutLayer(element, plan, doc.trim, lines.map((edge) => locate(edge, plan, doc)), this.events) : [...this.joinButtons(doc, plan), ...this.cutButtons(plan)];
     const focused = element.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.side : undefined;
-    element.replaceChildren(...parts.map((p) => p.node), ...layer);
+    element.replaceChildren(...parts.map((p) => p.node), ...patches, ...layer);
     if (focused) element.querySelector<HTMLElement>(`[data-side="${focused}"]`)?.focus({ preventScroll: true });
     hold();
+  }
+
+  /** Pieces of columns that do not scroll, which are drawn over the slices. */
+  private patchElements(doc: Doc, plan: Plan, covers: Cover[], shots: Map<number, Shot>): HTMLElement[] {
+    const used = new Set<string>();
+    const nodes = plan.patches.map((patch) => {
+      const { image, x, w, y, h: height, from, empty } = patch;
+      let key = `${image} ${x} ${w} ${empty ? from : ''}`;
+      while (used.has(key)) key += '+';
+      used.add(key);
+      let node = this.patches.get(key);
+      if (!node) {
+        const { url } = shots.get(image)!;
+        node = h('div', { class: 'slice patch' }, empty ? emptyRow(url, doc.width, patch) : h('img', { src: url, alt: '', draggable: 'false', decoding: 'async', width: doc.width, height: doc.rows[image] }));
+        this.patches.set(key, node);
+      }
+      // Like the slices, a piece reaches a little below the next one.
+      const shown = height + (y + height < plan.height ? 2 : 0);
+      node.style.setProperty('left', percent(x - plan.left, plan.width));
+      node.style.setProperty('width', percent(w, plan.width));
+      node.style.setProperty('top', percent(y, plan.height));
+      node.style.setProperty('height', percent(shown, plan.height));
+      const [picture, ...old] = [...node.children] as HTMLElement[];
+      old.forEach((o) => o.remove());
+      if (empty) return node;
+      picture.style.setProperty('width', percent(plan.full, w));
+      picture.style.setProperty('transform', `translate(-${percent(x, plan.full)}, -${percent(from, doc.rows[image])})`);
+      node.append(...coverElements(covers, image, { x, y: from, w, h: shown }));
+      return node;
+    });
+    for (const key of this.patches.keys()) if (!used.has(key)) this.patches.delete(key);
+    return nodes;
   }
 
   /** Remembers what is in the middle of the screen. The function that comes back puts it there again. */
@@ -198,12 +227,17 @@ export class Preview {
       return;
     }
     if (!drawn) {
-      const slice = sliceAt(plan, end.y);
-      if (!slice) return;
-      const [x, y] = [end.x + plan.left, end.y - slice.y + slice.from];
-      const cover = this.covers.find((c) => c.image === slice.image && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
+      const patch = patchAt(plan, end.x, end.y);
+      if (patch?.empty) {
+        this.events.tapNothing();
+        return;
+      }
+      const piece = patch ?? sliceAt(plan, end.y);
+      if (!piece) return;
+      const [x, y] = [end.x + plan.left, end.y - piece.y + piece.from];
+      const cover = this.covers.find((c) => c.image === piece.image && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h);
       if (cover) this.events.tapCover(cover);
-      else this.events.tapSpot({ image: slice.image, rect: { x, y, w: 0, h: 0 } }, event.clientX, event.clientY);
+      else this.events.tapSpot({ image: piece.image, rect: { x, y, w: 0, h: 0 } }, event.clientX, event.clientY);
       return;
     }
     const from = this.at({ clientX: start.x, clientY: start.y } as PointerEvent);
@@ -220,12 +254,48 @@ export class Preview {
 
 /** Translates an area of the finished picture into areas of the screenshots it is made of. */
 export function placesIn(plan: Plan, area: Rect): Place[] {
-  return plan.slices.flatMap(({ image, from, to, y }) => {
-    const top = Math.max(area.y, y);
-    const bottom = Math.min(area.y + area.h, y + to - from);
-    if (bottom - top < 1 || area.w < 1) return [];
-    return [{ image, rect: { x: Math.round(area.x + plan.left), y: Math.round(top - y + from), w: Math.round(area.w), h: Math.round(bottom - top) } }];
+  const [left, right] = [area.x + plan.left, area.x + plan.left + area.w];
+  const part = (image: number, x0: number, x1: number, top: number, bottom: number, shift: number): Place[] =>
+    bottom - top < 1 || x1 - x0 < 1 ? [] : [{ image, rect: { x: Math.round(x0), y: Math.round(top + shift), w: Math.round(x1 - x0), h: Math.round(bottom - top) } }];
+  const slices = plan.slices.flatMap(({ image, from, to, y }) => {
+    const [top, bottom] = [Math.max(area.y, y), Math.min(area.y + area.h, y + to - from)];
+    // What is below a column that is drawn over the slice was not meant.
+    const over = plan.patches.filter((p) => p.y < bottom && p.y + p.h > top);
+    const x0 = Math.max(left, ...over.filter((p) => p.x === 0).map((p) => p.w));
+    const x1 = Math.min(right, ...over.filter((p) => p.x > 0).map((p) => p.x));
+    return part(image, x0, x1, top, bottom, from - y);
   });
+  const patches = plan.patches.flatMap((p) => (p.empty ? [] : part(p.image, Math.max(left, p.x), Math.min(right, p.x + p.w), Math.max(area.y, p.y), Math.min(area.y + area.h, p.y + p.h), p.from - p.y)));
+  return [...slices, ...patches];
+}
+
+/** Everything that is hidden within an area of a screenshot, placed in an element that shows this area. */
+function coverElements(covers: Cover[], image: number, area: Rect): HTMLElement[] {
+  return covers
+    .filter((c) => c.image === image && c.y < area.y + area.h && c.y + c.h > area.y && c.x < area.x + area.w && c.x + c.w > area.x)
+    .map((cover) => {
+      const node = coverElement(cover);
+      node.style.setProperty('left', percent(cover.x - area.x, area.w));
+      node.style.setProperty('width', percent(cover.w, area.w));
+      node.style.setProperty('top', percent(cover.y - area.y, area.h));
+      node.style.setProperty('height', percent(cover.h, area.h));
+      return node;
+    });
+}
+
+/** One row of a screenshot, which the browser draws out to any height. */
+function emptyRow(url: string, full: number, { x, w, from }: Patch): HTMLCanvasElement {
+  const canvas = h('canvas', { width: w, height: 1 });
+  const image = new Image();
+  image.src = url;
+  void image.decode().then(
+    () => {
+      const scale = image.naturalWidth / full;
+      canvas.getContext('2d')!.drawImage(image, x * scale, from * scale, w * scale, 1, 0, 0, w, 1);
+    },
+    () => {},
+  );
+  return canvas;
 }
 
 function coverElement(cover: Cover): HTMLElement {

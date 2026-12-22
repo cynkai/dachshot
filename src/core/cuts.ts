@@ -4,17 +4,24 @@ import type { Strip } from './types.ts';
 /** How much would be damaged by cutting the result above each row: 0 for empty rows. */
 export function cutCosts(plan: Plan, strips: ByImage<Strip>): Float32Array {
   const costs = new Float32Array(plan.height);
-  for (const { image, from, to, y } of plan.slices) {
-    const { cols, data } = strips[image];
-    for (let row = from; row < to; row++) {
-      let busy = 0;
-      for (let i = row * cols + 1, stop = (row + 1) * cols; i < stop; i++) {
+  const add = (image: number, from: number, y: number, rows: number, first: number, last: number): void => {
+    const { cols, group, data } = strips[image];
+    const [x0, x1] = [Math.max(1, Math.round(first / group)), Math.min(cols, Math.round(last / group))];
+    for (let row = 0; row < rows; row++) {
+      for (let i = (from + row) * cols + x0, stop = (from + row) * cols + x1; i < stop; i++) {
         const g = data[i] - data[i - 1];
-        if (g > 10 || g < -10) busy++;
+        if (g > 10 || g < -10) costs[y + row]++;
       }
-      costs[y + row - from] = busy;
     }
+  };
+  for (const { image, from, to, y } of plan.slices) {
+    // Below a column that is drawn over it, a slice cannot be seen.
+    const over = plan.patches.filter((p) => p.y >= y && p.y < y + to - from);
+    const first = Math.max(0, ...over.filter((p) => p.x === 0).map((p) => p.w));
+    const last = Math.min(plan.full, ...over.filter((p) => p.x > 0).map((p) => p.x));
+    add(image, from, y, to - from, first, last);
   }
+  for (const { image, from, y, h, x, w, empty } of plan.patches) if (!empty) add(image, from, y, h, x, x + w);
   return costs;
 }
 

@@ -556,6 +556,12 @@ body[data-stage='empty'] .dog {
   -webkit-touch-callout: none;
 }
 
+.patch canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .mark {
   position: absolute;
   left: 0;

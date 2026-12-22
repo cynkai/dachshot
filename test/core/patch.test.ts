@@ -5,6 +5,7 @@ import { findSame, makePatch, pick, searchable } from '../../src/core/patch.ts';
 import { buildPlan } from '../../src/core/plan.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, fill, line, random, withNoise } from '../pictures.ts';
+import { NO_COLUMNS } from '../../src/core/sides.ts';
 
 /** A chat with three people. Person 1 writes at 60, 360 and 560. */
 function chat(): Pixels {
@@ -121,7 +122,7 @@ describe('finding the same thing again', () => {
 
 describe('covers', () => {
   const cover: Cover = { image: 0, x: 10, y: 20, w: 40, h: 16, group: 3, style: 'mosaic', tone: [120, 130, 140] };
-  const plan = buildPlan(100, [80, 80], [0, 1], [{ upper: 0, lower: 1, offset: 40, seam: 60, confidence: 'exact', alternatives: [] }], [NO_BARS, NO_BARS], { topBar: true, bottomBar: true, marks: true });
+  const plan = buildPlan(100, [80, 80], [0, 1], [{ upper: 0, lower: 1, offset: 40, seam: 60, confidence: 'exact', alternatives: [], still: NO_COLUMNS }], [NO_BARS, NO_BARS], { topBar: true, bottomBar: true, marks: true, columns: true });
   const paint = (covers: Cover[], band: number): Uint8ClampedArray => {
     const out = new Uint8ClampedArray(plan.width * plan.height * 4).fill(255);
     for (let y = 0; y < plan.height; y += band) {

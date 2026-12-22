@@ -3,8 +3,9 @@ import { coversFor, type Hidden, paintCovers, SOLID, withoutImage } from '../../
 import type { Join } from '../../src/core/layout.ts';
 import { paintMark } from '../../src/core/mark.ts';
 import { type Arrangement, buildPlan } from '../../src/core/plan.ts';
+import { NO_COLUMNS } from '../../src/core/sides.ts';
 
-const join = (upper: number, lower: number, offset: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset, seam: offset + 200, confidence, alternatives: [] });
+const join = (upper: number, lower: number, offset: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset, seam: offset + 200, confidence, alternatives: [], still: NO_COLUMNS });
 
 /** Three screens of 1000 rows with a bar of 100 rows above and 50 rows below; each starts 300 rows after the last. */
 const bar = { top: 100, bottom: 50, softTop: 0, softBottom: 0 };
@@ -14,7 +15,7 @@ const spots = (list: { image: number; y: number }[]): [number, number][] => list
 
 describe('coversFor', () => {
   it('covers the same spot on every screenshot that shows it', () => {
-    expect(spots(coversFor([hidden(2, 500)], arrangement))).toEqual([
+    expect(spots(coversFor([hidden(2, 500)], 100, arrangement))).toEqual([
       [1, 800],
       [2, 500],
       [3, 200],
@@ -22,12 +23,12 @@ describe('coversFor', () => {
   });
 
   it('leaves out screenshots on which a bar is in the way', () => {
-    expect(spots(coversFor([hidden(1, 300)], arrangement))).toEqual([[1, 300]]);
+    expect(spots(coversFor([hidden(1, 300)], 100, arrangement))).toEqual([[1, 300]]);
   });
 
   it('does not reach across a gap', () => {
     const apart = { ...arrangement, joins: [join(1, 2, 300, 'none'), join(2, 3, 300)] };
-    expect(spots(coversFor([hidden(2, 500)], apart))).toEqual([
+    expect(spots(coversFor([hidden(2, 500)], 100, apart))).toEqual([
       [2, 500],
       [3, 200],
     ]);
@@ -35,13 +36,13 @@ describe('coversFor', () => {
 
   it('does not cover one spot twice', () => {
     const twice: Hidden = { ...hidden(1, 800), places: [...hidden(1, 800).places, ...hidden(2, 500).places] };
-    expect(coversFor([twice], arrangement)).toHaveLength(3);
+    expect(coversFor([twice], 100, arrangement)).toHaveLength(3);
   });
 });
 
 describe('withoutImage', () => {
   it('keeps a spot hidden when the screenshot it was tapped on goes', () => {
-    const rest = withoutImage([hidden(2, 500)], 2, arrangement);
+    const rest = withoutImage([hidden(2, 500)], 2, 100, arrangement);
     const spotsLeft = rest[0].places.map((p) => ({ image: p.image, y: p.rect.y }));
     expect(spots(spotsLeft)).toEqual([
       [1, 800],
@@ -53,8 +54,8 @@ describe('withoutImage', () => {
 describe('paintCovers', () => {
   it('leaves nothing of what is hidden, however the picture is cut into bands', () => {
     const width = 100;
-    const plan = buildPlan(width, arrangement.rows, arrangement.order, arrangement.joins, arrangement.bars, { topBar: true, bottomBar: true, marks: true });
-    const covers = coversFor([hidden(2, 500)], arrangement);
+    const plan = buildPlan(width, arrangement.rows, arrangement.order, arrangement.joins, arrangement.bars, { topBar: true, bottomBar: true, marks: true, columns: true });
+    const covers = coversFor([hidden(2, 500)], 100, arrangement);
     const whole = new Uint8ClampedArray(width * plan.height * 4).fill(200);
     paintCovers(whole, plan, covers, 0, plan.height);
     const banded = new Uint8ClampedArray(width * plan.height * 4).fill(200);

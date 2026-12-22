@@ -12,6 +12,14 @@ export const DEVICES = [
   { width: 375, height: 667, dpr: 2 },
   { width: 412, height: 915, dpr: 2.625 },
 ];
+/** Computers and tablets, for screens that have something beside the content. */
+export const WIDE = [
+  { width: 1280, height: 720, dpr: 2 },
+  { width: 1440, height: 900, dpr: 1 },
+  { width: 1920, height: 1080, dpr: 1 },
+  { width: 1180, height: 820, dpr: 2 },
+  { width: 1024, height: 1366, dpr: 2 },
+];
 export const TREATMENTS = ['png', 'jpeg', 'messenger', 'gap'] as const;
 
 export interface Truth {
@@ -24,6 +32,8 @@ export interface Truth {
   top: number;
   bottom: number;
   height: number;
+  /** Width of the columns at both sides that stay where they are. */
+  sides?: { left: number; right: number };
   /** The same for every single file, where bars come and go. */
   tops?: number[];
   bottoms?: number[];
@@ -76,7 +86,8 @@ async function main(): Promise<void> {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       const r = rng(seed * 31337 + SCENARIOS.indexOf(scenario));
-      const device = DEVICES[Math.floor(r() * DEVICES.length)];
+      const devices = ['docs', 'split', 'files'].includes(scenario) ? WIDE : DEVICES;
+      const device = devices[Math.floor(r() * devices.length)];
       const treatment = TREATMENTS[(seed + SCENARIOS.indexOf(scenario)) % TREATMENTS.length];
       const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr });
       const page = await context.newPage();
@@ -85,7 +96,9 @@ async function main(): Promise<void> {
         const s = document.getElementById('scroll')!;
         const top = document.getElementById('top')!.getBoundingClientRect();
         const bottom = document.getElementById('bottom')!.getBoundingClientRect();
-        return { max: s.scrollHeight - s.clientHeight, top: top.bottom, bottom: innerHeight - bottom.top };
+        const side = (id: string): number => document.getElementById(id)?.getBoundingClientRect().width ?? 0;
+        // Without a bar at the bottom, there is nothing to measure.
+        return { max: s.scrollHeight - s.clientHeight, top: top.bottom, bottom: bottom.height > 0 ? innerHeight - bottom.top : 0, left: side('left'), right: side('right') };
       });
       let clean = device.height - info.top - info.bottom;
       const count = 4 + Math.floor(r() * 2);
@@ -102,9 +115,11 @@ async function main(): Promise<void> {
             const b = document.getElementById('bar')!;
             b.style.display = bar ? 'block' : 'none';
             b.style.top = `${110 + ((p as number) / el.scrollHeight) * 560}px`;
-            return { pos: el.scrollTop, top: document.getElementById('top')!.getBoundingClientRect().bottom, bottom: innerHeight - document.getElementById('bottom')!.getBoundingClientRect().top };
+            const lower = document.getElementById('bottom')!.getBoundingClientRect();
+            return { pos: el.scrollTop, top: document.getElementById('top')!.getBoundingClientRect().bottom, bottom: lower.height > 0 ? innerHeight - lower.top : 0 };
           },
-          [Math.round(pos * device.dpr) / device.dpr, i, seed, r() < 0.5] as const,
+          // File managers scroll by whole rows.
+          [scenario === 'files' ? Math.round(pos / 28) * 28 : Math.round(pos * device.dpr) / device.dpr, i, seed, r() < 0.5] as const,
         );
         pos = actual.pos;
         clean = device.height - actual.top - actual.bottom;
@@ -127,6 +142,7 @@ async function main(): Promise<void> {
         bottom: info.bottom * device.dpr * scale,
         height: Math.round(device.height * device.dpr * scale),
       };
+      if (info.left + info.right > 0) truth.sides = { left: info.left * device.dpr * scale, right: info.right * device.dpr * scale };
       if (raw.some((s) => s.top !== info.top * device.dpr || s.bottom !== info.bottom * device.dpr)) Object.assign(truth, { tops: raw.map((s) => s.top * scale), bottoms: raw.map((s) => s.bottom * scale) });
       writeFileSync(join(dir, 'truth.json'), JSON.stringify(truth));
       await context.close();
