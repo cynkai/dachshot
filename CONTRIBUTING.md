@@ -30,7 +30,8 @@ A few rules keep the project what it is:
 If you change `src/core`, measure before and after:
 
 ```sh
-npm run bench               # draws 120 sequences the first time, then measures joins
+npm run bench               # draws 120 sequences the first time, then measures joins, in order and shuffled
+node bench/many.ts          # thirty screenshots of one page at a time
 node bench/hide.ts 1 60     # names and profile pictures
 ```
 

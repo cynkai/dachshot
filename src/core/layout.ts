@@ -33,6 +33,8 @@ const WINDOW = 6;
 const COMPARE_ALL_UP_TO = 16;
 /** Of many images, those that look most like a loose end are compared with it. Its real neighbour is almost always among them. */
 const LIKELY = 10;
+/** How much better than any other a weak link has to be. */
+const AHEAD = 1.5;
 
 export class Aligner {
   readonly images: Prepared[];
@@ -81,6 +83,10 @@ export class Aligner {
     let sections = this.connect(links);
     if (sections.length > 1 && !all) {
       this.linkLooseEnds(links, sections, (share) => progress(0.7 + share * 0.3));
+      sections = this.connect(links);
+    }
+    if (sections.length > 1) {
+      links.push(...this.weakLinks(sections));
       sections = this.connect(links);
     }
     const duplicates: number[] = [];
@@ -142,6 +148,25 @@ export class Aligner {
       }
       progress(0.3 + (++done / likely.size) * 0.7);
     }
+  }
+
+  /**
+   * Sections that probably continue each other, although the overlap is too small to be certain. Only
+   * taken when no other section fits either end nearly as well. A person is asked to look at them.
+   */
+  private weakLinks(sections: Place[][]): Link[] {
+    const found: Link[] = [];
+    for (const above of sections) {
+      for (const below of sections) {
+        if (above === below) continue;
+        const [a, b] = [above[above.length - 1].image, below[0].image];
+        if (!this.cache.has(a < b ? keyOf(a, b) : keyOf(b, a))) continue;
+        const result = this.match(a, b);
+        if (!result.best || result.best.offset <= 0 || grade(result, this.images[a], this.images[b], true) === 'none') continue;
+        found.push({ a, b, match: result.best, confidence: 'check' });
+      }
+    }
+    return found.filter((l) => found.every((other) => other === l || (other.a !== l.a && other.b !== l.b) || l.match.score > other.match.score * AHEAD));
   }
 
   /** Neighbours may owe their places to other images in between. What the two say themselves is a pixel more exact. */
@@ -337,7 +362,7 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
     parent[i] = root;
     return root;
   };
-  const rank = (l: Link): number => (l.confidence === 'exact' ? 1e9 : 0) + (l.b - l.a === 1 ? 1e6 : 0) + l.match.score;
+  const rank = (l: Link): number => (l.confidence === 'exact' ? 1e9 : 0) + l.match.score;
   for (const { a, b, match } of [...links].sort((p, q) => rank(q) - rank(p))) {
     const ra = find(a);
     const rb = find(b);

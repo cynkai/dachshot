@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "bench": "node bench/render.ts dev 1 10 && node bench/run.ts dev",
+    "bench": "node bench/render.ts dev 1 10 && node bench/run.ts dev && node bench/run.ts dev '' shuffled",
     "pictures": "node scripts/icons.ts && node scripts/pictures.ts"
   },
   "devDependencies": {

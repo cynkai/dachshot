@@ -33,15 +33,16 @@ Measured on test screens that played no part in the development:
 
 | | |
 |---|---|
-| Neighbours joined in the right place, to within a pixel or two, or rightly shown as a gap | 413 of 422 |
+| Overlaps found, and joined to within a pixel or two | 385 of 392 |
+| The same after shuffling the screenshots | 383 of 392 |
+| Overlaps of a tenth of the screen or more | 349 of 351 |
 | Wrong joins that were called certain | **0** |
-| Joins that you would be asked to check | 55, of which 53 were right |
-| Overlaps of a fifth of the screen or more that were found | 285 of 287 |
+| Joins that you would be asked to check | 63, of which 58 were right |
 | Identical profile pictures found after tapping one | 753 of 753 |
 | Identical names found after tapping one | 771 of 775 |
 | Other names hidden by mistake | 5 of 6,081 |
 
-These screens are generated: chats, lists, articles, code and tables, as PNG, as JPEG, and shrunk and compressed like in a messenger. Real screenshots will be a little messier. So far Dachshot was tried in Chromium and in Safari's engine on a Mac, but not on a wide range of phones. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
+These are 120 generated sequences of chats, lists, articles, code and tables, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. Real screenshots will be a little messier. So far Dachshot was tried in Chromium and in Safari's engine on a Mac, but not on a wide range of phones. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 
 On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels are joined in about 5 seconds in Chromium and 9 in Safari's engine, and saved in 2.
 

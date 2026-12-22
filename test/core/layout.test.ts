@@ -32,6 +32,15 @@ describe('arranging screenshots', () => {
     expect(layout.joins.every((j) => j.confidence === 'exact')).toBe(true);
   });
 
+  test('finds overlaps that are too small to be certain, in any order, and asks for a look', () => {
+    // 530 rows of 640 are content, so that 30 of them are shared.
+    const scrolls = [1500, 0, 2500, 500, 2000, 1000];
+    const layout = align(scrolls.map(shot)).arrange();
+    expect(layout.order.map((i) => scrolls[i])).toEqual([0, 500, 1000, 1500, 2000, 2500]);
+    expect(layout.joins.map((j) => j.offset)).toEqual([500, 500, 500, 500, 500]);
+    expect(layout.joins.every((j) => j.confidence === 'check')).toBe(true);
+  });
+
   test('says so when a part of the page is missing', () => {
     const layout = align([0, 380, 2000, 2350].map(shot)).arrange();
     expect(layout.order).toEqual([0, 1, 2, 3]);
