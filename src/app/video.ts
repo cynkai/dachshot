@@ -42,8 +42,9 @@ export async function framesOf(file: Blob, signal: AbortSignal, progress: (value
 async function pick(film: Film, mayPlay: boolean, progress: (value: number) => void): Promise<Frames> {
   const pictures = new Map<number, Blob>();
   const take = async (time: number, share: number): Promise<Strip> => {
-    const strip = await film.at(time);
-    pictures.set(time, await film.picture());
+    await film.at(time);
+    const { blob, strip } = await film.picture();
+    pictures.set(time, blob);
     progress(0.8 + 0.2 * share);
     return strip;
   };
@@ -153,12 +154,13 @@ class Film {
     return this.copy();
   }
 
-  /** The current frame in full size. */
-  async picture(): Promise<Blob> {
+  /** The current frame in full size, and a small copy of exactly that. */
+  async picture(): Promise<{ blob: Blob; strip: Strip }> {
     this.large.getContext('2d')!.drawImage(this.video, 0, 0);
+    const strip = this.copy(this.large);
     const blob = await new Promise<Blob | null>((resolve) => this.large.toBlob(resolve, 'image/jpeg', 0.95));
     if (!blob) throw new Error('The browser could not keep a picture');
-    return blob;
+    return { blob, strip };
   }
 
   /** Plays on from a given time and hands out frames until the end, or until nothing moves on any more. */
@@ -215,9 +217,9 @@ class Film {
     }
   }
 
-  private copy(): Strip {
+  private copy(source: HTMLVideoElement | HTMLCanvasElement = this.video): Strip {
     const { small, pen } = this;
-    pen.drawImage(this.video, 0, 0, small.width, small.height);
+    pen.drawImage(source, 0, 0, small.width, small.height);
     return toStrip(pen.getImageData(0, 0, small.width, small.height), GROUP);
   }
 

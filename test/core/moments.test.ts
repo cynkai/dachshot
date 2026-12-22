@@ -139,7 +139,7 @@ describe('chooseMoments', () => {
   });
 
   // By how many seconds the browser is wrong about the times of the pictures that it shows while playing.
-  it.each([-0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2])('takes the right pictures when their times are off by %s', async (late) => {
+  it.each([-0.4, -0.2, -0.13, -0.05, 0, 0.05, 0.13, 0.2, 0.4])('takes the right pictures when their times are off by %s', async (late) => {
     const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);
     const ys = (await run(4.5, (t) => at(y(t)), 0.2, late)).times.map(y);
     expect([ys[0], ys.at(-1)]).toEqual([0, 2100]);
@@ -153,6 +153,28 @@ describe('chooseMoments', () => {
     expect(Math.max(...steps)).toBeLessThanOrEqual(510);
   });
 
+  it('needs only a few looks when the times are off by a frame or two', async () => {
+    const y = path([1, 0], [1.6, 700], [2.4, 700], [3, 1500], [3.8, 1500], [4.3, 2100], [4.5, 2100]);
+    for (const [frames, most] of [[-1, 3], [1, 3], [-3, 7], [3, 7]]) {
+      const { times, extra } = await run(4.5, (t) => at(y(t)), 0.2, frames / 60);
+      expect(extra).toBeLessThanOrEqual(times.length * most);
+      expect([y(times[0]), y(times.at(-1)!)]).toEqual([0, 2100]);
+    }
+  });
+
+  it('ends where the page came to rest, even if nothing but an empty margin follows', async () => {
+    const end = 1500;
+    const whole = page(12, WIDTH, end + VISIBLE);
+    fill(whole, 0, whole.height - 40, WIDTH, 40, [255, 255, 255]);
+    const y = path([1, 0], [1.2, 500], [1.5, 1000], [2, end - 7], [2.2, end], [3.5, end]);
+    // A busy computer shows only a few frames of a recording that plays fast.
+    async function* frames(): AsyncGenerator<Frame> {
+      for (const time of [0, 0.5, 1.2, 1.5, 2, 3.5]) yield { time, strip: toStrip(screen(whole, Math.round(y(time)), HEIGHT, chrome), 1) };
+    }
+    const { times } = await chooseMoments(frames(), async (time) => toStrip(screen(whole, Math.round(y(time)), HEIGHT, chrome), 1));
+    expect(y(times.at(-1)!)).toBe(end);
+  });
+
   it('gives up when a picture cannot be found again', async () => {
     const y = path([1, 0], [2, 900], [3, 900]);
     async function* frames(): AsyncGenerator<Frame> {
@@ -164,10 +186,11 @@ describe('chooseMoments', () => {
 
   it('looks more closely only where the page moves fast', async () => {
     const slow = await run(5, (t) => at(path([1, 0], [2, 500], [3, 500], [4, 1000])(t)));
-    expect(slow.extra).toBe(0);
+    // Once for every picture, to be sure that it is the right one.
+    expect(slow.extra).toBe(slow.times.length);
     const fast = await run(3, (t) => at(path([1, 0], [1.5, 2600], [3, 2600])(t)));
-    expect(fast.extra).toBeGreaterThan(0);
-    expect(fast.extra).toBeLessThan(20);
+    expect(fast.extra).toBeGreaterThan(fast.times.length);
+    expect(fast.extra).toBeLessThan(fast.times.length + 20);
   });
 
   it('copes with frames that come irregularly', async () => {

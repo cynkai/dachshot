@@ -9,12 +9,14 @@ const RESTING_STEP = 0.78;
 const MOVING_STEP = 0.6;
 /** Screens that are kept to find out where the bars are. */
 const SAMPLES = 10;
-/** Seconds between two frames, and how many of them a browser can be wrong about the time of a picture. */
+/** Seconds between two frames, and where to look for a picture whose time is wrong: mostly it is the next frame but one. */
 const FRAME = 1 / 60;
-const FRAMES_OFF = 18;
+const FRAMES_OFF = [0, 1, 2, 3, 4, 6, 9, 13, 19, 28, 40];
 /** Part of the screen by which a picture may be off at most, and by how much it may be off without looking for a better one. */
 const TOLERANCE = 0.05;
 const NEAR = 0.01;
+/** Part of the screen by which two pictures may be apart so that one can tell which of them is further down. */
+const REACH = 0.4;
 
 /** The screen at one second of the recording. A small copy of it is enough. */
 export interface Frame {
@@ -101,7 +103,7 @@ export async function chooseMoments(
     for (const [n, one] of chosen.entries()) {
       const share = (k + (n + 1) / chosen.length) / scrolled.length;
       const isEnd = n === 0 || n === chosen.length - 1;
-      times.push(await find(one, bars, isEnd, (time) => take(time, share)));
+      times.push(await find(one, bars, isEnd, look, (time) => take(time, share)));
     }
   }
   const still = scenes.filter(({ looks, samples }) => samples.length === 1 && looks[looks.length - 1].time - looks[0].time >= 1).length;
@@ -112,17 +114,39 @@ export async function chooseMoments(
  * Takes the picture of a chosen look, if need be some frames later or earlier. Between two others a
  * few rows do not matter. At both ends of the page nothing else shows what is missing.
  */
-async function find(wanted: Look, bars: Bars, isEnd: boolean, take: (time: number) => Promise<Strip>): Promise<number> {
-  let closest: { time: number; off: number } | undefined;
-  for (let k = 0; k <= FRAMES_OFF * 2; k++) {
-    const time = Math.max(0, wanted.time + FRAME * (k > FRAMES_OFF ? FRAMES_OFF - k : k));
-    const off = rowsOff(rowLight(await take(time)), wanted.light, bars);
-    if (off === null) continue;
-    if (off <= (isEnd ? 0 : wanted.light.length * NEAR)) return time;
-    if (!closest || off < closest.off) closest = { time, off };
+async function find(wanted: Look, bars: Bars, isEnd: boolean, look: (time: number) => Promise<Strip>, take: (time: number) => Promise<Strip>): Promise<number> {
+  const enough = isEnd ? 0 : wanted.light.length * NEAR;
+  const timeOf = (frame: number): number => Math.max(0, wanted.time + FRAME * frame);
+  const offIn = (strip: Strip): number | null => rowsBetween(wanted.light, rowLight(strip), bars);
+  /** Rows by which the page is further down than wanted, for every frame that was looked at. */
+  const seen = new Map<number, number>();
+  const probe = async (frame: number): Promise<boolean> => {
+    let off = offIn(await look(timeOf(frame)));
+    // In the end, the picture itself counts.
+    if (off !== null && Math.abs(off) <= enough) off = offIn(await take(timeOf(frame)));
+    if (off === null) return false;
+    seen.set(frame, off);
+    return Math.abs(off) <= enough;
+  };
+  for (const step of FRAMES_OFF) {
+    for (const side of step === 0 ? [0] : [1, -1]) {
+      let far = step * side;
+      if (await probe(far)) return timeOf(far);
+      // Has the page passed the place since the last frame on this side? Then it is somewhere in between.
+      let near = side * FRAMES_OFF[FRAMES_OFF.indexOf(step) - 1];
+      while (Math.abs(far - near) > 1 && (seen.get(near) ?? 0) * (seen.get(far) ?? 0) < 0) {
+        const middle = Math.round((near + far) / 2);
+        if (await probe(middle)) return timeOf(middle);
+        if ((seen.get(middle) ?? 0) * seen.get(far)! < 0) near = middle;
+        else far = middle;
+      }
+    }
   }
-  if (!closest) throw new Error('The recording did not show the same picture again');
-  return closest.time;
+  // The page may have passed that place between two frames. Then the closest one has to do.
+  const [closest] = [...seen].sort(([, a], [, b]) => Math.abs(a) - Math.abs(b));
+  const off = closest ? offIn(await take(timeOf(closest[0]))) : null;
+  if (off === null || Math.abs(off) > wanted.light.length * TOLERANCE) throw new Error('The recording did not show the same picture again');
+  return timeOf(closest[0]);
 }
 
 function begin(time: number, strip: Strip): Scene {
@@ -184,23 +208,24 @@ function rowLight({ cols, rows, data }: Strip): Uint8Array {
   return light;
 }
 
-/** By how many rows two screens are apart that show about the same part of a page, or `null` if they do not. */
-function rowsOff(a: Uint8Array, b: Uint8Array, bars: Bars): number | null {
-  const reach = Math.round(b.length * TOLERANCE);
-  const [from, to] = [bars.top + reach, b.length - bars.bottom - reach];
+/** By how many rows screen `b` is further down the page than screen `a`, or `null` when they do not show the same part of it. */
+function rowsBetween(a: Uint8Array, b: Uint8Array, bars: Bars): number | null {
+  const [top, end] = [bars.top, a.length - bars.bottom];
+  const reach = Math.round((end - top) * REACH);
   let least = Infinity;
-  let off = 0;
+  let moved = 0;
   for (let rows = 0; rows <= reach && least > 0; rows++) {
-    for (const shift of [rows, -rows]) {
+    for (const by of [rows, -rows]) {
       let apart = 0;
-      for (let y = from; y < to; y++) apart += Math.abs(a[y + shift] - b[y]);
-      if (apart < least) [least, off] = [apart, rows];
+      const [from, to] = [Math.max(top, top + by), Math.min(end, end + by)];
+      for (let y = from; y < to; y++) apart += Math.abs(a[y] - b[y - by]);
+      if (apart / (to - from) < least) [least, moved] = [apart / (to - from), by];
     }
   }
   // As a measure: what a movement by three rows would do to this screen.
   let threeRows = 0;
-  for (let y = from; y < to - 3; y++) threeRows += Math.abs(b[y] - b[y + 3]);
-  return least <= threeRows * 0.6 + (to - from) * 0.5 ? off : null;
+  for (let y = top; y < end - 3; y++) threeRows += Math.abs(a[y] - a[y + 3]);
+  return least <= (threeRows / (end - top)) * 0.6 + 0.5 ? moved : null;
 }
 
 function markedRows({ cols, rows, data }: Strip): Uint8Array {
@@ -249,10 +274,13 @@ function choose(looks: Look[], bars: Bars): Look[] {
     const below = views.filter((v) => v.y > current.y + 1);
     if (below.length === 0) break;
     const near = below.filter((v) => v.y <= current.y + height * (v.rest > 0 ? RESTING_STEP : MOVING_STEP));
-    const finishing = near.filter((v) => v.end >= end - 2);
+    // When nothing is that near, the next look has to do, or one a few rows further down where the page came to rest.
+    const next = Math.min(...below.map((v) => v.y));
+    const possible = near.length > 0 ? near : below.filter((v) => v.y <= next + height * TOLERANCE);
+    const finishing = possible.filter((v) => v.end >= end - 2);
     // Not too small a step just because the page happened to rest there.
-    const far = near.filter((v) => v.y >= current.y + height * 0.25);
-    current = finishing.length > 0 ? steadiest(finishing) : near.length > 0 ? farthest(far.length > 0 ? far : near) : below.reduce((a, b) => (b.y < a.y ? b : a));
+    const far = possible.filter((v) => v.y >= current.y + height * 0.25);
+    current = finishing.length > 0 ? steadiest(finishing) : farthest(far.length > 0 ? far : possible);
     chosen.push(current.look);
   }
   return chosen;
