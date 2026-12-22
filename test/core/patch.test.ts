@@ -75,6 +75,32 @@ describe('finding the same thing again', () => {
     expect(rows(findSame(searchable(image), patch))).toEqual([1, 4]);
   });
 
+  describe('in a list of initials on plain colours', () => {
+    /** Rows of 40 pixels: the letter is one of two shapes. */
+    const people: [[number, number, number], 'L' | 'T'][] = [[[200, 110, 70], 'L'], [[200, 110, 70], 'T'], [[70, 150, 200], 'L'], [[200, 110, 70], 'L'], [[70, 150, 200], 'T'], [[200, 110, 70], 'T']];
+    const list = blank(800, 1700);
+    fill(list, 0, 0, 800, 1700, [236, 240, 244]);
+    people.forEach(([color, letter], n) => {
+      const y = 100 + n * 200;
+      fill(list, 40, y, 110, 110, color);
+      fill(list, letter === 'L' ? 80 : 90, y + 35, 10, 40, [255, 255, 255]);
+      fill(list, 80, letter === 'L' ? y + 65 : y + 35, 30, 10, [255, 255, 255]);
+      fill(list, 180, y, 500, 90, [255, 255, 255]);
+    });
+    const patches = [0, 1, 2].map((n) => makePatch(list, { x: 40, y: 100 + n * 200, w: 110, h: 110 })!);
+
+    test('tells letters and colours apart', () => {
+      const found = patches.map((patch) => findSame(searchable(list), patch).map((r) => (r.y - 100) / 200));
+      expect(found).toEqual([[0, 3], [1, 5], [2]]);
+    });
+
+    test('rules empty areas out at first sight, light ones and dark ones', () => {
+      for (const { anchors, slack } of patches) {
+        for (let v = 0; v < 256; v++) expect(anchors.filter((a) => Math.abs(a.v - v) > slack).length).toBeGreaterThan(1);
+      }
+    });
+  });
+
   test('does not find a short name inside a longer one', () => {
     const names = blank(400, 200);
     line(names, random(3), 20, 20, 44, 14);

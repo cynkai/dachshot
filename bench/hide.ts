@@ -33,7 +33,12 @@ function chat(seed: number): string {
     ? ['#101214', '#2a2d31', '#eeeeee', pickOne(['#9aa0a6', '#c5c8cc'])]
     : [pickOne(['#ffffff', '#f2f3f5', '#b9ccdc']), pickOne(['#ffffff', '#eceff3']), '#17181a', pickOne(['#444b53', '#5f6770', '#1d1f22'])];
   const size = 11 + Math.floor(r() * 4);
+  // Half of the chats have photos, the other half what most apps show without one: an initial on a plain colour.
+  const initials = seed % 2 === 0;
+  const looks = names.map((name, who) => ({ letter: name[0], color: `hsl(${[14, 200, 288, 140][(who + seed) % 4]} 50% ${dark ? 42 : 52}%)` }));
+  const look = (who: number): number => (initials ? looks.findIndex((l) => l.letter === looks[who].letter && l.color === looks[who].color) : who);
   const picture = (who: number): string => {
+    if (initials) return looks[who].color;
     const q = rng(who * 7919 + seed);
     const dots = Array.from({ length: 5 }, () => `radial-gradient(circle at ${q() * 100}% ${q() * 100}%, hsl(${q() * 360} 60% ${30 + q() * 50}%) ${10 + q() * 20}%, transparent ${30 + q() * 20}%)`);
     return `${dots.join(',')}, hsl(${q() * 360} 40% 55%)`;
@@ -41,11 +46,11 @@ function chat(seed: number): string {
   const rows = Array.from({ length: 13 }, () => {
     const who = Math.floor(r() * names.length);
     const text = Array.from({ length: 1 + Math.floor(r() * 6) }, () => pickOne(WORDS)).join(' ');
-    return `<div class="row"><i data-kind="picture" data-who="${who}" style="background:${picture(who)}"></i><div><span class="name" data-kind="name" data-who="${who}">${names[who]}</span><p>${text}</p></div></div>`;
+    return `<div class="row"><i data-kind="picture" data-who="${look(who)}" style="background:${picture(who)}">${initials ? names[who][0] : ''}</i><div><span class="name" data-kind="name" data-who="${who}">${names[who]}</span><p>${text}</p></div></div>`;
   });
   return `<!doctype html><meta charset="utf-8"><style>
     body{margin:0;background:${ground};color:${ink};font:15px/1.4 system-ui,sans-serif;overflow:hidden;padding-top:${(r() * 8).toFixed(2)}px}
-    .row{display:flex;gap:8px;padding:0 10px;margin-bottom:${(9 + r() * 4).toFixed(2)}px} i{width:36px;height:36px;border-radius:${pickOne(['50%', '13px'])};flex:none}
+    .row{display:flex;gap:8px;padding:0 10px;margin-bottom:${(9 + r() * 4).toFixed(2)}px} i{width:36px;height:36px;border-radius:${pickOne(['50%', '13px'])};flex:none;display:grid;place-items:center;color:#fff;font:600 16px system-ui}
     .name{font-size:${size}px;color:${faint};font-weight:${pickOne([400, 500, 600])}} p{margin:2px 0 0;background:${bubble};border-radius:14px;padding:7px 11px;width:fit-content;max-width:230px}
   </style>${rows.join('')}`;
 }
@@ -61,7 +66,7 @@ async function main(): Promise<void> {
   const verbose = process.argv.includes('-v');
   const seeds = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const browser = await launch();
-  const total = new Map<string, { taps: number; aimed: number; same: number; hidden: number; other: number; wrong: number }>();
+  const total = new Map<string, { taps: number; aimed: number; same: number; hidden: number; other: number; wrong: number; slowest: number }>();
   const work = async (): Promise<void> => {
     for (let seed = seeds.shift(); seed !== undefined; seed = seeds.shift()) {
       const device = DEVICES[seed % DEVICES.length];
@@ -94,8 +99,8 @@ async function main(): Promise<void> {
         const all = real.filter((s) => s.kind === kind);
         for (const who of new Set(all.map((s) => s.who))) {
           const target = all.find((s) => s.who === who)!;
-          const key = `${kind.padEnd(8)} ${treatment}`;
-          const t = total.get(key) ?? { taps: 0, aimed: 0, same: 0, hidden: 0, other: 0, wrong: 0 };
+          const key = `${(kind === 'name' ? kind : seed % 2 === 0 ? 'initial' : 'photo').padEnd(8)} ${treatment}`;
+          const t = total.get(key) ?? { taps: 0, aimed: 0, same: 0, hidden: 0, other: 0, wrong: 0, slowest: 0 };
           total.set(key, t);
           t.taps++;
           const rect = pick(image, target.x + target.w / 2, target.y + target.h / 2);
@@ -105,7 +110,9 @@ async function main(): Promise<void> {
           }
           t.aimed++;
           const patch = makePatch(image, rect);
+          const started = performance.now();
           const hits = patch ? findSame(ready, patch) : [rect];
+          t.slowest = Math.max(t.slowest, performance.now() - started);
           for (const s of all) {
             const hit = hits.some((h) => covers(h, s));
             if (s === target) continue;
@@ -135,7 +142,7 @@ async function main(): Promise<void> {
   await Promise.all(Array.from({ length: 6 }, work));
   await browser.close();
   for (const [key, t] of [...total].sort()) {
-    console.log(`${key.padEnd(20)} tapped right ${t.aimed}/${t.taps}   same ones hidden ${t.hidden}/${t.same}   others hidden by mistake ${t.wrong}/${t.other}`);
+    console.log(`${key.padEnd(20)} tapped right ${t.aimed}/${t.taps}   same ones hidden ${t.hidden}/${t.same}   others hidden by mistake ${t.wrong}/${t.other}   slowest search ${t.slowest.toFixed(0)} ms`);
   }
 }
 

@@ -204,6 +204,22 @@ describe('hiding', () => {
       else expect(inkLeft(y), `the name at ${y}`).toBe(0);
     }
   });
+
+  it('finds an initial on a plain colour at once, in the sample of every language', async () => {
+    const found = await Promise.all(
+      ['en', 'ko', 'ja', 'zh'].map(async (language) => {
+        const page = await open({}, `?lang=${language}`);
+        await page.click('.drop .link');
+        await page.waitForSelector('body[data-stage=ready]');
+        await page.locator('.actions button').nth(2).click();
+        const width = Number.parseInt(await page.locator('.strip').evaluate((e) => (e as HTMLElement).style.aspectRatio));
+        await clickPicture(page, width * 0.084, width * 0.361);
+        await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
+        return Number(/\d+/.exec((await page.textContent('.toast p'))!));
+      }),
+    );
+    expect(found).toEqual([5, 5, 5, 5]);
+  });
 });
 
 it('reported no errors along the way', () => {

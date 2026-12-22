@@ -166,6 +166,11 @@ function area(b: Box): number {
   return wide(b) * tall(b);
 }
 
+interface Part extends Box {
+  /** Contrast: the sum of squared differences to the average colour. */
+  energy: number;
+}
+
 /** A piece of a screenshot that is searched for elsewhere. */
 export interface Patch {
   /** The part that gets hidden, relative to the part that is compared. */
@@ -174,10 +179,8 @@ export interface Patch {
   h: number;
   /** Smoothed colours, three values per pixel. */
   rgb: Float32Array;
-  /** The patch is compared in pieces about as wide as one letter, so that one different letter shows. */
-  pieces: number;
-  /** Contrast of every piece: the sum of squared differences to the average colour. */
-  energy: number[];
+  /** The patch is compared in parts about as wide as one letter, so that one different letter shows. */
+  parts: Part[];
   /** A few telling pixels that are checked first. */
   anchors: { x: number; y: number; v: number }[];
   /** How far an anchor may be off. */
@@ -202,43 +205,66 @@ export function makePatch(image: Pixels, rect: Rect): Patch | null {
       for (let c = 0; c < 3; c++) rgb[(row * w + col) * 3 + c] = (data[p + c + above] + 2 * data[p + c] + data[p + c + below]) / 4;
     }
   }
-  const mean = [0, 1, 2].map((c) => {
-    let sum = 0;
-    for (let i = c; i < rgb.length; i += 3) sum += rgb[i];
-    return sum / (w * h);
+  const mean = average(rgb, w, { x0: 0, x1: w, y0: 0, y1: h });
+  const count = Math.max(1, Math.round(w / (h * 0.9)));
+  const parts = Array.from({ length: count }, (_, k): Part => {
+    const box = { x0: Math.ceil((k * w) / count), x1: Math.ceil(((k + 1) * w) / count), y0: 0, y1: h };
+    return { ...box, energy: energy(rgb, w, box, mean) };
   });
-  const pieces = Math.max(1, Math.round(w / (h * 0.9)));
-  const energy = new Array<number>(pieces).fill(0);
-  for (let i = 0; i < rgb.length; i++) energy[Math.floor(((Math.floor(i / 3) % w) * pieces) / w)] += (rgb[i] - mean[i % 3]) ** 2;
-  const total = energy.reduce((sum, e) => sum + e, 0);
+  const total = parts.reduce((sum, part) => sum + part.energy, 0);
   // Too plain: less than the contrast of a single small letter.
   if (total < 150 * 40 * 40) return null;
-  // Empty pieces would make every speck look like a big difference.
-  for (let k = 0; k < pieces; k++) energy[k] = Math.max(energy[k], (total / pieces) * 0.6);
+  // Empty parts would make every speck look like a big difference.
+  for (const part of parts) part.energy = Math.max(part.energy, (total / count) * 0.6);
+  if (rect.w < rect.h * 1.3) {
+    // Profile pictures of two people can be the same but for the initial in the middle.
+    const side = (from: number, length: number): [number, number] => [Math.round(from + length * 0.2), Math.round(from + length * 0.8)];
+    const [x0, x1] = side(rect.x - x, rect.w);
+    const [y0, y1] = side(0, h);
+    const box = { x0, x1, y0, y1 };
+    parts.push({ ...box, energy: Math.max(energy(rgb, w, box, average(rgb, w, box)), area(box) * 3 * 20 * 20) });
+  }
 
   const light = new Float32Array(w * h);
   for (let i = 0; i < light.length; i++) light[i] = brightness(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
   const middle = brightness(mean[0], mean[1], mean[2]);
   const order = Array.from({ length: w * h }, (_, i) => i).sort((p, q) => Math.abs(light[q] - middle) - Math.abs(light[p] - middle));
-  const anchors: Patch['anchors'] = [];
-  for (let spacing = Math.max(w, h) / 5; anchors.length < 10 && spacing > 0.7; spacing /= 2) {
-    for (let k = 0; k < order.length * 0.25 && anchors.length < 10; k++) {
-      const ax = order[k] % w;
-      const ay = (order[k] - ax) / w;
-      if (anchors.every((p) => Math.hypot(p.x - ax, p.y - ay) >= spacing)) anchors.push({ x: ax, y: ay, v: light[order[k]] });
-    }
-  }
+  // Light and dark ones take turns. With light ones alone, every empty light area would pass the first check.
+  const bright = spread(order.filter((i) => light[i] > middle), w, h);
+  const dark = spread(order.filter((i) => light[i] <= middle), w, h);
+  const anchors = [0, 1, 2, 3, 4].flatMap((k) => [bright[k], dark[k]]).filter((i) => i !== undefined);
   const contrast = Math.abs(light[order[0]] - middle);
   return {
     inner: { x: rect.x - x, y: rect.y - y, w: rect.w, h: rect.h },
     w,
     h,
     rgb,
-    pieces,
-    energy,
-    anchors,
+    parts,
+    anchors: anchors.map((i) => ({ x: i % w, y: Math.floor(i / w), v: light[i] })),
     slack: Math.max(12, Math.min(52, contrast * 0.4)),
   };
+}
+
+function average(rgb: Float32Array, w: number, box: Box): number[] {
+  const sum = [0, 0, 0];
+  for (let y = box.y0; y < box.y1; y++) for (let x = box.x0; x < box.x1; x++) for (let c = 0; c < 3; c++) sum[c] += rgb[(y * w + x) * 3 + c];
+  return sum.map((v) => v / area(box));
+}
+
+function energy(rgb: Float32Array, w: number, box: Box, mean: number[]): number {
+  let sum = 0;
+  for (let y = box.y0; y < box.y1; y++) for (let x = box.x0; x < box.x1; x++) for (let c = 0; c < 3; c++) sum += (rgb[(y * w + x) * 3 + c] - mean[c]) ** 2;
+  return sum;
+}
+
+/** Takes up to five of the first quarter of the given pixels, as far apart as possible. */
+function spread(pixels: number[], w: number, h: number): number[] {
+  const taken: number[] = [];
+  const apart = (p: number, q: number): number => Math.hypot((p % w) - (q % w), Math.floor(p / w) - Math.floor(q / w));
+  for (let spacing = Math.max(w, h) / 3; taken.length < 5 && spacing > 0.7; spacing /= 2) {
+    for (let k = 0; k < pixels.length * 0.25 && taken.length < 5; k++) if (taken.every((p) => apart(p, pixels[k]) >= spacing)) taken.push(pixels[k]);
+  }
+  return taken;
 }
 
 function brightness(r: number, g: number, b: number): number {
@@ -329,23 +355,22 @@ export function findSame(image: Searchable, patch: Patch): Rect[] {
  * text between two pixel rows, so positions half a row up and down are tried as well.
  */
 export function compare(image: Searchable, patch: Patch, x: number, y: number, limit = 1): number {
-  const { w, h, rgb, pieces, energy } = patch;
+  const { w, h, rgb } = patch;
   const step = w * h > 12000 ? 2 : 1;
   const stride = image.width * 3;
   const data = image.rgb;
   let worst = [0, 0, 0];
-  for (let k = 0; k < pieces; k++) {
-    const from = Math.ceil((k * w) / pieces);
-    const to = Math.ceil(((k + 1) * w) / pieces);
+  for (const { x0, x1, y0, y1, energy } of patch.parts) {
+    const scale = (step * step) / energy;
     let same = 0;
     let higher = 0;
     let lower = 0;
-    for (let row = 0; row < h; row += step) {
+    for (let row = y0; row < y1; row += step) {
       const above = y + row > 0 ? -stride : 0;
       const below = y + row < image.height - 1 ? stride : 0;
-      let p = (y + row) * stride + (x + from) * 3;
-      let q = (row * w + from) * 3;
-      for (let col = from; col < to; col += step, p += step * 3, q += step * 3) {
+      let p = (y + row) * stride + (x + x0) * 3;
+      let q = (row * w + x0) * 3;
+      for (let col = x0; col < x1; col += step, p += step * 3, q += step * 3) {
         for (let c = 0; c < 3; c++) {
           const v = rgb[q + c];
           const here = data[p + c];
@@ -357,8 +382,8 @@ export function compare(image: Searchable, patch: Patch, x: number, y: number, l
           lower += l * l;
         }
       }
+      if (Math.min(same, higher, lower) * scale > limit) return 1;
     }
-    const scale = (step * step) / energy[k];
     worst = [Math.max(worst[0], same * scale), Math.max(worst[1], higher * scale), Math.max(worst[2], lower * scale)];
     if (Math.min(...worst) > limit) return 1;
   }
