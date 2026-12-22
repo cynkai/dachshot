@@ -8,7 +8,7 @@ import { button, h, icon } from './dom.ts';
 import { inNaturalOrder } from './files.ts';
 import { openJoinDialog } from './join-dialog.ts';
 import { t } from './language.ts';
-import { coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaled, scaledPlace, scaledTrim, type Shot, trimWithout } from './model.ts';
+import { coversOf, type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaled, scaledPlace, scaledTrim, type Shot, trimWithout, withoutHalves } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
 import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
@@ -355,13 +355,45 @@ export class App {
     }
   }
 
+  /** Hides every profile picture and every name in a chat. */
+  private hidePeople(): Promise<void> {
+    toast(t.searching, [], true);
+    return this.inTurn(async () => {
+      const doc = this.doc!;
+      const people = withoutHalves(await this.client.call('people', [doc.ids]), doc);
+      if (this.mode !== 'hide') return;
+      const covered = coversOf(doc);
+      const isNew = ({ image, rect }: Place): boolean => !covered.some((c) => c.image === image && Math.abs(c.x - rect.x) < rect.h * 0.4 && Math.abs(c.y - rect.y) < rect.h * 0.4);
+      const items = people.flatMap(({ faces, names, tone, nameTone }) =>
+        [
+          { places: faces.filter(isNew), tone },
+          { places: names.filter(isNew), tone: nameTone },
+        ]
+          .filter(({ places }) => places.length > 0)
+          .map((found): HiddenItem => ({ ...found, group: this.nextGroup++, style: this.style, origin: found.places[0], everywhere: true })),
+      );
+      if (items.length === 0) {
+        toast(people.length > 0 ? t.peopleHiddenAlready : t.nobody);
+        return;
+      }
+      this.commit({ ...doc, hidden: [...doc.hidden, ...items] });
+      toast(t.peopleHidden(people.length, this.countShown(items)), [{ label: t.undo, run: () => void this.undo() }]);
+    });
+  }
+
+  /** Number of covers that can be seen in the finished picture. */
+  private countShown(items: HiddenItem[]): number {
+    const doc = this.doc!;
+    const { slices } = planOf(doc);
+    return coversOf({ ...doc, hidden: items }).filter((c) => slices.some((s) => s.image === c.image && c.y < s.to && c.y + c.h > s.from)).length;
+  }
+
   /** Says how much is hidden, and lets the user take it back. */
   private offerToShow(group: number): void {
     const { doc } = this;
     const item = doc?.hidden.find((i) => i.group === group);
     if (!doc || !item) return;
-    const shown = planOf(doc).slices;
-    const count = coversOf({ ...doc, hidden: [item] }).filter((c) => shown.some((s) => s.image === c.image && c.y < s.to && c.y + c.h > s.from)).length;
+    const count = this.countShown([item]);
     const replace = (next: HiddenItem[]): Promise<void> => this.change((d) => ({ ...d, hidden: d.hidden.flatMap((i) => (i.group === group ? next : [i])) }));
     const actions = [
       {
@@ -545,6 +577,7 @@ export class App {
       'div',
       { class: 'tools' },
       h('p', {}, touch ? t.hideHint : t.hideHintMouse),
+      button(t.hidePeople, { icon: 'people', onclick: () => void this.hidePeople() }),
       h('div', { class: 'row' }, h('fieldset', { class: 'choices choices-style' }, ...styles), button(t.done, { class: 'primary', icon: 'check', onclick: () => this.setMode('look') })),
     );
   }

@@ -223,7 +223,9 @@ export function sliceAt(plan: Pick<Plan, 'slices'>, y: number): Slice | undefine
 export function sameSpot({ image, rect }: Place, order: number[], joins: Join[], rows: ByImage<number>, bars: ByImage<Bars>): Place[] {
   const at = order.indexOf(image);
   const found = [{ image, rect }];
-  if (at < 0) return found;
+  const middle = rect.y + rect.h / 2;
+  // What is on a bar does not belong to the page, so it is nowhere on the pages of the others.
+  if (at < 0 || middle < bars[image].top || middle >= rows[image] - bars[image].bottom) return found;
   const add = (k: number, y: number): boolean => {
     // Content that lies under a bar of the other screenshot is not visible there.
     const { top, bottom } = bars[order[k]];

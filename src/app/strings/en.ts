@@ -42,6 +42,10 @@ export const en = {
 
   hideHint: 'Tap a name, a picture or a line of text to hide it everywhere. Drag sideways to hide any area.',
   hideHintMouse: 'Click a name, a picture or a line of text to hide it everywhere. Drag to hide any area.',
+  hidePeople: 'All profile pictures and names',
+  peopleHidden: (people: number, places: number) => `${many(people, 'person', 'people')} hidden in ${many(places, 'place', 'places')}.`,
+  peopleHiddenAlready: 'All of them are hidden already.',
+  nobody: 'No profile pictures were found. Tap what you want to hide.',
   mosaic: 'Mosaic',
   solid: 'Black',
   searching: 'Looking for more of it',

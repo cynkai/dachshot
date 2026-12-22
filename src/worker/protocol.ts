@@ -1,5 +1,6 @@
 import type { Cover } from '../core/cover.ts';
 import type { Join, Offset } from '../core/layout.ts';
+import type { Found as Person } from '../core/people.ts';
 import type { Place, Plan, Rect } from '../core/plan.ts';
 import type { Bars } from '../core/signature.ts';
 
@@ -59,6 +60,8 @@ export interface Api {
   pick(id: number, x: number, y: number): Promise<Rect | null>;
   /** The row between two lines of text that is closest to a row of the result. */
   between(plan: Plan, y: number): Promise<number>;
+  /** Finds everybody's profile picture and name in a chat, without anybody pointing at them. */
+  people(ids: number[]): Promise<Person[]>;
   /** Finds everything on the given images that looks like one spot, including the spot itself. */
   search(place: Place, images: number[]): Promise<Found>;
   save(request: SaveRequest): Promise<Saved>;

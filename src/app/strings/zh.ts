@@ -41,6 +41,10 @@ export const zh: Strings = {
 
   hideHint: '点一下名字、头像或一行文字，就会把相同的内容全部遮住。横向拖动可遮住任意区域。',
   hideHintMouse: '点击名字、头像或一行文字，就会把相同的内容全部遮住。拖动可遮住任意区域。',
+  hidePeople: '所有头像和名字',
+  peopleHidden: (people, places) => `已在 ${places} 处隐藏 ${people} 人。`,
+  peopleHiddenAlready: '已经全部隐藏。',
+  nobody: '没有找到头像。请点一下要隐藏的内容。',
   mosaic: '马赛克',
   solid: '黑色',
   searching: '正在查找相同的内容',

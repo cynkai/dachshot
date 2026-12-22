@@ -1,14 +1,14 @@
 import type { Rect } from './plan.ts';
 import type { Pixels } from './types.ts';
 
-interface Box {
+export interface Box {
   x0: number;
   y0: number;
   x1: number;
   y1: number;
 }
 
-type Component = Box & { filled: number };
+export type Component = Box & { filled: number };
 
 /** Edge strengths that are tried in turn: the usual one, one for noisy photos of text, one for faint things. */
 const EDGES = [18, 34, 8];
@@ -95,13 +95,13 @@ function growLine(start: Box, boxes: Box[], tallest: number): Box | null {
   return box;
 }
 
-function luminance({ width, data }: Pixels, top: number, bottom: number): Uint8Array {
+export function luminance({ width, data }: Pixels, top: number, bottom: number): Uint8Array {
   const out = new Uint8Array(width * (bottom - top));
   for (let i = 0, p = top * width * 4; i < out.length; i++, p += 4) out[i] = (19595 * data[p] + 38470 * data[p + 1] + 7471 * data[p + 2] + 32768) >>> 16;
   return out;
 }
 
-function busyCells(brightness: Uint8Array, width: number, cell: number, cols: number, rows: number, edge: number): Uint8Array {
+export function busyCells(brightness: Uint8Array, width: number, cell: number, cols: number, rows: number, edge: number): Uint8Array {
   const busy = new Uint8Array(cols * rows);
   const height = brightness.length / width;
   for (let y = 0; y < height - 1; y++) {
@@ -116,7 +116,7 @@ function busyCells(brightness: Uint8Array, width: number, cell: number, cols: nu
   return busy;
 }
 
-function components(busy: Uint8Array, cols: number, rows: number): Component[] {
+export function components(busy: Uint8Array, cols: number, rows: number): Component[] {
   const seen = new Uint8Array(busy.length);
   const stack: number[] = [];
   const found: Component[] = [];
@@ -154,11 +154,11 @@ function outside(b: Box, x: number, y: number): number {
   return Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1));
 }
 
-function wide(b: Box): number {
+export function wide(b: Box): number {
   return b.x1 - b.x0;
 }
 
-function tall(b: Box): number {
+export function tall(b: Box): number {
   return b.y1 - b.y0;
 }
 
@@ -188,7 +188,7 @@ export interface Patch {
 }
 
 /** Share of a letter that may differ. The same name in a resized or compressed picture stays below. */
-const DIFFERENCE = 0.12;
+export const DIFFERENCE = 0.12;
 
 /** Cuts a patch out. Returns null when it is too plain to be recognised elsewhere. */
 export function makePatch(image: Pixels, rect: Rect): Patch | null {

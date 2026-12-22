@@ -256,6 +256,36 @@ describe('hiding', () => {
     }
   });
 
+  it('hides the title of a chat without touching the messages', async () => {
+    const page = await open();
+    await add(page, await shoot([0, 480, 960]));
+    await press(page, 'Hide');
+    // All three screenshots have the same title, but only the first one is shown.
+    await clickPicture(page, WIDTH / 2, chrome.top - 17);
+    await page.waitForFunction(() => document.querySelector('.toast p')?.textContent === 'Hidden.');
+    expect(await page.locator('.strip .cover').count()).toBe(1);
+  });
+
+  it('hides everybody in a chat at once, in the sample of every language', async () => {
+    const found = await Promise.all(
+      ['en', 'ko', 'ja', 'zh'].map(async (language) => {
+        const page = await open({}, `?lang=${language}`);
+        await page.click('.drop .link');
+        await page.waitForSelector('body[data-stage=ready]');
+        await page.locator('.actions button').nth(3).click();
+        await page.locator('.tools > button').click();
+        await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
+        const numbers = (await page.textContent('.toast p'))!.match(/\d+/g)!.map(Number);
+        // Undo brings everybody back.
+        await page.locator('.toast button').click();
+        await page.waitForFunction(() => document.querySelectorAll('.strip .cover').length === 0);
+        return numbers.sort((a, b) => a - b);
+      }),
+    );
+    // Three people, who begin to speak twelve times.
+    expect(found).toEqual(Array(4).fill([3, 24]));
+  });
+
   it('finds an initial on a plain colour at once, in the sample of every language', async () => {
     const found = await Promise.all(
       ['en', 'ko', 'ja', 'zh'].map(async (language) => {

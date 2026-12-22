@@ -3,6 +3,7 @@ import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
 import { Aligner, type Join, type Offset } from '../core/layout.ts';
 import { paintMark } from '../core/mark.ts';
 import { findSame, makePatch, pick, searchable } from '../core/patch.ts';
+import { type Found as Person, People } from '../core/people.ts';
 import type { ByImage, Place, Plan, Rect } from '../core/plan.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
 import type { Strip } from '../core/types.ts';
@@ -119,6 +120,25 @@ export class Engine {
     const to = Math.min(picture.height, Math.ceil(y + this.width * 0.7));
     const rect = pick({ width: picture.width, height: to - from, data: picture.read(from, to) }, x, y - from);
     return rect && { ...rect, y: rect.y + from };
+  }
+
+  async people(task: Task, ids: number[]): Promise<Person[]> {
+    const people = new People();
+    const pixels = async (id: number): Promise<{ width: number; height: number; data: Uint8ClampedArray }> => {
+      const { width, height } = await this.picture(id);
+      return { width, height, data: (await this.picture(id)).read(0, height) };
+    };
+    // A few screenshots are enough to learn where the pictures stand.
+    const some = ids.filter((_, k) => k % Math.ceil(ids.length / 8) === 0);
+    for (const id of some) people.look(await pixels(id));
+    for (const [k, id] of ids.entries()) {
+      const { top, bottom } = this.arranged().bars[this.index(id)];
+      people.add(id, await pixels(id), top, this.rows(id) - bottom);
+      task.progress((k + 1) / ids.length);
+      await pause();
+      check(task);
+    }
+    return people.groups();
   }
 
   async search(task: Task, { image, rect: wanted }: Place, images: number[]): Promise<Found> {

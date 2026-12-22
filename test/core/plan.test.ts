@@ -130,6 +130,14 @@ describe('finding a spot on neighbouring screenshots', () => {
     expect(spots(1, 280)).toEqual([[1, 280], [2, 80], [0, 580]]);
   });
 
+  test('knows that a bar is not part of the page', () => {
+    // The title and the input box of the first screenshot, and something half below the bar of the second.
+    expect(spots(0, 20)).toEqual([[0, 20]]);
+    expect(spots(0, 600)).toEqual([[0, 600]]);
+    expect(spots(1, 20)).toEqual([[1, 20]]);
+    expect(spots(1, 50)).toEqual([[1, 50], [0, 350]]);
+  });
+
   test('stops at gaps', () => {
     expect(spots(3, 100)).toEqual([[3, 100]]);
     expect(spots(2, 580)).toEqual([[2, 580]]);

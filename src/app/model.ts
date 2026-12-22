@@ -1,5 +1,6 @@
 import { type Cover, coversFor, type Hidden } from '../core/cover.ts';
 import type { Join, Offset } from '../core/layout.ts';
+import type { Found as Person } from '../core/people.ts';
 import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, startsOf, type Trim } from '../core/plan.ts';
 
 /** A picture the user added. */
@@ -71,6 +72,19 @@ export function offsetsFor(order: number[], doc: Doc): Offset[] {
     if (!join) return 'auto';
     return join.confidence === 'none' ? null : join.offset;
   });
+}
+
+/**
+ * Leaves out pictures of people that a bar covers in part, if a neighbouring screenshot shows them as
+ * a whole. They would be counted twice, and what is left of them does not look like that person.
+ */
+export function withoutHalves(people: Person[], doc: Doc): Person[] {
+  const starts = startsOf(doc);
+  const isWhole = ({ image, rect }: Place): boolean => rect.y >= doc.bars[image].top && rect.y + rect.h <= doc.rows[image] - doc.bars[image].bottom;
+  const at = ({ image, rect }: Place): number => starts[doc.order.indexOf(image)] + rect.y;
+  const whole = people.flatMap(({ faces }) => faces.filter(isWhole));
+  const isKnown = (face: Place): boolean => whole.some((other) => Math.abs(other.rect.x - face.rect.x) < face.rect.w * 0.5 && Math.abs(at(other) - at(face)) < face.rect.h * 0.5);
+  return people.map((person) => ({ ...person, faces: person.faces.filter((face) => isWhole(face) || !isKnown(face)) })).filter(({ faces }) => faces.length > 0);
 }
 
 /** Adapts a place to a screenshot that is now shown at another size. */

@@ -41,6 +41,10 @@ export const ja: Strings = {
 
   hideHint: '名前、写真、1行の文をタップすると、同じものもすべて隠します。横にドラッグすると好きな範囲を隠せます。',
   hideHintMouse: '名前、写真、1行の文をクリックすると、同じものもすべて隠します。ドラッグすると好きな範囲を隠せます。',
+  hidePeople: 'アイコンと名前をすべて',
+  peopleHidden: (people, places) => `${people}人を${places}か所で隠しました。`,
+  peopleHiddenAlready: 'すでにすべて隠しています。',
+  nobody: 'アイコンが見つかりませんでした。隠したいものをタップしてください。',
   mosaic: 'モザイク',
   solid: '黒',
   searching: '同じものを探しています',

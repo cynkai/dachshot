@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaledPlace, scaledTrim, trimWithout } from '../../src/app/model.ts';
+import { type Doc, type HiddenItem, History, joinKey, offsetsFor, openJoins, planOf, scaledPlace, scaledTrim, trimWithout, withoutHalves } from '../../src/app/model.ts';
 import { placesIn } from '../../src/app/preview.ts';
 import type { Join } from '../../src/core/layout.ts';
-import { UNCUT } from '../../src/core/plan.ts';
+import type { Found as Person } from '../../src/core/people.ts';
+import { type Place, UNCUT } from '../../src/core/plan.ts';
 
 const join = (upper: number, lower: number, confidence: Join['confidence'] = 'exact'): Join => ({ upper, lower, offset: 600, seam: 800, confidence, alternatives: [] });
 
@@ -70,6 +71,20 @@ describe('cuts', () => {
   it('are counted in when something is hidden', () => {
     const plan = planOf(makeDoc([join(1, 2)], { trim }));
     expect(placesIn(plan, { x: 5, y: 100, w: 50, h: 20 })).toEqual([{ image: 1, rect: { x: 25, y: 100, w: 50, h: 20 } }]);
+  });
+});
+
+describe('withoutHalves', () => {
+  it('counts nobody twice who is half below a bar', () => {
+    const face = (image: number, y: number): Place => ({ image, rect: { x: 10, y, w: 40, h: 40 } });
+    const person = (...faces: Place[]): Person => ({ faces, names: [], tone: [0, 0, 0], nameTone: [0, 0, 0] });
+    // The second screenshot starts 600 rows below the first, and its bar is 100 rows high.
+    const doc = makeDoc([join(1, 2)]);
+    const [whole, half] = [person(face(1, 200), face(1, 682)), person(face(2, 80))];
+    expect(withoutHalves([whole, half], doc)).toEqual([whole]);
+    // Somebody at the very edge is on no other screenshot.
+    const edge = person(face(1, 80));
+    expect(withoutHalves([whole, edge], doc)).toEqual([whole, edge]);
   });
 });
 

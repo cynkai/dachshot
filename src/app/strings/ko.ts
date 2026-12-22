@@ -41,6 +41,10 @@ export const ko: Strings = {
 
   hideHint: '이름, 사진, 글 한 줄을 누르면 똑같은 것까지 모두 가립니다. 옆으로 끌면 원하는 만큼 가립니다.',
   hideHintMouse: '이름, 사진, 글 한 줄을 누르면 똑같은 것까지 모두 가립니다. 끌면 원하는 만큼 가립니다.',
+  hidePeople: '프로필 사진과 이름 모두',
+  peopleHidden: (people, places) => `${people}명을 ${places}곳에서 가렸습니다.`,
+  peopleHiddenAlready: '이미 모두 가렸습니다.',
+  nobody: '프로필 사진을 찾지 못했습니다. 가릴 것을 직접 눌러 주세요.',
   mosaic: '모자이크',
   solid: '검은색',
   searching: '똑같은 것을 더 찾는 중',
