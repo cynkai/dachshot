@@ -29,11 +29,12 @@ jobs:
       - run: npm test
       - run: npm run build
       # Only a Chrome with windows can look into other windows. This machine has the one that most people use,
-      # and needs something that manages windows.
-      - run: sudo apt-get $IMPATIENT update -qq && sudo apt-get $IMPATIENT install --yes -qq openbox > /dev/null
-        env:
-          # Now and then, a server does not answer. The next one does.
-          IMPATIENT: -o Acquire::http::Timeout=10 -o Acquire::Retries=5
+      # and needs something that manages windows. Now and then, the server that has it goes silent for minutes.
+      - run: |
+          for attempt in 1 2 3 4; do
+            sudo timeout 45 apt-get update -qq && sudo timeout 60 apt-get install --yes -qq openbox > /dev/null && break
+          done
+          command -v openbox
       - run: xvfb-run --auto-servernum --server-args='-screen 0 2560x1600x24' sh -c 'openbox & sleep 1; npm run test:real'
         env:
           WINDOWS: 1
