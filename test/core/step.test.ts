@@ -3,7 +3,7 @@ import { fringed, throughVideo } from '../../bench/video.ts';
 import { stepBetween } from '../../src/core/step.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels, Strip } from '../../src/core/types.ts';
-import { blank, fill, line, page, random, screen } from '../pictures.ts';
+import { blank, fill, line, page, random, type Rgb, screen } from '../pictures.ts';
 
 const [WIDTH, HEIGHT] = [360, 640];
 const chrome = { top: 60, bottom: 50 };
@@ -45,6 +45,25 @@ function log(entries: number): Pixels {
   return image;
 }
 
+/** Lines that repeat themselves after a few of them, and differ only by a word at the beginning. */
+function repeating(seed: number): Pixels {
+  const rand = random(seed);
+  const high = [28, 34, 41, 51.25, 66.5][Math.floor(rand() * 5)];
+  const period = 1 + Math.floor(rand() * 6);
+  const part = 12 + rand() * 40;
+  const colours: Rgb[] = rand() < 0.5 ? [[200, 30, 30], [20, 90, 220], [10, 130, 60], [30, 30, 34], [150, 60, 180]] : [[30, 30, 34]];
+  const image = blank(1260, 4200);
+  for (let k = 0; k * high < 4150; k++) {
+    const y = Math.round(k * high);
+    const colour = colours[(k % period) % colours.length];
+    if (k % 5 === 4 && seed % 3 === 0) fill(image, 0, y, 1260, Math.ceil(high) - 1, [232, 240, 255]);
+    line(image, random(seed * 1000 + k), 25, y + 8, part, 14, colour);
+    for (let n = 0; n <= (k * 7) % period; n++) line(image, random(seed), 90 + n * 200, y + 8, 190, 14, colour);
+    if (seed % 2) fill(image, 0, y + Math.ceil(high) - 1, 1260, 1, [204, 204, 221]);
+  }
+  return image;
+}
+
 describe('how far a page has moved', () => {
   it('is certain for small steps and for large ones', () => {
     const content = page(41, WIDTH, 4000);
@@ -63,6 +82,29 @@ describe('how far a page has moved', () => {
       const next = seen(1000 + by);
       expect(stepBetween(start, next)).toMatchObject({ by, isSure: true });
       expect(stepBetween(next, start)).toMatchObject({ by: -by, isSure: true });
+    }
+  });
+
+  // All of them went wrong at some time.
+  it.each([
+    [7, 1576, [223, -340]],
+    [10, 900, [133, 266, 61]],
+    [15, 1576, [865, 45, -119]],
+    [17, 1576, [317, -298]],
+    [18, 900, [-375, -289, 290]],
+    [22, 900, [-209, 209]],
+    [103, 1576, [219, 14]],
+    [105, 1576, [-785, 752]],
+    [110, 900, [-394, 16]],
+    [121, 1576, [623, -553]],
+    [129, 1576, [405, -771, -299]],
+  ])('is never certain and wrong in a list that repeats itself: %d', (seed, rows, steps) => {
+    const content = repeating(seed);
+    const seen = (y: number): Strip => toStrip(throughVideo(fringed(screen(content, y, rows, chrome))), 7);
+    const start = seen(1100);
+    for (const by of steps) {
+      const step = stepBetween(start, seen(1100 + by));
+      if (step?.isSure) expect(Math.abs(step.by - by)).toBeLessThanOrEqual(1);
     }
   });
 
