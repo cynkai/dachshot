@@ -1,6 +1,7 @@
 /**
  * Takes screenshots of real web pages the way a person would, and checks what becomes of them:
- * node bench/web.ts <address or file with addresses> ... [seed=1] [shuffled] [screen=phone|tablet|desktop]
+ * node bench/web.ts <address or file with addresses> ... [seed=1] [shuffled] [screen=phone|tablet|desktop] [bars] [gaps]
+ * With `bars`, a scroll bar can be seen all the time, as on Windows, and with `gaps`, some parts of the page are skipped.
  * The pictures stay in bench/.data/web, which is not part of the repository.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,11 +13,12 @@ import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
 import { DEVICES } from './render.ts';
 import { rng } from './screens.ts';
+import { LOOKS } from './windows.ts';
 
 const SHOTS = 6;
 const args = process.argv.slice(2);
 const seed = Number(args.find((a) => a.startsWith('seed='))?.slice(5) ?? 1);
-const shuffled = args.includes('shuffled');
+const [shuffled, bars, gaps] = ['shuffled', 'bars', 'gaps'].map((word) => args.includes(word));
 const SCREENS: Record<string, { width: number; height: number; dpr: number }[]> = {
   phone: DEVICES,
   tablet: [
@@ -38,12 +40,13 @@ interface Shot {
   /** One digit for every row of CSS pixels: 1 where the page itself can be seen, 0 where something fixed covers it. */
   open: string;
 }
-const folder = (address: string): string => join(root, `${address.replace(/^https?:\/\/(www\.)?/, '').replace(/[^\w.-]+/g, '-').slice(0, 60)}-${screen === 'phone' ? '' : `${screen}-`}${seed}`);
+const folder = (address: string): string => join(root, `${address.replace(/^https?:\/\/(www\.)?/, '').replace(/[^\w.-]+/g, '-').slice(0, 60)}-${screen === 'phone' ? '' : `${screen}-`}${bars ? 'bars-' : ''}${gaps ? 'gaps-' : ''}${seed}`);
 
 /** Resolves to the reason why a page cannot be used, or to nothing. */
 async function shoot(page: Page, address: string, height: number, dpr: number, r: () => number): Promise<string | undefined> {
   await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 20_000 });
   await page.waitForLoadState('load', { timeout: 8_000 }).catch(() => {});
+  if (bars) await page.addStyleTag({ content: LOOKS[['windows', 'fluent', 'mac'][Math.floor(r() * 3)]].replaceAll('#scroll', 'html') });
   // Pictures further down are only loaded on the way there, and would push everything along while the screenshots are taken.
   const length = await page.evaluate(async (step) => {
     const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,7 +64,7 @@ async function shoot(page: Page, address: string, height: number, dpr: number, r
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   for (let k = 0; k < SHOTS; k++) {
-    if (k > 0) y += height * (0.45 + r() * 0.3);
+    if (k > 0) y += height * (gaps && r() < 0.3 ? 1.1 + r() * 1.5 : 0.45 + r() * 0.3);
     const at = await page.evaluate(async (top) => {
       scrollTo({ top, behavior: 'instant' });
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -96,14 +99,14 @@ function common(upper: Shot, lower: Shot, scale: number): number {
   return distance < 0 ? 0 : rows * scale;
 }
 
-const browser = await launch();
+const browser = await launch(bars ? ['--hide-scrollbars'] : []);
 const waiting = addresses.filter((a) => !existsSync(join(folder(a), 'truth.json')));
 await Promise.all(
   Array.from({ length: 6 }, async () => {
     for (let address = waiting.shift(); address; address = waiting.shift()) {
       const r = rng(seed * 977 + address.length * 31);
       const device = SCREENS[screen][Math.floor(r() * SCREENS[screen].length)];
-      const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr, isMobile: screen !== 'desktop', hasTouch: screen !== 'desktop', locale: 'en-US' });
+      const context = await browser.newContext({ viewport: { width: device.width, height: device.height }, deviceScaleFactor: device.dpr, isMobile: screen !== 'desktop', hasTouch: screen !== 'desktop', locale: 'en-US', bypassCSP: bars });
       const problem = await shoot(await context.newPage(), address, device.height, device.dpr, r).catch((error: Error) => error.message.split('\n')[0]);
       if (problem) console.log(`  left out: ${address}: ${problem}`);
       await context.close();
@@ -112,7 +115,7 @@ await Promise.all(
 );
 await browser.close();
 
-const total = { overlaps: 0, found: 0, apart: 0, check: 0, wrong: 0, silent: 0 };
+const total = { pages: 0, ordered: 0, overlaps: 0, found: 0, apart: 0, check: 0, wrong: 0, silent: 0 };
 for (const address of addresses) {
   const dir = folder(address);
   if (!existsSync(join(dir, 'truth.json'))) continue;
@@ -121,8 +124,11 @@ for (const address of addresses) {
   const shots = taken.map((shot, k) => ({ ...shot, file: `${k}.png`, key: shuffled ? r() : k })).sort((a, b) => a.key - b.key);
   if (readdirSync(dir).length <= taken.length || taken.length < 2) continue;
   const aligner = new Aligner(shots.map((s) => toStrip(readPng(readFileSync(join(dir, s.file))))));
-  const { joins, bars, duplicates } = aligner.arrange();
+  const { order, joins, bars, duplicates } = aligner.arrange();
   const notes: string[] = [];
+  total.pages++;
+  if (order.every((image, k) => k === 0 || shots[image].at >= shots[order[k - 1]].at)) total.ordered++;
+  else notes.push(`order ${order.map((image) => shots[image].file[0]).join('')}`);
   const right = new Set<string>();
   for (const { upper, lower, offset, confidence } of joins) {
     if (confidence === 'none') continue;
@@ -146,4 +152,4 @@ for (const address of addresses) {
   const beside = [...new Set(joins.map(({ still }) => `${still.left?.width ?? 0}/${still.right?.width ?? 0}`))].filter((widths) => widths !== '0/0');
   console.log(`${notes.length === 0 ? 'ok  ' : 'LOOK'} ${address.slice(0, 78).padEnd(78)} ${taken.length} screenshots, bars ${[...new Set(bars.map((b) => `${b.top}/${b.bottom}`))].join(' ')}${beside.length > 0 ? `, columns ${beside.join(' ')}` : ''} ${notes.join('; ')}`);
 }
-console.log(`\n${total.found} of ${total.overlaps} overlaps found, ${total.apart} neighbours with nothing in common to see, ${total.check} asked to check, ${total.wrong} wrong, ${total.silent} of them without warning`);
+console.log(`\n${total.ordered} of ${total.pages} in the right order, ${total.found} of ${total.overlaps} overlaps found, ${total.apart} neighbours with nothing in common to see, ${total.check} asked to check, ${total.wrong} wrong, ${total.silent} of them without warning`);

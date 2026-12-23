@@ -10,7 +10,7 @@ import { toStrip } from '../src/core/strip.ts';
 import { loadSequence, sequences, turned } from './load.ts';
 import { sharedRows } from './render.ts';
 import { runPool } from './pool.ts';
-import { rng } from './screens.ts';
+import { ACROSS, BESIDE, rng } from './screens.ts';
 
 interface JoinResult {
   /** Rows of scrolled content that the two neighbours really share. Zero or less means a gap. */
@@ -96,20 +96,23 @@ if (isMainThread) {
     const joins = group.flatMap((r) => r.joins);
     const right = joins.filter((j) => j.right).length;
     const silent = joins.filter((j) => !j.right && j.confidence === 'exact').length;
-    const flagged = joins.filter((j) => j.confidence === 'check').length;
+    const flagged = joins.filter((j) => j.confidence === 'check');
     const perfect = group.filter((r) => r.orderRight && r.joins.every((j) => j.right)).length;
     const [found, overlaps] = [group.reduce((n, r) => n + r.found, 0), group.reduce((n, r) => n + r.overlaps, 0)];
-    console.log(`${name.padEnd(16)} overlaps found ${String(found).padStart(3)}/${String(overlaps).padEnd(3)} joins right ${String(right).padStart(4)}/${String(joins.length).padEnd(4)} sequences ${String(perfect).padStart(3)}/${String(group.length).padEnd(3)} asked to check ${String(flagged).padStart(3)}   wrong without warning ${silent}`);
+    console.log(`${name.padEnd(16)} overlaps found ${String(found).padStart(3)}/${String(overlaps).padEnd(3)} joins right ${String(right).padStart(4)}/${String(joins.length).padEnd(4)} sequences ${String(perfect).padStart(3)}/${String(group.length).padEnd(3)} asked to check ${String(flagged.length).padStart(3)} (${flagged.filter((j) => j.right).length} right)   wrong without warning ${silent}`);
   };
+  const columns = (group: Result[], key: keyof Result['columns']): number => group.reduce((n, r) => n + r.columns[key], 0);
   for (const s of [...new Set(results.map((r) => r.scenario))].sort()) line(s, results.filter((r) => r.scenario === s));
   console.log();
   for (const t of [...new Set(results.map((r) => r.treatment))].sort()) line(t, results.filter((r) => r.treatment === t));
   console.log();
+  const kinds = { phones: results.filter((r) => ![...BESIDE, ...ACROSS].some((s) => s === r.scenario)), computers: results.filter((r) => BESIDE.some((s) => s === r.scenario)), 'to the side': results.filter((r) => ACROSS.some((s) => s === r.scenario)) };
+  for (const [name, group] of Object.entries(kinds)) if (group.length > 0) line(name, group);
+  console.log();
   line('all', results);
   const total = (key: 'large' | 'largeFound'): number => results.reduce((n, r) => n + r[key], 0);
-  console.log(`overlaps of a tenth of the screen or more: found ${total('largeFound')}/${total('large')}; right among those to check: ${results.flatMap((r) => r.joins).filter((j) => j.confidence === 'check' && j.right).length}`);
-  const columns = (key: keyof Result['columns']): number => results.reduce((n, r) => n + r.columns[key], 0);
-  console.log(`columns that stay: found ${columns('found')}/${columns('real')}, invented ${columns('invented')}`);
+  console.log(`overlaps of a tenth of the screen or more: found ${total('largeFound')}/${total('large')}`);
+  console.log(`columns that stay: found ${Object.entries(kinds).map(([name, group]) => `${columns(group, 'found')}/${columns(group, 'real')} (${name})`).join(', ')}, invented ${columns(results, 'invented')}`);
   console.log(`direction noticed: ${results.filter((r) => r.direction).length}/${results.length}${results.filter((r) => !r.direction).map((r) => ` ${r.key}`).join('')}`);
   const ms = results.map((r) => r.ms / (r.joins.length + 1)).sort((a, b) => a - b);
   console.log(`${ms[ms.length >> 1].toFixed(0)} ms per image (median); ${((Date.now() - started) / 1000).toFixed(1)}s in total`);

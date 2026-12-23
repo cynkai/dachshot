@@ -15,39 +15,7 @@ import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
 import { runPool } from './pool.ts';
 import { ACROSS, buildPage, rng, SCENARIOS, type Scenario } from './screens.ts';
-
-const WINDOWS = [
-  { width: 1280, height: 800, dpr: 1 },
-  { width: 1440, height: 860, dpr: 2 },
-  { width: 1920, height: 1040, dpr: 1 },
-  { width: 420, height: 720, dpr: 1 },
-  { width: 460, height: 800, dpr: 1.5 },
-  { width: 1000, height: 940, dpr: 1.25 },
-];
-const PHONES = [
-  { width: 390, height: 844, dpr: 3 },
-  { width: 412, height: 915, dpr: 2.625 },
-];
-
-const track = (width: number, ground: string, thumb: string, inset = 0, more = ''): string =>
-  `#scroll{scrollbar-width:auto!important}#scroll::-webkit-scrollbar{display:block!important;width:${width}px;background:${ground}}#scroll::-webkit-scrollbar-thumb{background:${thumb};background-clip:content-box;border:${inset}px solid transparent;border-radius:${inset > 0 ? width : 0}px}${more}`;
-/** Scroll bars as systems and programs draw them. */
-const LOOKS: Record<string, string> = {
-  windows: track(17, '#f1f1f1', '#c1c1c1', 0, '#scroll::-webkit-scrollbar-button:single-button{display:block;height:17px;background:linear-gradient(135deg,#f1f1f1 40%,#505050 40% 60%,#f1f1f1 60%)}'),
-  fluent: track(15, '#fcfcfc', '#8b8b8b', 4, '#scroll::-webkit-scrollbar-button:single-button{display:block;height:15px;background:#fcfcfc}'),
-  mac: track(15, '#fafafa', '#c1c1c1', 3, '#scroll::-webkit-scrollbar-track{border-left:1px solid #e7e7e7}'),
-  dark: track(14, '#1e1e1e', '#4f4f4f', 0),
-  slim: track(8, 'transparent', 'rgba(0,0,0,.28)', 1),
-  /** Above the content, and only as wide as a line. */
-  overlay: '#bar{display:block!important;right:2px!important;width:7px!important;border-radius:4px!important;background:rgba(0,0,0,.5)!important}',
-  phone: '#bar{display:block!important}',
-  /** Nothing should be found on these. */
-  none: '',
-};
-
-const DARK: Scenario[] = ['chat-dark', 'code'];
-/** These have more than one column, and make no sense in a narrow window. */
-const WIDE: Scenario[] = ['docs', 'split', 'files'];
+import { DARK, LOOKS, PHONES, styleOf, WIDE, WINDOWS } from './windows.ts';
 
 interface Job {
   scenario: Scenario;
@@ -136,9 +104,7 @@ async function evaluate(browser: Browser, { scenario, look, seed }: Job): Promis
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
   const page = await context.newPage();
   await page.setContent(buildPage(scenario, seed + 700), { waitUntil: 'load' });
-  // On a dark page, a thumb that lets the page through is light.
-  const style = DARK.includes(scenario) ? LOOKS[look].replace('rgba(0,0,0,', 'rgba(255,255,255,') : LOOKS[look];
-  await page.addStyleTag({ content: `${style}.nothumb #scroll::-webkit-scrollbar-thumb{background:none!important}.nothumb #bar{display:none!important}` });
+  await page.addStyleTag({ content: `${styleOf(scenario, look)}.nothumb #scroll::-webkit-scrollbar-thumb{background:none!important}.nothumb #bar{display:none!important}` });
   const pairs: Pixels[][] = [[], []];
   const more = rng(seed * 77 + SCENARIOS.indexOf(scenario) * 5 + Object.keys(LOOKS).indexOf(look));
   const steps = Array.from({ length: 1 + Math.floor(more() * 4) }, () => Math.round((height - 180) * (0.45 + r() * 0.4)));
