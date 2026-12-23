@@ -85,7 +85,7 @@ The real pages are public websites, about thirty of them as a phone shows them a
 
 Real chats will be a little messier. Every change is tested in Chromium, Firefox and WebKit, and captures tabs and windows with a real Chrome on Linux, at 100 and at 125 percent. Safari has been tried on a Mac and on simulated iPhones: with iOS 27, photos and a screen recording went from the photo library to one long picture and back into the library, and with iOS 26, the recording was joined as well. But Dachshot has not been tried on a wide range of phones yet, nor on Windows. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 
-On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels are joined in about 6 seconds in Chromium. Hiding everybody in them takes 3 more, and saving them 2.
+On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels are joined in about 7 seconds in Chromium. Hiding everybody in them takes 3 more, and saving them 2.
 
 ## What it cannot do
 
