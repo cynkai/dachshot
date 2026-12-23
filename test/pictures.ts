@@ -108,6 +108,27 @@ export function screen(content: Pixels, scroll: number, height: number, chrome: 
   return drawBars(shot, chrome);
 }
 
+export interface Slider {
+  /** Rows of the whole page. */
+  of: number;
+  /** Part of the page that the thumb stands for. Without it, that is as much as the screen shows. */
+  long?: number;
+  /** Without a track, the thumb lies above the page. */
+  track?: Rgb;
+  thumb?: Rgb;
+}
+
+/** The same with a scroll bar at the right, eight columns wide, that moves as far as a real one does. */
+export function scrolled(content: Pixels, scroll: number, height: number, chrome: Chrome, { of, long, track = [241, 241, 243], thumb = [150, 152, 155] }: Slider): Pixels {
+  const { top = 0, bottom = 0 } = chrome;
+  const shot = screen(content, scroll, height, chrome);
+  const visible = height - top - bottom;
+  const tall = Math.max(20, Math.round(visible * (long ?? visible / of)));
+  fill(shot, shot.width - 12, top, 12, visible, track);
+  fill(shot, shot.width - 10, top + Math.round((scroll / (of - visible)) * (visible - tall)), 8, tall, thumb);
+  return shot;
+}
+
 /** What a phone shows of a page that is scrolled to the side. The first `first` columns of it stay where they are. */
 export function swiped(content: Pixels, scroll: number, width: number, chrome: Chrome = {}, first = 0): Pixels {
   const { top = 0, bottom = 0 } = chrome;

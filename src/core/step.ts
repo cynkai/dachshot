@@ -39,6 +39,14 @@ const MISPLACED = 0.25;
 const NONE = 6;
 const HARDLY_ANY = 0.001;
 const NEARLY_ALL = 0.6;
+/**
+ * If one leaves more, there must be no other that leaves so little and explains at least so many pixels and rows. So many
+ * of those that anything speaks for are tried. In a list, all lines can be alike but for a number in each of them.
+ */
+const FLAWLESS = 1;
+const EVIDENT = 60;
+const EVIDENT_ROWS = 8;
+const TRIED = 16;
 /** What a movement may leave unexplained otherwise, as a share of the pixels and of the rows. A photo has many pixels, but it can be there twice. */
 const LEFT_OVER = 0.04;
 /** Any other movement has to leave so many times more unexplained, and so many pixels on top of it. */
@@ -106,11 +114,21 @@ export function stepBetween(a: Strip, b: Strip, known: Area | null = null, isNex
   const shapes = new Common(a, b, true);
   const exact = common.step();
   const quick = exact && shapes.isAlone(exact.by) ? exact : null;
-  if (quick && quick.share > CLEAN && !isDoubtful(quick)) return { by: quick.by, isSure: true, area: quick.area };
+  const fit = fitter(a, b, area, known);
+  /** Whether a movement has flaws that another one does not have. */
+  const isOutdone = (by: number): boolean => {
+    const one = fit(by);
+    if (!one || one.wrong <= Math.max(NONE, one.right * HARDLY_ANY)) return false;
+    const others = [...new Set([...common.others(by), ...shapes.others(by)])];
+    return others.some((other) => [other, other - 1, other + 1].some((near) => near !== 0 && isFlawless(fit, near)));
+  };
+  if (quick && quick.share > CLEAN && !isDoubtful(quick)) return { by: quick.by, isSure: !isOutdone(quick.by), area: quick.area };
 
   // If not, all pixels are compared, for the movements that most pieces speak for.
-  const fit = fitter(a, b, area, known);
-  const sure = (found: Found): Step => ({ by: refined(found.by, fit), isSure: true, area: found.area });
+  const sure = (found: Found): Step => {
+    const by = refined(found.by, fit);
+    return { by, isSure: !isOutdone(by), area: found.area };
+  };
   if (quick && Math.abs(quick.by) <= near) {
     const same = fit(quick.by);
     if (same && explainsAll(same)) return sure(same);
@@ -310,6 +328,13 @@ function isProven(fit: Fit, rows: number): boolean {
   return right >= PROOF && wrong === 0 && fit.content.length > (fit.content.length + fit.misfits.length) * MOSTLY;
 }
 
+/** Whether everything is where a movement takes it. One of a few rows shows if it is not. */
+function isFlawless(fit: Fitter, by: number): boolean {
+  if ((fit(by, SPARSE)?.wrong ?? Infinity) > FLAWLESS) return false;
+  const { wrong, right, content } = fit(by)!;
+  return wrong <= Math.max(FLAWLESS, right * HARDLY_ANY) && right >= EVIDENT && content.length >= EVIDENT_ROWS;
+}
+
 const isSeen = ({ right, content }: Fit): boolean => right >= SEEN && content.length >= SEEN_ROWS;
 const explainsAll = (fit: Fit): boolean => isSeen(fit) && fit.wrong <= fit.right * LEFT_OVER && fit.misfits.length <= fit.content.length * LEFT_OVER;
 
@@ -424,14 +449,23 @@ class Common {
 
   /** Movements with the most votes, although none of them has enough. */
   get likely(): number[] {
-    const { votes, rows } = this;
+    return this.first(this.votes, LIKELY);
+  }
+
+  /** Movements that more than a single piece speaks for, but for a given one. */
+  others(by: number): number[] {
+    return [this.votes, this.single].flatMap((votes) => this.first(votes, TRIED, (one) => votes[one + this.rows] > 1 && Math.abs(one - by) > NEAR));
+  }
+
+  private first(votes: Float32Array, count: number, isAsked: (by: number) => boolean = () => true): number[] {
+    const { rows } = this;
     const best: number[] = [];
     for (let k = 0; k < votes.length; k++) {
-      if (votes[k] === 0 || k === rows) continue;
+      if (votes[k] === 0 || k === rows || !isAsked(k - rows)) continue;
       const at = best.findIndex((other) => votes[k] > votes[other]);
       if (at >= 0) best.splice(at, 0, k);
-      else if (best.length < LIKELY) best.push(k);
-      if (best.length > LIKELY) best.pop();
+      else if (best.length < count) best.push(k);
+      if (best.length > count) best.pop();
     }
     return best.map((k) => k - rows);
   }

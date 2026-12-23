@@ -3,7 +3,7 @@ import { type Followed, Follower, Scout } from '../../src/core/follow.ts';
 import { Aligner } from '../../src/core/layout.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels, Strip } from '../../src/core/types.ts';
-import { blank, fill, line, numbered, page, random, screen, sheet, swiped } from '../pictures.ts';
+import { blank, fill, line, numbered, page, random, screen, scrolled, sheet, swiped } from '../pictures.ts';
 
 const [WIDTH, HEIGHT] = [360, 640];
 const chrome = { top: 60, bottom: 50 };
@@ -42,7 +42,7 @@ function watch(way: Way, show: (row: number, time: number) => Pixels = at, isAlo
     const now = Buffer.from(image.data).toString('latin1');
     if (now === last) continue;
     last = now;
-    const frame = follower.look(strip(image), time, isAlone(time), isOwn(time));
+    const frame = follower.look(strip(image), time, { isAlone: isAlone(time), isOwn: isOwn(time) });
     seen[frame] = rowAt(way, time);
     kept.add(frame);
     const { wanted } = follower;
@@ -129,6 +129,29 @@ describe('following a page', () => {
     expect(rows).toContain(1800);
     expect(rows.at(-1)).toBe(2300);
     expect(new Set(looks.map(({ stretch }) => stretch)).size).toBe(2);
+  });
+
+  it('does not take a jump for a small step if the scroll bar says otherwise', () => {
+    // Nearly nine entries further down, the list looks as if it had gone up by one and a bit.
+    const list = numbered(WIDTH, 50);
+    const show = (row: number): Pixels => scrolled(list, row, HEIGHT, chrome, { of: list.height });
+    const { looks, rows, breaks } = watch([[0.5, 0], [1, 300], [1.5, 300], [1.5001, 1360], [2, 1360], [2.6, 1660], [3, 1660]], show);
+    expect(breaks).toBe(1);
+    expect(rows).toEqual([0, 300, 1360, 1660]);
+    expect(looks.map(({ y, stretch }) => [stretch, y])).toEqual([[1, 0], [1, 300], [2, 0], [2, 300]]);
+  });
+
+  it('remembers where the scroll bar was when it has gone away', () => {
+    const list = numbered(WIDTH, 50);
+    const way: Way = [[0.5, 0], [1, 300], [2.5, 300], [2.5001, 1360], [4, 1360], [4.6, 1660], [6, 1660]];
+    // As on a Mac: it is there while the page moves, and a little longer.
+    const show = (row: number, time: number): Pixels => {
+      const isShown = rowAt(way, time - 0.5) !== row;
+      return isShown ? scrolled(list, row, HEIGHT, chrome, { of: list.height, track: [255, 255, 255] }) : screen(list, row, HEIGHT, chrome);
+    };
+    const { rows, breaks } = watch(way, show);
+    expect(breaks).toBe(1);
+    expect(rows).toEqual([0, 300, 1360, 1660]);
   });
 
   it('puts what it finds again further up when somebody was scrolling up', () => {
@@ -270,6 +293,21 @@ describe('finding out in which direction a page is scrolled', () => {
     const { looks } = scout.finish(2);
     expect(looks[0].y).toBe(0);
     expect(looks.at(-1)!.y).toBe(420);
+  });
+
+  it('keeps what was there before it could tell that a page goes on to the side', () => {
+    const table = sheet(3, 24, 16);
+    const scout = new Scout();
+    // So far at a time that it cannot be followed at first.
+    const xs = [0, 0, 1200, 1200, 1320, 1500];
+    const frames = xs.map((x, k) => look(scout, swiped(table, x, 600), k * 0.4));
+    expect(frames).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(scout.turned).toBe(true);
+    // Nothing is thrown away that is needed later.
+    expect([...scout.wanted].some((frame) => frame <= 1)).toBe(true);
+    const { looks, breaks } = scout.finish(3);
+    expect(breaks).toBe(1);
+    expect(looks.map(({ frame }) => xs[frame])).toEqual([0, 1200, 1500]);
   });
 
   it('goes down like any other page', () => {

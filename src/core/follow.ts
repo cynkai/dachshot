@@ -1,5 +1,6 @@
+import { Doubt } from './doubt.ts';
 import { markedRows } from './motion.ts';
-import { type Area, stepBetween } from './step.ts';
+import { type Area, type Step, stepBetween } from './step.ts';
 import { wearsStripes } from './stripes.ts';
 import type { Strip } from './types.ts';
 
@@ -34,6 +35,8 @@ interface Seen extends Look {
   strip: Strip;
   /** When the page came to this place. */
   since: number;
+  /** The latest screen of the same place that shows the scroll bar. On a Mac, it is gone soon after the page has come to rest. */
+  bar: Strip;
 }
 
 /** The best pictures so far that show more than what has been chosen, on one side of it. */
@@ -84,45 +87,49 @@ export class Follower {
   private scene: Scene | null = null;
   private latest: Seen | null = null;
   private before = { time: 0, isAlone: false };
-  private count: number;
+  private readonly doubt = new Doubt();
+  private count = 0;
   private stretch = 0;
-
-  /** `first` is the number of the first screen. */
-  constructor(first = 0) {
-    this.count = first;
-  }
+  /** Whether the page has moved at all. */
+  hasMoved = false;
+  /** Whether it certainly has not moved since the screen before. */
+  isStill = false;
 
   /**
    * Looks at the next screen, and returns its number. `time` is in seconds. `isAlone` says that nobody can see
-   * the page that watches, and `isOwn` that this is what the screen shows.
+   * the page that watches, and `isOwn` that this is what the screen shows. `isStill` says that the page is known
+   * to be where it was.
    */
-  look(strip: Strip, time: number, isAlone = false, isOwn = false): number {
-    const frame = this.place(strip, time, isAlone);
+  look(strip: Strip, time: number, { isAlone = false, isOwn = false, isStill = false } = {}): number {
+    this.pass(time, isAlone);
+    const frame = this.place(strip, time, isStill);
     if (isOwn) this.scene!.isOwn = true;
     return frame;
   }
 
-  private place(strip: Strip, time: number, isAlone: boolean): number {
-    this.pass(time, isAlone);
+  private place(strip: Strip, time: number, isKnown: boolean): number {
+    this.isStill = false;
     const frame = this.count++;
     const { latest, scene } = this;
     if (!latest || !scene) {
       this.begin(frame, strip, time);
       return frame;
     }
-    const moved = stepBetween(latest.strip, strip, scene.area);
-    if (moved && moved.by === 0) {
+    const moved: Step | null = isKnown ? { by: 0, isSure: true, area: null } : stepBetween(latest.strip, strip, scene.area);
+    const isDoubtful = !isKnown && moved !== null && (moved.isSure || moved.by === 0) && this.doubt.about(latest.strip, strip, moved, areaOf(scene), latest.bar);
+    if (moved && moved.by === 0 && !isDoubtful) {
       // What was still loading may be there by now. So the newest screen of a place is the best one.
-      const newer: Seen = { ...latest, frame, strip };
+      const newer: Seen = { ...latest, frame, strip, bar: !isKnown && this.doubt.hasMoved ? strip : latest.bar };
       this.replace(latest, newer);
       this.latest = newer;
+      this.isStill = moved.isSure;
       scene.rest = Math.max(scene.rest, time - latest.since);
       return frame;
     }
-    if (!moved?.isSure) {
+    if (!moved?.isSure || isDoubtful) {
       // Another screen that is still at hand may say more. A guess is worth nothing, because everything that follows would depend on it.
       const place = this.recognise(strip);
-      if (place) this.go(scene, { frame, ...place, since: time, strip }, time);
+      if (place) this.go(scene, { frame, ...place, since: time, strip, bar: strip }, time);
       else {
         this.close(scene, time);
         this.begin(frame, strip, time, moved !== null);
@@ -131,7 +138,7 @@ export class Follower {
     }
     if (moved.area) scene.area = scene.area ? [Math.min(scene.area[0], moved.area[0]), Math.max(scene.area[1], moved.area[1])] : moved.area;
     scene.heading = Math.sign(moved.by);
-    this.go(scene, { frame, y: latest.y + moved.by, stretch: latest.stretch, since: time, strip }, time);
+    this.go(scene, { frame, y: latest.y + moved.by, stretch: latest.stretch, since: time, strip, bar: strip }, time);
     return frame;
   }
 
@@ -184,7 +191,7 @@ export class Follower {
 
   private begin(frame: number, strip: Strip, time: number, isPart = false): void {
     const before = this.scene;
-    const seen: Seen = { frame, y: 0, stretch: ++this.stretch, since: time, strip };
+    const seen: Seen = { frame, y: 0, stretch: ++this.stretch, since: time, strip, bar: strip };
     const none = (): Side => ({ far: null, rest: null });
     const next: Scene = { chosen: [seen], from: 0, to: strip.rows, area: null, above: none(), below: none(), heading: before?.heading ?? 1, hasMoved: false, isPart, rest: 0, alone: 0, isOwn: false };
     // Whoever scrolls up and loses the thread comes out further up.
@@ -197,6 +204,7 @@ export class Follower {
   /** The page is somewhere else now. */
   private go(scene: Scene, now: Seen, time: number): void {
     const before = this.latest!;
+    if (now.y !== before.y) this.hasMoved = true;
     const rest = time - before.since;
     scene.rest = Math.max(scene.rest, rest);
     if (!scene.hasMoved) {
@@ -273,7 +281,7 @@ export class Follower {
     for (const look of [...new Set(known)]) {
       const moved = stepBetween(look.strip, strip, scene.area, false);
       // The less two screens have in common, the more often they do so by accident.
-      if (moved?.isSure && Math.abs(moved.by) <= heightOf(scene) * FAR) return { y: look.y + moved.by, stretch: look.stretch };
+      if (moved?.isSure && Math.abs(moved.by) <= heightOf(scene) * FAR && !this.doubt.about(look.strip, strip, moved, areaOf(scene), look.bar)) return { y: look.y + moved.by, stretch: look.stretch };
     }
     return null;
   }
@@ -294,40 +302,33 @@ export class Follower {
 export class Scout {
   /** Whether the page goes on to the side, or `null` as long as nothing has moved. */
   turned: boolean | null = null;
-  private follower = new Follower();
-  private last: { upright: Strip; turned: Strip; frame: number; time: number; isAlone: boolean; isOwn: boolean } | null = null;
+  /** Until that is known, both of them look at every screen. So nothing is lost that came before. */
+  private readonly down = new Follower();
+  private readonly aside = new Follower();
 
   /** Looks at the next screen, and returns its number. `turn` makes the turned copy of it. */
   look(upright: Strip, turn: () => Strip, time: number, isAlone = false): number {
-    const isOwn = wearsStripes(upright);
+    const about = { isAlone, isOwn: wearsStripes(upright) };
+    if (this.turned) return this.aside.look(turn(), time, about);
+    const frame = this.down.look(upright, time, about);
     if (this.turned === null) {
-      const turned = turn();
-      const { last } = this;
-      const down = last && stepBetween(last.upright, upright);
-      if (down?.isSure && down.by !== 0) this.turned = false;
-      else if (last && !down?.isSure) {
-        const beside = stepBetween(last.turned, turned);
-        if (beside?.isSure && beside.by !== 0) {
-          this.turned = true;
-          this.follower = new Follower(last.frame);
-          this.follower.look(last.turned, last.time, last.isAlone, last.isOwn);
-          return this.follower.look(turned, time, isAlone, isOwn);
-        }
-      }
-      const frame = this.follower.look(upright, time, isAlone, isOwn);
-      // The time at which the page came to rest does not matter here, only that it did.
-      this.last = { upright, turned, frame, time, isAlone, isOwn };
-      return frame;
+      // What stays where it is does not go to the side either.
+      this.aside.look(turn(), time, { ...about, isStill: this.down.isStill });
+      if (this.down.hasMoved) this.turned = false;
+      else if (this.aside.hasMoved) this.turned = true;
     }
-    return this.follower.look(this.turned ? turn() : upright, time, isAlone, isOwn);
+    return frame;
   }
 
   get wanted(): Set<number> {
-    return this.follower.wanted;
+    return this.turned === null ? new Set([...this.down.wanted, ...this.aside.wanted]) : this.follower.wanted;
   }
 
   get settled(): number[] {
-    return this.follower.settled;
+    const { settled } = this.follower;
+    if (this.turned !== null) return settled;
+    const others = this.aside.settled;
+    return settled.filter((frame) => others.includes(frame));
   }
 
   get length(): number {
@@ -336,6 +337,11 @@ export class Scout {
 
   finish(time: number, isAlone = false): Followed {
     return this.follower.finish(time, isAlone);
+  }
+
+  /** The one that counts. */
+  private get follower(): Follower {
+    return this.turned ? this.aside : this.down;
   }
 }
 

@@ -3,7 +3,7 @@ import { fringed, throughVideo } from '../../bench/video.ts';
 import { stepBetween } from '../../src/core/step.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels, Strip } from '../../src/core/types.ts';
-import { blank, fill, line, page, random, type Rgb, screen } from '../pictures.ts';
+import { blank, fill, line, numbered, page, random, type Rgb, screen } from '../pictures.ts';
 
 const [WIDTH, HEIGHT] = [360, 640];
 const chrome = { top: 60, bottom: 50 };
@@ -120,6 +120,14 @@ describe('how far a page has moved', () => {
     for (const by of [30, 90, 150]) expect(stepBetween(at(content, 500), at(content, 500 + by))).toMatchObject({ by, isSure: true });
     // Further than what one screen shows. Only the photos look as if they belonged together.
     for (const by of [2 * POST - 30, 2 * POST, 2 * POST + 60]) expect(stepBetween(at(content, 420), at(content, 420 + by))?.isSure).not.toBe(true);
+  });
+
+  it('is in doubt if another way explains everything, and this one does not', () => {
+    // Ten entries further down, everything but the numbers looks as if the list had gone up a little.
+    const list = numbered(720, 60);
+    const seen = (y: number): Strip => toStrip(screen(list, y, 640, { top: 60, bottom: 50 }));
+    for (const by of [1240, 1260, 1280]) expect(stepBetween(seen(0), seen(by))?.isSure).not.toBe(true);
+    for (const by of [40, 80, 160]) expect(stepBetween(seen(0), seen(by))).toMatchObject({ by, isSure: true });
   });
 
   it('is in doubt when nothing but a photo is left on both screens', () => {
