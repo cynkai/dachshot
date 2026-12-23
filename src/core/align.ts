@@ -24,8 +24,11 @@ export const NO_BARS: Bars = { top: 0, bottom: 0, softTop: 0, softBottom: 0 };
 
 /** Agreement that proves nothing for this pair, because the screenshots repeat themselves that much. */
 export function breakEven(a: Prepared, b: Prepared): number {
-  return Math.max(BREAK_EVEN, a.repetition, b.repetition);
+  return Math.max(BREAK_EVEN, repeats(a, b));
 }
+
+/** Agreement that is nothing special for two screenshots that are full of the same lines. Beyond the limit, nothing would be left to tell them apart. */
+export const repeats = (a: Prepared, b: Prepared): number => Math.min(0.85, Math.max(a.repetition, b.repetition) + 0.08);
 
 /**
  * Lists offsets at which B could continue A. This only has to include the right one:
@@ -280,8 +283,7 @@ export function verify(a: Prepared, b: Prepared, offset: number, bars: Bars = NO
  * means a moderate match with another screenshot is worth little.
  */
 export function measureRepetition(p: Prepared, bars: Bars = NO_BARS): number {
-  const worst = Math.max(0, ...p.periods.map((d) => verify(p, p, d, bars, 3).purity));
-  return Math.min(0.85, worst + 0.08);
+  return Math.max(0, ...p.periods.map((d) => verify(p, p, d, bars, 3).purity));
 }
 
 /** Lists the offsets that fit two screenshots, best first. */

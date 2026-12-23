@@ -1,7 +1,8 @@
 import { describe, expect, test, vi } from 'vitest';
-import { Aligner } from '../../src/core/layout.ts';
+import { Aligner, grade } from '../../src/core/layout.ts';
+import type { Prepared } from '../../src/core/signature.ts';
 import { toStrip } from '../../src/core/strip.ts';
-import type { Pixels } from '../../src/core/types.ts';
+import type { Match, Pixels } from '../../src/core/types.ts';
 import { blank, fill, glass, line, numbered, page, random, screen, withNoise } from '../pictures.ts';
 
 const content = page(31, 320, 6000);
@@ -255,6 +256,21 @@ describe('arranging screenshots', () => {
     test('is certain if the text around it is the same', () => {
       expect(joins([feed(1000, 340, 3000), feed(2000, 4, 3000)])).toEqual(['exact']);
     });
+  });
+
+  test('wants a clearer fit where every line looks like the next one, and where there is little to see', () => {
+    const image = (repetition: number): Prepared => ({ repetition, strip: { rows: 640 } }) as Prepared;
+    const sure = (runPurity: number, repetition: number, rows = 320): boolean => {
+      const best: Match = { offset: 200, from: 260, to: 260 + rows, evidence: 3000, purity: runPurity, identical: 0.2, score: 3000, runPurity, runScore: 3000, stray: 0 };
+      return grade({ best, others: [] }, image(repetition), image(0.3), false) === 'exact';
+    };
+    expect(sure(0.95, 0.5)).toBe(true);
+    // A screenshot that fits itself nearly as well a few lines further down proves nothing.
+    expect(sure(0.97, 0.95)).toBe(false);
+    expect(sure(0.99, 0.95)).toBe(true);
+    // Two lines of a table can be nearly the same by chance.
+    expect(sure(0.9, 0.6, 56)).toBe(false);
+    expect(sure(0.99, 0.6, 56)).toBe(true);
   });
 
   test('handles nothing at all and a single screenshot', () => {

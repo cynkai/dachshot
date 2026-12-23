@@ -1,4 +1,4 @@
-import { affinity, breakEven, isConvincing, matchPair, measureRepetition, verify } from './align.ts';
+import { affinity, breakEven, isConvincing, matchPair, measureRepetition, repeats, verify } from './align.ts';
 import { columnsInPlace, hasRoomForColumns, NO_COLUMNS, type Still, stillSides } from './sides.ts';
 import { type Bars, comparedColumns, fixedMasks, hasWallpaper, isSameScreen, measureBars, ownBars, type Prepared, prepare, type Range } from './signature.ts';
 import { type Confidence, type Match, NO_MARGINS, type PairResult, type Strip } from './types.ts';
@@ -58,6 +58,13 @@ const NEWS = 0.19;
 const LOWEST_BAR = 0.025;
 /** Rows by which a distance may be off that comes from watching a page. */
 const ASTRAY = 6;
+/** Another distance that fits so well, compared with the best one, is as likely as that. */
+const RIVAL = 0.5;
+/**
+ * How much two screenshots that belong together can differ, compared with how much one of them differs from itself
+ * further down. The shorter the stretch in which they agree, the more likely it is a coincidence, and the less that is.
+ */
+const CLEAR = { least: 0.1, most: 0.4 };
 
 /**
  * Finds out how images belong together. If only a part of each is compared, everything in here is about
@@ -533,13 +540,13 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   const certain = isConvincing(m, even, a.strip.rows) && m.stray < (result.worth ?? Infinity) * 0.15;
   const tall = m.to - m.from >= a.strip.rows * 0.06;
   // Below a keyboard that only one of them shows, anything could be. So this is never called certain.
-  if (result.loose) return neighbours && certain && rival < m.runScore * 0.5 ? 'check' : 'none';
-  if (certain && tall && rival < m.runScore * 0.5 && !result.repeated && !result.isPicture) return 'exact';
+  if (result.loose) return neighbours && certain && rival < m.runScore * RIVAL ? 'check' : 'none';
+  const isClear = 1 - m.runPurity <= (1 - Math.max(a.repetition, b.repetition)) * Math.min(CLEAR.most, CLEAR.least + (m.to - m.from) / a.strip.rows);
+  if (certain && isClear && tall && rival < m.runScore * RIVAL && !result.repeated && !result.isPicture) return 'exact';
   if (!neighbours) return 'none';
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
   // A playing GIF can spoil most of the shared area. What is left still has to beat pure repetition.
-  const repetition = Math.max(a.repetition, b.repetition);
-  return m.evidence > 300 && m.purity > Math.max(0.35, repetition + 0.15) ? 'check' : 'none';
+  return m.evidence > 300 && m.purity > Math.max(0.35, repeats(a, b) + 0.15) ? 'check' : 'none';
 }
 
 /** Joins images along the most reliable links and sorts each connected group from top to bottom. */
