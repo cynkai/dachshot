@@ -321,6 +321,9 @@ const PICTURE = 0.08;
 const WORTH = 1200;
 /** About two lines of text. */
 const LITTLE = 400;
+/** So many lines of text that are not the same say that a picture is there twice, and what one of them loses at least. */
+const WRITTEN = 2;
+const DIFFERENT = 50;
 
 /**
  * What the stretch is worth in which two screenshots agree. The same photo or sticker can be there
@@ -342,7 +345,10 @@ function weigh(a: Prepared, b: Prepared, { offset, from, to }: Match, bars: Bars
   if (blocks.length === 0) return {};
   const largest = blocks.reduce((most, block) => (block.score > most.score ? block : most));
   const rest = blocks.reduce((sum, block) => sum + (block === largest ? 0 : Math.max(0, block.score)), 0);
-  return { isPicture: largest.to - largest.from > a.strip.rows * PICTURE && rest < LITTLE, worth: rest + Math.min(largest.score, WORTH) };
+  // Around the same picture, there are the same lines and buttons every time. What somebody has written tells the two apart.
+  const others = blocks.filter((block) => block.score < -DIFFERENT).length;
+  const isPicture = largest.to - largest.from > a.strip.rows * PICTURE && (rest < LITTLE || others >= WRITTEN);
+  return { isPicture, worth: rest + Math.min(largest.score, WORTH) };
 }
 
 /** Longer stretches than this, as a part of the screen, are never there twice by accident. */
