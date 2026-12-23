@@ -57,6 +57,8 @@ export interface PairResult {
   isPicture?: boolean;
   /** Score of the stretch that agrees, if a picture proves no more than a few lines of text. Without it, the score is as good as it looks. */
   worth?: number;
+  /** The distance was known before. It comes from somebody who has watched the page while it was scrolled. */
+  isKnown?: boolean;
   /** Found by forgiving disagreement below a keyboard or another bar that only one of the two has. */
   loose?: boolean;
   best: Match | null;

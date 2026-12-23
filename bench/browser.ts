@@ -3,15 +3,15 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, chromium, firefox, webkit } from 'playwright-core';
 
-/** Starts a browser without a window. BROWSER=firefox or BROWSER=webkit picks another one than Chromium. */
-export async function launch(): Promise<Browser> {
+/** Starts a browser without a window. BROWSER=firefox or BROWSER=webkit picks another one than Chromium. `without` takes away arguments that Chromium is usually started with. */
+export async function launch(without: string[] = []): Promise<Browser> {
   if (process.env.BROWSER === 'firefox') return firefox.launch();
   if (process.env.BROWSER === 'webkit') return webkit.launch();
-  return chromium.launch().catch((error: unknown) => {
+  return chromium.launch({ ignoreDefaultArgs: without }).catch((error: unknown) => {
     // Any Chromium that Playwright downloaded for another version does as well.
     const executablePath = olderChromium();
     if (!executablePath) throw error;
-    return chromium.launch({ executablePath });
+    return chromium.launch({ executablePath, ignoreDefaultArgs: without });
   });
 }
 

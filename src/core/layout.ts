@@ -29,6 +29,17 @@ export interface Layout {
   duplicates: number[];
 }
 
+/**
+ * Where an image is on a page that was watched while somebody scrolled it. `y` is the row of the page at
+ * its top. How far two images of the same stretch are apart is known without looking at them.
+ */
+export interface Landmark {
+  stretch: string;
+  y: number;
+  /** Whether the page was scrolled to the side. Then `y` is a column. */
+  turned?: boolean;
+}
+
 /** Distance between two neighbours. `null` keeps them apart, `'auto'` looks for the overlap. */
 export type Offset = number | null | 'auto';
 
@@ -45,6 +56,8 @@ const AHEAD = 1.5;
 const NEWS = 0.19;
 /** What is lower than this part of the screen is only the space above the first line. */
 const LOWEST_BAR = 0.025;
+/** Rows by which a distance may be off that comes from watching a page. */
+const ASTRAY = 6;
 
 /**
  * Finds out how images belong together. If only a part of each is compared, everything in here is about
@@ -63,14 +76,19 @@ export class Aligner {
   /** Whether there can be columns beside the content that do not scroll. A wallpaper does not scroll either, but it is no column. */
   private readonly mayHaveColumns: boolean;
   private readonly turned: boolean;
+  private readonly landmarks: (Landmark | null)[];
   private readonly cache = new Map<string, PairResult>();
 
-  /** With `turned`, the columns beside the content are the bars above and below it, which every screen can have. */
-  constructor(strips: Strip[], progress: (share: number) => void = () => {}, turned = false) {
+  /**
+   * With `turned`, the columns beside the content are the bars above and below it, which every screen can
+   * have. `landmarks` is what is known about the images already.
+   */
+  constructor(strips: Strip[], progress: (share: number) => void = () => {}, turned = false, landmarks: (Landmark | null)[] = []) {
     const columns = strips.length > 1 && (turned || strips.every(hasRoomForColumns)) ? columnsInPlace(strips, (a, b) => isSameScreen(a, b, turned)) : [];
     const between = contentBetween(columns, strips[0]?.cols ?? 0);
     const masks = fixedMasks(strips, between, turned);
     this.turned = turned;
+    this.landmarks = landmarks;
     this.mayHaveColumns = columns.length > 0 && !hasWallpaper(strips, [...strips.keys()], masks, between);
     const content = this.mayHaveColumns ? between : comparedColumns(strips[0]?.cols ?? 0);
     if (this.mayHaveColumns) markColumns(columns, strips, masks);
@@ -92,7 +110,7 @@ export class Aligner {
   match(a: number, b: number): PairResult {
     if (a > b) return flip(this.match(b, a));
     const key = keyOf(a, b);
-    let result = this.cache.get(key);
+    let result = this.cache.get(key) ?? this.confirm(a, b);
     if (!result) {
       const [p, q] = [this.images[a], this.images[b]];
       result = matchPair(p, q, this.shared);
@@ -102,9 +120,27 @@ export class Aligner {
       }
       // Of a row of cards, there is often nothing but one picture on two screenshots.
       if (this.turned) result = { ...result, isPicture: false };
-      this.cache.set(key, result);
     }
+    this.cache.set(key, result);
     return result;
+  }
+
+  /** What two images have in common if their distance is known. Only the last few rows are still open. */
+  private confirm(a: number, b: number): PairResult | null {
+    const [from, to] = [this.landmarks[a], this.landmarks[b]];
+    if (!from || from.stretch !== to?.stretch) return null;
+    const [p, q] = [this.images[a], this.images[b]];
+    const known = Math.round(to.y - from.y) - this.shift(a, b);
+    const { top, bottom } = this.shared;
+    if (Math.abs(known) >= Math.min(p.strip.rows, q.strip.rows) - top - bottom) return { best: null, others: [] };
+    let best = verify(p, q, known, this.shared);
+    for (let by = 1; by <= ASTRAY; by++) {
+      for (const offset of [known - by, known + by]) {
+        const other = verify(p, q, offset, this.shared);
+        if (other.score > best.score) best = other;
+      }
+    }
+    return { best, others: [], isKnown: true };
   }
 
   /** Whether any image certainly continues one that is near it in the given order. Of many images that belong together some do, whatever their order is. */
@@ -122,8 +158,10 @@ export class Aligner {
     const n = this.images.length;
     if (n === 0) return { order: [], joins: [], bars: this.bars, duplicates: [] };
     const links: Link[] = [];
+    const followed = this.followed();
+    for (const [a, b] of followed) this.link(links, a, b);
     for (let i = 0; i + 1 < n; i++) {
-      this.link(links, i, i + 1);
+      if (!followed.some(([a, b]) => a === i && b === i + 1)) this.link(links, i, i + 1);
       progress(((i + 1) / n) * 0.4);
     }
     const all = n <= COMPARE_ALL_UP_TO;
@@ -155,12 +193,22 @@ export class Aligner {
     return { order, joins: this.stitch(order, offsets), bars: this.bars, duplicates };
   }
 
+  /** Images that follow each other on a page that was watched. */
+  private followed(): [number, number][] {
+    const stretches = new Map<string, number[]>();
+    this.landmarks.forEach((mark, i) => mark && stretches.set(mark.stretch, [...(stretches.get(mark.stretch) ?? []), i]));
+    return [...stretches.values()].flatMap((images) => {
+      images.sort((a, b) => this.landmarks[a]!.y - this.landmarks[b]!.y || a - b);
+      return images.slice(1).map((lower, k): [number, number] => [Math.min(images[k], lower), Math.max(images[k], lower)]);
+    });
+  }
+
   /** Compares two images, and notes it if they belong together. */
   private link(links: Link[], a: number, b: number): boolean {
     const result = this.match(a, b);
     const confidence = grade(result, this.images[a], this.images[b], b - a === 1);
     if (!result.best || confidence === 'none') return false;
-    links.push({ a, b, match: result.best, confidence });
+    links.push({ a, b, match: result.best, confidence, isKnown: result.isKnown });
     return true;
   }
 
@@ -460,6 +508,8 @@ interface Link {
   b: number;
   match: Match;
   confidence: Confidence;
+  /** Whether somebody has watched the page between them. */
+  isKnown?: boolean;
 }
 
 interface Place {
@@ -473,6 +523,8 @@ interface Place {
  */
 export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: boolean): Confidence {
   const m = result.best;
+  // Where the page is empty, nothing speaks for a distance that is known, but nothing speaks against it.
+  if (m && result.isKnown) return m.score >= 0 ? 'exact' : 'check';
   if (!m || m.score <= 0) return 'none';
   const even = breakEven(a, b);
   const convincing = even + (1 - even) * 0.6;
@@ -501,8 +553,8 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
     parent[i] = root;
     return root;
   };
-  const rank = (l: Link): number => (l.confidence === 'exact' ? 1e9 : 0) + l.match.score;
-  for (const { a, b, match, confidence } of [...links].sort((p, q) => rank(q) - rank(p))) {
+  const rank = (l: Link): number => (l.isKnown ? 2e9 : l.confidence === 'exact' ? 1e9 : 0) + l.match.score;
+  for (const { a, b, match, confidence, isKnown } of [...links].sort((p, q) => rank(q) - rank(p))) {
     const ra = find(a);
     const rb = find(b);
     if (ra === rb) continue;
@@ -510,7 +562,7 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
     const move = shift[a] + match.offset - shift[b];
     const upper = Array.from({ length: n }, (_, i) => i).filter((i) => find(i) === ra);
     const lower = Array.from({ length: n }, (_, i) => i).filter((i) => find(i) === rb);
-    if (upper.some((i) => lower.some((j) => (i !== a || j !== b) && contradicts(i, j, shift[j] + move - shift[i], confidence === 'exact')))) continue;
+    if (!isKnown && upper.some((i) => lower.some((j) => (i !== a || j !== b) && contradicts(i, j, shift[j] + move - shift[i], confidence === 'exact')))) continue;
     parent[rb] = ra;
     shift[rb] = move;
   }
