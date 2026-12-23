@@ -91,7 +91,8 @@ export function isSameScreen(a: Strip, b: Strip, turned = false): boolean {
   return true;
 }
 
-const SAMPLE = 12;
+/** So many screenshots are enough to find out what stays in its place. */
+export const SAMPLE = 12;
 
 /** Marks edges that at least `need` of the sampled screenshots share with a reference screenshot. */
 function markFixed(strips: Strip[], members: number[], need: number, masks: Uint8Array[]): void {
@@ -344,7 +345,7 @@ function sameEdge(data: Uint8Array, i: number, cols: number, gx: number, gy: num
   return dx <= 10 && dx >= -10 && dy <= 10 && dy >= -10;
 }
 
-function spread(items: number[], count: number): number[] {
+export function spread(items: number[], count: number): number[] {
   if (items.length <= count) return items;
   return Array.from({ length: count }, (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))]);
 }

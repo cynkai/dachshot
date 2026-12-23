@@ -342,10 +342,36 @@ describe('joining what was watched', () => {
     expect(joins.map(({ offset }) => offset)).toEqual([400, 400]);
   });
 
+  it('leaves them where they were if hardly anything can be compared', () => {
+    // Three rows further up, a few columns fit by chance.
+    const [a, b] = [0, 1].map(() => blank(WIDTH, HEIGHT));
+    for (let k = 0; k < 40; k++) {
+      fill(a, 20 + k * 8, 300, 4, 2, [40, 40, 40]);
+      fill(b, 20 + k * 8 + (k < 12 ? 0 : 3), 203, 4, 2, [40, 40, 40]);
+    }
+    const [join] = new Aligner([a, b].map((image) => toStrip(image)), undefined, false, marks([0, 100])).arrange().joins;
+    expect(join.offset).toBe(100);
+  });
+
   it('asks for a look if the two do not agree there', () => {
-    const strips = [at(0), screen(page(77, WIDTH, 2000), 0, HEIGHT, chrome)].map((image) => toStrip(image));
-    const [join] = new Aligner(strips, undefined, false, marks([0, 300])).arrange().joins;
-    expect(join.confidence).toBe('check');
+    // Something else is there now, but still in the same place.
+    for (const seed of [77, 78, 83, 90]) {
+      const strips = [at(0), screen(page(seed, WIDTH, 2000), 0, HEIGHT, chrome)].map((image) => toStrip(image));
+      const [join] = new Aligner(strips, undefined, false, marks([0, 300])).arrange().joins;
+      expect(join.confidence).toBe('check');
+    }
+  });
+
+  it('does not believe that it knows a place if something else is written there', () => {
+    const list = numbered(WIDTH, 40);
+    const strips = [0, 290, 2330, 2600].map((y) => toStrip(screen(list, y, HEIGHT, chrome)));
+    // Whoever watched the page has missed that it jumped by seventeen entries.
+    const { joins } = new Aligner(strips, undefined, false, marks([0, 290, 290, 560])).arrange();
+    const certain = joins.filter(({ confidence }) => confidence === 'exact').map(({ upper, lower, offset }) => [upper, lower, offset]);
+    expect(certain.sort((a, b) => a[0] - b[0])).toEqual([
+      [0, 1, 290],
+      [2, 3, 270],
+    ]);
   });
 
   it('connects one watch with another, and with screenshots', () => {

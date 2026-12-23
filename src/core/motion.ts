@@ -49,7 +49,7 @@ export function bestMovement(a: Strip, b: Strip): Movement | null {
   if (a.rows !== b.rows || a.cols !== b.cols) return null;
   const change = changeBetween(a, b);
   if (change < LITTLE) return { by: 0, isSure: true, others: [], isGuess: false };
-  const aligner = new Aligner([a, b]);
+  const aligner = new Aligner([a, b], undefined, false, [], true);
   const result = aligner.match(0, 1);
   // There is no time to come to another picture that looks the same.
   const confidence = grade({ ...result, isPicture: false }, aligner.images[0], aligner.images[1], true);

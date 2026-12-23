@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { Aligner, grade } from '../../src/core/layout.ts';
+import { Aligner, grade, type Join } from '../../src/core/layout.ts';
 import type { Prepared } from '../../src/core/signature.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Match, Pixels } from '../../src/core/types.ts';
@@ -17,6 +17,34 @@ describe('arranging screenshots', () => {
     expect(layout.order).toEqual([0, 1, 2, 3, 4]);
     expect(layout.joins.map((j) => j.offset)).toEqual([380, 320, 430, 370]);
     expect(layout.joins.every((j) => j.confidence === 'exact')).toBe(true);
+  });
+
+  test('does not call a join certain where a page only seems to go on', () => {
+    // Ten questions with the same answers. All that tells one from another is its number.
+    const questions = blank(360, 10 * 420);
+    for (let k = 0; k < 10; k++) {
+      line(questions, random(60 + k), 20, k * 420 + 30, 60);
+      for (let n = 1; n < 9; n++) line(questions, random(n), 20, k * 420 + 30 + n * 26, 140 + n * 12);
+    }
+    const joined = (from: number, by: number): Join => align([from, from + by].map((y) => screen(questions, y, 640, chrome))).arrange().joins[0];
+    // Two questions further down, or three of them.
+    for (const by of [860, 890, 1280, 1310]) expect(joined(0, by).confidence).not.toBe('exact');
+    for (const by of [80, 140, 230]) expect(joined(200, by)).toMatchObject({ offset: by, confidence: 'exact' });
+  });
+
+  test('asks the scroll bars of two screenshots if they look the same all over', () => {
+    // The same long passage is there a second time. On a Mac, the scroll bar is gone soon after somebody has scrolled.
+    const text = page(61, 320, 9000);
+    text.data.set(text.data.slice(2000 * text.width * 4, 2700 * text.width * 4), 4600 * text.width * 4);
+    const shown = (y: number, hasBar: boolean): Pixels => {
+      const image = screen(text, y, 640, chrome);
+      if (hasBar) fill(image, 311, 62 + Math.round((y / 9000) * 526), 6, 34, [140, 142, 146]);
+      return image;
+    };
+    const joined = (scrolls: number[], bars: boolean[]): Join[] => align(scrolls.map((y, k) => shown(y, bars[k]))).arrange().joins;
+    expect(joined([1800, 4600, 7000], [false, true, true])[0]).toMatchObject({ offset: 200, confidence: 'exact' });
+    expect(joined([1800, 4600, 7000], [true, true, false])[0]).toMatchObject({ offset: 200, confidence: 'check' });
+    expect(joined([4400, 4600, 7000], [true, true, false])[0]).toMatchObject({ offset: 200, confidence: 'exact' });
   });
 
   test('puts shuffled screenshots back in order', () => {
@@ -373,6 +401,14 @@ describe('arranging screenshots', () => {
       expect(layout.order.map((i) => scrolls[i])).toEqual([1040, 1420, 1800, 4600]);
       expect(layout.joins.map((j) => j.confidence)).toEqual(['exact', 'exact', 'check']);
       expect(align([1800, 4600].map((y) => screen(text, y, HEIGHT, chrome))).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
+    });
+
+    test('asks for a look where it says something else than somebody who has watched the page', () => {
+      const text = page(61, WIDTH - 16, 9000);
+      text.data.set(text.data.slice(2000 * text.width * 4, 2700 * text.width * 4), 4600 * text.width * 4);
+      const strips = [1040, 1420, 1800, 4600].map((y) => toStrip(scrolled(text, y)));
+      const watched = (rows: number): Join[] => new Aligner(strips, undefined, false, [null, null, { stretch: 'a', y: 0 }, { stretch: 'a', y: rows }]).arrange().joins;
+      expect(watched(200).map((j) => [j.offset, j.confidence])).toEqual([[380, 'exact'], [380, 'exact'], [200, 'check']]);
     });
 
     test('does not believe a scroll bar that says something else than the page', () => {
