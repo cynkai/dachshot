@@ -106,17 +106,19 @@ describe('capturing', () => {
     if (height === end + seen) expect(wrongRows(result, await whole(other, height))).toBe(0);
   });
 
-  // Without something that manages windows, there are none to choose from.
-  it.skipIf(!process.env.WINDOWS)('makes one long image of the window of another program', async () => {
-    const browser = await launch(`--auto-select-window-capture-source-by-title=${TITLE}`);
-    const other = await (await (await launch()).newContext({ viewport: { width: WIDTH, height: HEIGHT } })).newPage();
+  // Without something that manages windows, there are none to choose from. At 125 %, as most small computers with
+  // Windows have it, every notch of the wheel is an odd number of rows.
+  it.skipIf(!process.env.WINDOWS).each([1, 1.25])('makes one long image of the window of another program at a scale of %d', async (scale) => {
+    const large = `--force-device-scale-factor=${scale}`;
+    const browser = await launch(`--auto-select-window-capture-source-by-title=${TITLE}`, large);
+    const other = await (await (await launch(large)).newContext(scale === 1 ? { viewport: { width: WIDTH, height: HEIGHT } } : { viewport: null })).newPage();
     await other.setContent(LONG);
     const page = await start(browser);
     const { end, seen } = await capture(page, other);
     // Around the page, there is the window of the program.
     const [width, height] = await size(page);
     expect(width).toBeGreaterThanOrEqual(WIDTH);
-    expectHeight(height, end + seen);
+    expectHeight(height, Math.round(end * scale) + seen);
     expect(seen).toBeGreaterThan(HEIGHT);
   });
 

@@ -8,8 +8,8 @@ const PIECES = 6;
 /** Brightness steps in a piece without which it is too plain to be recognised. */
 const EDGES = 2;
 const EDGE = 12;
-/** Steps that still count when only the rough shape of a piece is compared. */
-const HARSH = 16;
+/** Brightness steps that make up the rough shape of a piece. */
+const SHAPE = 16;
 /** A piece that is there more often than this says nothing. */
 const COMMON = 12;
 /** So many pieces have to agree, as a number and as a share of all, and so many times more than for any other movement. */
@@ -467,7 +467,7 @@ function clearWinner(votes: Float32Array, enough: number): number | null {
 
 /** One number for every piece of every row, or 0 where there is next to nothing on it. With `isRough`, it only tells where it gets much darker or brighter. */
 function piecesOf({ cols, rows, data }: Strip, isRough: boolean): Uint32Array {
-  const edge = isRough ? HARSH : EDGE;
+  const edge = isRough ? SHAPE : EDGE;
   const pieces = new Uint32Array(rows * PIECES);
   const bounds = Array.from({ length: PIECES + 1 }, (_, k) => 1 + Math.floor((k * (cols - 6)) / PIECES));
   for (let y = 0; y < rows; y++) {
