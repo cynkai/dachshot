@@ -19,19 +19,34 @@ Five of the languages have not been read by a native speaker yet: traditional Ch
 
 ```sh
 npm ci
-npx playwright-core install --only-shell chromium
+npm run dev                                          # the web page, on your computer
+node src/node/cli.ts https://example.com             # the command. Nothing has to be built for it
+npx playwright-core install --only-shell chromium    # once, for the tests
 npm test && npm run build && npm run test:e2e
 ```
 
-The last command uses Chromium. After `npx playwright-core install firefox webkit`, put `BROWSER=firefox` or `BROWSER=webkit` in front of it to try another browser. CI tests all three.
+| | |
+|---|---|
+| `src/core` | finds joins and identical things, and knows nothing about browsers |
+| `src/encode` | writes PNG, JPEG and PDF |
+| `src/worker` | runs both in the background, for the web page and for Node |
+| `src/app`, `src/pages`, `src/offline` | the web page |
+| `src/node` | the command and the library: reading PNG and JPEG, driving Chrome, talking to a phone |
+| `npm`, `skills` | the types of the library, and what AI agents are told |
+
+`npm run build` creates `dist/`, a folder of static files that works on any web server and at any address. `npm run build:npm` creates `dist-npm/`, the package.
+
+The tests in a browser use Chromium. After `npx playwright-core install firefox webkit`, `BROWSER=firefox npm run test:e2e` tries another one, and so does `BROWSER=webkit`. CI tests all three.
 
 No browser without a window can look into other windows, so these tests only pretend that somebody chose one. `npm run test:real` does it for real: it opens the Chrome that is installed on your computer a few times, and captures a tab that is being scrolled. `WINDOWS=1 npm run test:real` captures whole windows as well, for which your system may ask for permission. CI does both on Linux.
+
+`npm run test:npm` installs the package as the README says, and photographs pages with the Chrome that is on your computer. `npm run test:android` does the same with the phone or the emulator that is connected to it.
 
 A few rules keep the project what it is:
 
 - **Never hide a doubt.** A join that might be wrong has to be shown as such. This matters more than finding a few joins more.
 - **Nothing leaves the device.** No request, no service, no statistics. The Content Security Policy in `vite.config.ts` stays as it is.
-- **No dependencies at run time.** What the page needs is in this repository.
+- **No dependencies at run time.** What the page and the command need is in this repository.
 - **No large canvases.** Phones refuse them. Pictures are read and written in bands.
 
 If you change `src/core`, measure before and after:
@@ -48,6 +63,7 @@ node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web pa
 node bench/watch.ts 1 1     # windows that are scrolled while they are captured, in six ways. `node bench/watch.ts 1 3 table,docs wheel,pages` for some of them
 node bench/scrollbars.ts 1 1 docs,article     # what is left of scroll bars, in seven looks
 node bench/order.ts 1 1     # shuffled screenshots with a scroll bar, some of them far apart. `node bench/order.ts 1 2 log,table windows -v` names every join that is wrong
+node bench/whole.ts         # what an ordinary full-page screenshot misses, and what we do
 ```
 
 "Wrong without warning" has to stay at 0, and so does "astray", the distances that are wrong although the page was followed. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.

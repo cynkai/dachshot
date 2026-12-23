@@ -210,7 +210,7 @@ const docs = join(root, 'docs');
 for (const language of ['en', 'ko']) mkdirSync(join(docs, language), { recursive: true });
 await Promise.all([
   ...(Object.keys(LANGUAGES) as Language[]).map(social),
-  ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'hero.png')), features(language, join(docs, language)), beside(language, join(docs, language, 'beside.png')), capture(language, join(docs, language, 'capture.png'))]),
+  ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'phones.png')), features(language, join(docs, language)), beside(language, join(docs, language, 'beside.png')), capture(language, join(docs, language, 'capture.png'))]),
 ]);
 await browser.close();
 await server.close();
