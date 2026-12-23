@@ -1,6 +1,6 @@
 /** Builds fictional app screens. The same seed always gives the same content. */
 
-export const SCENARIOS = [
+const USUAL = [
   'list',
   'chat',
   'chat-dark',
@@ -26,7 +26,11 @@ export const SCENARIOS = [
   'cards',
   'wide-code',
 ] as const;
-export type Scenario = (typeof SCENARIOS)[number];
+const AGAIN = ['orders', 'log', 'survey', 'rooms', 'shop', 'hours'] as const;
+export type Scenario = (typeof USUAL)[number] | (typeof AGAIN)[number];
+export const SCENARIOS: readonly Scenario[] = USUAL;
+/** Pages on which the same lines come again and again, and only a number tells them apart. After a jump, they look as if they had hardly moved. */
+export const REPEATING: readonly Scenario[] = AGAIN;
 /** Screens that are scrolled to the side. */
 export const ACROSS: Scenario[] = ['sheet', 'week', 'board', 'cards', 'wide-code'];
 /** Screens of computers and tablets, which have something beside the content. */
@@ -54,7 +58,7 @@ const NAMES = ['Mina', '준호', 'Alex', 'さくら', '小林', 'Dana', '지우'
 
 /** Makes up a page of one kind. `long` makes it that many times longer than usual. */
 export function buildPage(scenario: Scenario, seed: number, long = 1): string {
-  const r = rng(seed * 7919 + SCENARIOS.indexOf(scenario) * 104729);
+  const r = rng(seed * 7919 + [...SCENARIOS, ...REPEATING].indexOf(scenario) * 104729);
   const pick = <T>(list: T[]): T => list[Math.floor(r() * list.length)];
   const lang = pick(['ko', 'en', 'ja', 'zh', 'ko', 'en']);
   const sentence = (min: number, max: number): string => {
@@ -258,6 +262,47 @@ export function buildPage(scenario: Scenario, seed: number, long = 1): string {
       body = `<pre class="long">${Array.from({ length: 48 }, (_, k) => `${numbers ? `<b>${k + 1}</b>` : ''}<u style="color:hsl(${hue()} 60% ${dark ? 70 : 35}%)">${r() < 0.12 ? '' : `${'  '.repeat(Math.floor(r() * 5))}${pick(['const', 'return', 'await', 'let', 'INFO', 'GET'])} ${sentence(1, r() < 0.4 ? 90 : 25).replace(/\s/g, r() < 0.5 ? '_' : ' ')}`}</u>`).join('\n')}</pre>`;
       break;
     }
+  }
+
+  switch (scenario) {
+    case 'orders': {
+      const states = Array.from({ length: 5 + Math.floor(r() * 14) }, () => sentence(1, 4));
+      const first = 1000 + Math.floor(r() * 90000);
+      body = `<table>${Array.from({ length: 260 * long }, (_, k) => `<tr><td>#${first + k}</td><td>${states[(k * k + (k >> 2)) % states.length]}</td><td>${1 + (k % 12)}/${1 + (k % 28)}</td><td>${((k * 37) % 90) + 9}.99</td></tr>`).join('')}</table>`;
+      break;
+    }
+    case 'log': {
+      const states = Array.from({ length: 4 + Math.floor(r() * 6) }, () => sentence(2, 6));
+      const turn = 20 + Math.floor(r() * 30);
+      const kinds = Array.from({ length: turn }, () => pick(states));
+      const two = (n: number): string => String(n).padStart(2, '0');
+      extraCss = 'pre{color:#24292f!important}#scroll{background:#fff!important}';
+      body = `<pre>${Array.from({ length: 620 * long }, (_, k) => `${two(9 + Math.floor(k / 3600))}:${two(Math.floor(k / 60) % 60)}:${two(k % 60)}  ${kinds[k % turn]}`).join('\n')}</pre>`;
+      break;
+    }
+    case 'survey': {
+      const answers = Array.from({ length: 4 + Math.floor(r() * 3) }, () => sentence(1, 3));
+      const [question, more] = [sentence(9, 16), sentence(8, 20)];
+      extraCss = `.q{background:#fff;padding:16px 22px;border-bottom:1px solid #ccd;height:${380 + Math.floor(r() * 260)}px;overflow:hidden}.q p{margin:9px 0}`;
+      body = Array.from({ length: 30 * long }, (_, k) => `<div class="q"><h3>${k + 1}.</h3><p>${question} (${k + 1})</p>${answers.map((one) => `<p>○ ${one}</p>`).join('')}<p>${more}</p></div>`).join('');
+      break;
+    }
+    case 'rooms': {
+      const lines = Array.from({ length: 6 }, () => sentence(3, 8));
+      extraCss = `.room{background:#fff;margin:12px 18px;padding:14px 18px;border:1px solid #ccd;border-radius:8px;height:${430 + Math.floor(r() * 220)}px;overflow:hidden}.room p{margin:8px 0}`;
+      body = Array.from({ length: 28 * long }, (_, k) => `<div class="room"><h3>${sentence(0, 0)}${100 + k}</h3>${lines.map((one) => `<p>${one}</p>`).join('')}<p>${1 + (k % 28)}/${1 + (k % 12)}　${80 + k}.00</p></div>`).join('');
+      break;
+    }
+    case 'shop': {
+      const name = sentence(1, 2);
+      extraCss = `.shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;padding:16px;background:#fff}.shop div{border:1px solid #dde;border-radius:6px;padding:10px;height:236px}.shop i{display:block;height:140px;background:linear-gradient(135deg,hsl(${hue()} 40% 80%),hsl(${hue()} 40% 55%))}`;
+      body = `<div class="shop">${Array.from({ length: 170 * long }, (_, k) => `<div><i></i>${name} ${k + 1}<br>${19 + ((k * 7) % 60)}.90</div>`).join('')}</div>`;
+      break;
+    }
+    case 'hours':
+      extraCss = `.hour{height:${44 + Math.floor(r() * 30)}px;background:#fff;border-bottom:1px solid #e2e2e2;padding:4px 14px;font-size:13px}`;
+      body = Array.from({ length: 24 * 8 * long }, (_, k) => `<div class="hour">${k % 24}:00${r() < 0.06 ? `　${sentence(1, 4)}` : ''}</div>`).join('');
+      break;
   }
 
   function rows(count: number): string {
