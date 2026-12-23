@@ -3,10 +3,11 @@ import { average, type Cover, paintArea, paintCovers } from '../core/cover.ts';
 import { betweenLines, cutCosts, pages, split } from '../core/cuts.ts';
 import { type Everybody, findEverybody } from '../core/everybody.ts';
 import { isBetter, isGood, type Print, type Table, takePrint, type Tried, waysToLay } from '../core/frame.ts';
-import { Aligner, type Join, type Layout, type Offset } from '../core/layout.ts';
+import { Aligner, type Join, type Landmark, type Layout, type Offset } from '../core/layout.ts';
 import { markColor, paintMark } from '../core/mark.ts';
 import { commonPhoneWidth, findRests, findSame, isPhone, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
-import { type ByImage, type Patch, type Place, type Plan, type Rect, type Span, turn } from '../core/plan.ts';
+import { type ByImage, type Patch, type Place, type Plan, type Rect, type Span, turn, type Wipe } from '../core/plan.ts';
+import { areaAround, findMarks, measureThumb, type Thumb } from '../core/scrollbar.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
 import { type Margins, NO_MARGINS, type Pixels, type Strip } from '../core/types.ts';
@@ -17,6 +18,7 @@ import { PngWriter } from '../encode/png.ts';
 import { zip } from '../encode/zip.ts';
 import { canReadPixels, Picture } from './picture.ts';
 import type { Arranged, Found, Saved, SavedFile, SaveRequest } from './protocol.ts';
+import { watch, type Watched } from './watch.ts';
 
 /** Rows that are worked on at a time while saving. */
 const BAND = 256;
@@ -32,6 +34,7 @@ interface Source {
   blob: Blob;
   width: number;
   height: number;
+  landmark: Landmark | null;
   strip: Strip | null;
   /** All that were made, by the way in which the screenshot was laid out and the way round. Trying both directions takes both. */
   strips: Map<string, Strip>;
@@ -70,10 +73,14 @@ export class Engine {
     return { pixels: canReadPixels() };
   }
 
-  async add(_: Task, id: number, blob: Blob): Promise<{ width: number; height: number }> {
+  watch(_: Task, port: MessagePort, name: string): Promise<Watched> {
+    return watch(port, name);
+  }
+
+  async add(_: Task, id: number, blob: Blob, landmark: Landmark | null = null): Promise<{ width: number; height: number }> {
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
-    const source: Source = { blob, width, height, strip: null, strips: new Map(), prints: new Map() };
+    const source: Source = { blob, width, height, landmark, strip: null, strips: new Map(), prints: new Map() };
     const picture = new Picture(bitmap, width, height);
     source.strip = makeStrip(picture);
     source.strips.set(nameOf(width), source.strip);
@@ -102,6 +109,7 @@ export class Engine {
     }
     this.use(found);
     const { order, joins, duplicates, bars, table } = found;
+    const thumbs = await this.thumbs(task, found);
     return {
       turned: this.turned,
       width: this.width,
@@ -110,6 +118,7 @@ export class Engine {
       joins: joins.map((j) => this.named(j)),
       duplicates: duplicates.map((i) => ids[i]),
       bars: Object.fromEntries(ids.map((id, i) => [id, bars[i]])),
+      ...(thumbs && { thumbs }),
       ...(table && { spans: Object.fromEntries(ids.map((id, i) => [id, table.spans[i]])), uneven: table.uneven }),
     };
   }
@@ -170,9 +179,35 @@ export class Engine {
       source.strips.set(name, strip);
       check(task);
     }
-    const aligner = new Aligner(strips, (share) => progress(share * 0.4), turned);
+    const aligner = new Aligner(strips, (share) => progress(share * 0.4), turned, this.landmarks());
     if (isDoubtful && !aligner.isRelated()) return null;
     return { ...aligner.arrange((share) => progress(0.4 + share * 0.6)), turned, width, table, strips, aligner };
+  }
+
+  /** Finds the scroll bar. Only where there may be one, the screenshots are looked at again, to the pixel. */
+  private async thumbs(task: Task, { strips, bars, joins, table }: Attempt): Promise<Record<number, Thumb> | null> {
+    // On pictures that were cut out by hand, every one has its edges somewhere else.
+    const marks = table ? [] : Object.entries(findMarks(strips, bars, joins));
+    const found: Record<number, Thumb> = {};
+    for (const [i, mark] of marks) {
+      const id = this.ids[Number(i)];
+      const { group } = strips[Number(i)];
+      const picture = await this.picture(id);
+      const { left, width } = areaAround(mark, group, picture.width);
+      const area = { width, height: picture.height, data: columns(picture.read(0, picture.height), { left, width, full: picture.width }) };
+      const thumb = measureThumb(area, left, mark, group);
+      if (thumb) found[id] = thumb;
+      check(task);
+    }
+    return Object.keys(found).length > 0 ? found : null;
+  }
+
+  /** Where the screenshots are on pages that were watched, in rows as they are compared. */
+  private landmarks(): (Landmark | null)[] {
+    return this.ids.map((id) => {
+      const { landmark, width, height } = this.source(id);
+      return landmark && (landmark.turned ?? false) === this.turned ? { ...landmark, y: (landmark.y * this.rows(id)) / (this.turned ? width : height) } : null;
+    });
   }
 
   /** Decides on an attempt. */
@@ -348,14 +383,16 @@ export class Engine {
     for (let top = 0; top < plan.width; top += TALL_BAND) {
       const rows = Math.min(TALL_BAND, plan.width - top);
       const out = new Uint8ClampedArray(width * rows * 4);
-      /** Copies columns of a screenshot to the place at which a row of the plan is seen, for all rows from `y0` up to `y1`. */
-      const show = async (image: number, column: number, count: number, y: number, y0: number, y1: number, repeat = false): Promise<void> => {
+      /** Copies columns of a screenshot to the place at which a row of the plan is seen, for all rows from `y0` up to `y1`, or `instead` of them. */
+      const show = async (image: number, column: number, count: number, y: number, y0: number, y1: number, repeat = false, instead = -1): Promise<void> => {
         const [first, last] = [Math.max(y, from), Math.min(y + count, to)];
         const [upper, lower] = [Math.max(y0, plan.left + top), Math.min(y1, plan.left + top + rows)];
         if (first >= last || upper >= lower) return;
         const picture = await this.upright(image);
-        const own = picture.read(upper, lower);
-        paintArea(own, { x: 0, y: upper, w: picture.width, h: lower - upper }, seen.filter((c) => c.image === image));
+        // A single row can be drawn where another one is.
+        const start = instead < 0 ? upper : instead;
+        const own = picture.read(start, start + lower - upper);
+        paintArea(own, { x: 0, y: start, w: picture.width, h: lower - upper }, seen.filter((c) => c.image === image));
         for (let row = upper; row < lower; row++) {
           const source = (row - upper) * picture.width;
           const target = ((row - plan.left - top) * width + first - from) * 4;
@@ -365,6 +402,10 @@ export class Engine {
       };
       for (const { image, from: column, to: end, y } of plan.slices) await show(image, column, end - column, y, plan.left, plan.left + plan.width);
       for (const { image, from: column, h, y, x, w, empty } of plan.patches) await show(image, column, h, y, x, x + w, empty);
+      for (const { image, from: column, h, y, x, w, empty } of plan.wipes) {
+        if (empty !== null) await show(image, empty, h, y, x, x + w, true);
+        else for (let row = x; row < x + w; row++) await show(image, column, h, y, row, row + 1, false, x - 1);
+      }
       for (const mark of plan.breaks) {
         for (let y = Math.max(mark.y, from); y < Math.min(mark.y + mark.height, to); y++) {
           for (let row = 0; row < rows; row++) out.set([...markColor(plan.width, mark.height, top + row, y - mark.y), 255], (row * width + y - from) * 4);
@@ -401,6 +442,7 @@ export class Engine {
         const rgba = picture.read(row, row + rows);
         paintCovers(rgba, plan, covers, piece.y + row - from, rows);
         for (const patch of plan.patches) await this.patch(rgba, plan, covers, patch, piece.y + row - from, rows);
+        for (const wipe of plan.wipes) await this.wipe(rgba, plan, wipe, piece.y + row - from, rows);
         await emit(columns(rgba, plan), piece.y + row - from);
       }
     }
@@ -417,6 +459,18 @@ export class Engine {
     for (let row = first; row < last; row++) {
       const source = (empty ? 0 : row - first) * full + x;
       rgba.set(own.subarray(source * 4, (source + w) * 4), ((row - y0) * full + x) * 4);
+    }
+  }
+
+  /** Removes what the scroll bar has left on rows `y0..y0 + rows` of the finished picture. */
+  private async wipe(rgba: Uint8ClampedArray, { full }: Plan, { x, w, y, h, image, empty }: Wipe, y0: number, rows: number): Promise<void> {
+    const [first, last] = [Math.max(y, y0), Math.min(y + h, y0 + rows)];
+    if (first >= last) return;
+    const track = empty === null ? null : (await this.picture(image)).read(empty, empty + 1).slice(x * 4, (x + w) * 4);
+    for (let row = first; row < last; row++) {
+      const at = ((row - y0) * full + x) * 4;
+      if (track) rgba.set(track, at);
+      else for (let k = 0; k < w; k++) rgba.copyWithin(at + k * 4, at - 4, at);
     }
   }
 

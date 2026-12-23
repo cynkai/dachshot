@@ -10,6 +10,8 @@ interface Pending {
 export interface CallOptions {
   signal?: AbortSignal;
   progress?: (value: number) => void;
+  /** What goes over to the worker instead of being copied. */
+  transfer?: Transferable[];
 }
 
 /** Talks to the worker as if it were a set of async functions. */
@@ -29,7 +31,7 @@ export class Client {
     });
   }
 
-  call<M extends Method>(method: M, args: Parameters<Api[M]>, { signal, progress }: CallOptions = {}): ReturnType<Api[M]> {
+  call<M extends Method>(method: M, args: Parameters<Api[M]>, { signal, progress, transfer = [] }: CallOptions = {}): ReturnType<Api[M]> {
     const id = this.next++;
     const result = new Promise<unknown>((resolve, reject) => {
       if (this.broken) throw this.broken;
@@ -42,7 +44,7 @@ export class Client {
         reject(signal!.reason as Error);
       };
       signal?.addEventListener('abort', stop, { once: true });
-      this.worker.postMessage({ id, method, args } satisfies Request);
+      this.worker.postMessage({ id, method, args } satisfies Request, transfer);
     });
     return result as ReturnType<Api[M]>;
   }

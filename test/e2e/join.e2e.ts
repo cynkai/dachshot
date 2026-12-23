@@ -306,9 +306,9 @@ describe('hiding', () => {
         const page = await open({}, `?lang=${language}`);
         await page.click('.drop .link');
         await page.waitForSelector('body[data-stage=ready]');
-        await page.locator('.actions button').nth(3).click();
+        await page.locator('.actions .to-hide').click();
         await page.locator('.tools > button').click();
-        await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
+        await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''));
         const numbers = (await page.textContent('.toast p'))!.match(/\d+/g)!.map(Number);
         numbers.push(await page.locator('.strip .cover').count());
         // Undo brings everybody back.
@@ -327,10 +327,10 @@ describe('hiding', () => {
         const page = await open({}, `?lang=${language}`);
         await page.click('.drop .link');
         await page.waitForSelector('body[data-stage=ready]');
-        await page.locator('.actions button').nth(3).click();
+        await page.locator('.actions .to-hide').click();
         const [width] = await size(page);
         await clickPicture(page, width * 0.084, width * 0.361);
-        await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''), null, { timeout: 8000 });
+        await page.waitForFunction(() => /\d/.test(document.querySelector('.toast p')?.textContent ?? ''));
         return Number(/\d+/.exec((await page.textContent('.toast p'))!));
       }),
     );

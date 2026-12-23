@@ -1,3 +1,4 @@
+import type { Landmark } from '../core/layout.ts';
 import type { ByImage } from '../core/plan.ts';
 import type { Doc, Shot } from './model.ts';
 
@@ -29,6 +30,8 @@ interface Content {
   doc: Doc;
   /** The kind of every picture. */
   types: ByImage<string>;
+  /** What is known about pictures of a page that was watched. */
+  landmarks?: ByImage<Landmark>;
 }
 
 interface Box {
@@ -39,7 +42,7 @@ interface Box {
 
 export interface Kept {
   doc: Doc;
-  files: { id: number; blob: Blob }[];
+  files: Pick<Shot, 'id' | 'blob' | 'landmark'>[];
 }
 
 export class Keeper {
@@ -74,11 +77,11 @@ export class Keeper {
     this.box = await openBox(ticket);
     if (ticket.tries >= MOST_TRIES) throw new Error('This has failed too often');
     writeTicket({ ...ticket, tries: ticket.tries + 1 });
-    const { format, doc, types } = JSON.parse(new TextDecoder().decode(await take(this.box, 'doc'))) as Content;
+    const { format, doc, types, landmarks } = JSON.parse(new TextDecoder().decode(await take(this.box, 'doc'))) as Content;
     if (format !== FORMAT) throw new Error('This is from another version');
     const files: Kept['files'] = [];
     for (const id of doc.ids) {
-      files.push({ id, blob: new Blob([await take(this.box, id)], { type: types[id] }) });
+      files.push({ id, blob: new Blob([await take(this.box, id)], { type: types[id] }), landmark: landmarks?.[id] });
       this.stored.add(id);
     }
     return { doc, files };
@@ -118,15 +121,17 @@ export class Keeper {
   private async put(doc: Doc, shots: ReadonlyMap<number, Shot>): Promise<void> {
     this.box ??= await makeBox();
     const types: ByImage<string> = {};
+    const landmarks: ByImage<Landmark> = {};
     for (const id of doc.ids) {
-      const { blob } = shots.get(id)!;
+      const { blob, landmark } = shots.get(id)!;
       types[id] = blob.type;
+      if (landmark) landmarks[id] = landmark;
       if (this.stored.has(id)) continue;
       await give(this.box, id, await blob.arrayBuffer());
       this.stored.add(id);
       if (this.next) return;
     }
-    await give(this.box, 'doc', new TextEncoder().encode(JSON.stringify({ format: FORMAT, doc, types } satisfies Content)));
+    await give(this.box, 'doc', new TextEncoder().encode(JSON.stringify({ format: FORMAT, doc, types, landmarks } satisfies Content)));
     for (const id of this.stored) {
       if (doc.ids.includes(id)) continue;
       await this.box.cache.delete(addressOf(id));

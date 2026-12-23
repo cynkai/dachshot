@@ -30,7 +30,11 @@ export function useBrowser(): { open: (options?: BrowserContextOptions, path?: s
     // While the dog still grows, its lower end cannot be clicked.
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce', ...options });
     contexts.push(context);
-    context.on('weberror', (error) => problems.push(error.error().message));
+    context.on('weberror', (error) => {
+      const { message } = error.error();
+      // Leaving a page while it still loads one of its own pictures is nothing to complain about, but WebKit does.
+      if (!/^ttp:\/\/\S+ due to access control checks\.$/.test(message)) problems.push(message);
+    });
     context.on('console', (message) => {
       if (message.type() === 'error') problems.push(`${message.text()} (${message.location().url}:${message.location().lineNumber})`);
     });

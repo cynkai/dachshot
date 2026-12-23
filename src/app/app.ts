@@ -1,8 +1,9 @@
 import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
-import type { Offset } from '../core/layout.ts';
+import type { Landmark, Offset } from '../core/layout.ts';
 import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, startsOf, UNCUT, withCut } from '../core/plan.ts';
 import type { Found } from '../worker/protocol.ts';
+import type { Watching } from '../worker/watch.ts';
 import { Client } from './client.ts';
 import { dog, stretch } from './dog.ts';
 import { button, h, icon } from './dom.ts';
@@ -18,11 +19,18 @@ import { openSaveDialog } from './save-dialog.ts';
 import { drawSample } from './sample.ts';
 import { clearToast, toast, type ToastAction } from './toast.ts';
 import { framesOf } from './video.ts';
+import { canWatch, chooseWindow, isScreen, Watch } from './watch.ts';
 
 interface Work {
   text: string;
   progress: number;
   controller: AbortController;
+}
+
+/** A picture that is about to be added. */
+interface Picture {
+  blob: Blob;
+  landmark?: Landmark;
 }
 
 /** Holds everything together: the pictures, their arrangement and the page that shows them. */
@@ -38,6 +46,8 @@ export class App {
   private readonly words = h('section', { class: 'words' });
   private readonly stage = h('section', { class: 'stage' });
   private work: Work | null = null;
+  /** The window that is being watched while somebody scrolls in it. */
+  private watch: Watch | null = null;
   private mode: Mode = 'look';
   /** Where the picture is about to be cut. Two lines select what is in between. */
   private lines: Edge[] = [];
@@ -151,12 +161,12 @@ export class App {
 
   private async read(files: File[], work: Work): Promise<void> {
     const { signal } = work.controller;
-    const pictures: Blob[] = [];
+    const pictures: Picture[] = [];
     const notes: string[] = [];
     let unreadable = 0;
     for (const file of files) {
       if (!file.type.startsWith('video/')) {
-        pictures.push(file);
+        pictures.push({ blob: file });
         continue;
       }
       this.report(work, t.recordingProgress, 0);
@@ -164,22 +174,31 @@ export class App {
         const frames = await framesOf(file, signal, (value) => this.report(work, t.recordingProgress, value * 0.7));
         if (frames.pictures.length === 0) notes.push(t.noFrames);
         else if (frames.still > 0) notes.push(t.stillScenes(frames.still));
-        pictures.push(...frames.pictures);
+        pictures.push(...frames.pictures.map((blob) => ({ blob })));
       } catch (error) {
         signal.throwIfAborted();
         console.warn('Skipped a recording', error);
         unreadable++;
       }
     }
+    unreadable += await this.take(pictures, work);
+    if (unreadable > 0) notes.push(t.unreadable(unreadable));
+    if (notes.length > 0) toast(notes.join(' '));
+  }
+
+  /** Adds pictures to those that are there already, and says how many of them could not be opened. `turned` puts them side by side if they are the first ones. */
+  private async take(pictures: Picture[], work: Work, turned: true | null = null): Promise<number> {
+    const { signal } = work.controller;
     const added: number[] = [];
+    let unreadable = 0;
     try {
-      for (const [k, blob] of pictures.entries()) {
+      for (const [k, { blob, landmark }] of pictures.entries()) {
         this.report(work, t.reading(k + 1, pictures.length), (k / pictures.length) * 0.7);
         const id = this.nextShot++;
-        this.shots.set(id, { id, blob, url: URL.createObjectURL(blob) });
+        this.shots.set(id, { id, blob, url: URL.createObjectURL(blob), landmark });
         added.push(id);
         try {
-          await this.client.call('add', [id, blob], { signal });
+          await this.client.call('add', [id, blob, landmark], { signal });
         } catch (error) {
           signal.throwIfAborted();
           console.warn('Skipped a file', error);
@@ -188,13 +207,61 @@ export class App {
         }
       }
       // What was taken out before stays out, and the order on the screen is the one to start from.
-      if (added.length > 0) await this.arrange([...(this.doc ? [...this.doc.order, ...this.doc.duplicates] : []), ...added], added, work);
+      if (added.length > 0) await this.arrange([...(this.doc ? [...this.doc.order, ...this.doc.duplicates] : []), ...added], added, work, this.doc, this.doc ? directionOf(this.doc) : turned);
     } catch (error) {
       this.forget(added);
       throw error;
     }
-    if (unreadable > 0) notes.push(t.unreadable(unreadable));
-    if (notes.length > 0) toast(notes.join(' '));
+    return unreadable;
+  }
+
+  /** Lets somebody scroll in another window, and joins everything that goes by there. */
+  async capture(): Promise<void> {
+    let stream: MediaStream;
+    try {
+      // Browsers only let somebody choose a window right after a click, so nothing may come before this.
+      stream = await chooseWindow();
+    } catch (error) {
+      // Whoever has changed their mind knows about it. But maybe it was the computer that said no.
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError' && !/system/i.test(error.message))) toast(t.noWindow);
+      return;
+    }
+    if (isScreen(stream)) {
+      for (const track of stream.getTracks()) track.stop();
+      toast(t.wholeScreen);
+      return;
+    }
+    await this.inTurn(() => this.working((work) => this.follow(stream, work)));
+  }
+
+  private async follow(stream: MediaStream, work: Work): Promise<void> {
+    const { signal } = work.controller;
+    const watch = new Watch(stream, (state) => this.reportWatch(state));
+    const { title } = document;
+    signal.addEventListener('abort', () => watch.stop());
+    this.watch = watch;
+    this.render();
+    try {
+      const { pictures, breaks, turned } = await this.client.call('watch', [watch.port, String(Date.now())], { signal, transfer: [watch.port] });
+      this.watch = null;
+      this.render();
+      await this.take(pictures, work, turned || null);
+      // Often enough, what was lost for a moment has found its place all the same.
+      if (breaks > 0 && this.doc?.joins.some(({ confidence }) => confidence === 'none')) toast(t.tooFast);
+      else if (pictures.length < 2) toast(t.stoodStill);
+    } finally {
+      watch.close();
+      this.watch = null;
+      document.title = title;
+    }
+  }
+
+  /** Says how far somebody has come, also in the tab, because that may be all that can be seen of this page. */
+  private reportWatch({ rows }: Watching): void {
+    const label = this.stage.querySelector('.work-text');
+    if (label) label.textContent = t.watched(rows);
+    this.stage.querySelector<HTMLElement>('.work')?.style.setProperty('--long', String(rows));
+    document.title = `● ${t.watched(rows)} · Dachshot`;
   }
 
   private forget(ids: number[]): void {
@@ -217,9 +284,9 @@ export class App {
           this.report(work, t.restoring, 0);
           const kept = await keeper.load();
           if (!kept) return;
-          for (const [k, { id, blob }] of kept.files.entries()) {
-            this.shots.set(id, { id, blob, url: URL.createObjectURL(blob) });
-            await this.client.call('add', [id, blob], { signal });
+          for (const [k, { id, blob, landmark }] of kept.files.entries()) {
+            this.shots.set(id, { id, blob, url: URL.createObjectURL(blob), landmark });
+            await this.client.call('add', [id, blob, landmark], { signal });
             this.report(work, t.restoring, (k + 1) / kept.files.length);
           }
           this.nextShot = Math.max(...kept.doc.ids) + 1;
@@ -247,7 +314,12 @@ export class App {
   }
 
   async addSample(): Promise<void> {
-    await this.addFiles(await drawSample());
+    const files = await drawSample().catch((error: unknown) => {
+      console.error(error);
+      toast(t.failed);
+      return [];
+    });
+    await this.addFiles(files);
   }
 
   /**
@@ -666,16 +738,26 @@ export class App {
       button(t.choose, { icon: 'add', class: 'primary big', onclick: () => this.picker.click() }),
       h('p', { class: 'drop-hint' }, t.dropHint),
       h('p', { class: 'drop-now', 'aria-hidden': 'true' }, t.dropNow),
-      h('p', { class: 'hint' }, t.recording),
+      canWatch() ? h('div', { class: 'capture' }, button(t.capture, { icon: 'window', class: 'big', onclick: () => void this.capture() }), h('p', { class: 'hint' }, t.captureHint)) : h('p', { class: 'hint' }, t.recording),
       button(t.sample, { class: 'link', onclick: () => void this.addSample() }),
     );
   }
 
   private workWords(): Node[] {
-    return [h('h1', { class: 'small' }, t.arranging)];
+    return this.watch ? [h('h1', { class: 'small' }, t.watching), h('p', { class: 'intro' }, t.watchingHint)] : [h('h1', { class: 'small' }, t.arranging)];
   }
 
   private workBody(work: Work): HTMLElement {
+    const { watch } = this;
+    if (watch) {
+      return h(
+        'div',
+        { class: 'work watch' },
+        watch.mirror,
+        h('p', { class: 'work-text' }, t.watched(0)),
+        h('div', { class: 'row' }, button(t.done, { icon: 'check', class: 'primary', onclick: () => watch.stop() }), button(t.cancel, { onclick: () => work.controller.abort() })),
+      );
+    }
     const node = h('div', { class: 'work', role: 'status' }, h('p', { class: 'work-text' }, work.text), button(t.cancel, { onclick: () => work.controller.abort() }));
     node.style.setProperty('--progress', String(work.progress));
     return node;
@@ -714,7 +796,8 @@ export class App {
           : h(
             'nav',
             { class: 'actions' },
-            button(t.add, { icon: 'add', onclick: () => this.picker.click() }),
+            button(t.add, { icon: 'add', class: 'to-add', onclick: () => this.picker.click() }),
+            canWatch() && button(t.captureMore, { icon: 'window', class: 'to-capture', onclick: () => void this.capture() }),
             button(t.order, { icon: 'order', onclick: () => openOrderDialog(this) }),
             button(t.cut, { icon: 'cut', class: 'to-cut', onclick: () => this.setMode('cut') }),
             button(t.hide, { icon: 'hide', class: 'to-hide', onclick: () => this.setMode('hide') }),

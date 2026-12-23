@@ -618,6 +618,32 @@ body[data-stage='empty'] .dog {
   font-weight: 700;
 }
 
+/* The dog grows with every row that goes by in the other window. */
+.watch {
+  --long: 0;
+  align-content: start;
+  min-height: min(calc(300px + var(--long) * 0.06px), 1400px);
+}
+
+.watch .work-text {
+  font-variant-numeric: tabular-nums;
+}
+
+.watch video {
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 6px;
+  /* Most windows are as white as the paper that they are on. */
+  box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgb(27 39 51 / 0.12);
+}
+
+.capture {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
 /* The finished picture */
 
 .strip {
@@ -1524,6 +1550,10 @@ progress {
     gap: 6px;
   }
 
+  .actions:has(.to-capture) {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
   .actions button {
     flex-direction: column;
     gap: 3px;
@@ -1532,6 +1562,10 @@ progress {
     padding: 6px 2px;
     font-size: clamp(0.66rem, 3.3vw, 0.86rem);
     white-space: nowrap;
+  }
+
+  .actions:has(.to-capture) button {
+    font-size: clamp(0.55rem, 2.45vw, 0.86rem);
   }
 
   .tools {
@@ -1647,6 +1681,22 @@ progress {
   .actions {
     grid-template-columns: repeat(2, 1fr);
     max-width: 24rem;
+  }
+
+  /* Two ways to get more pictures, and three things to do with them. */
+  .actions:has(.to-capture) {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .actions:has(.to-capture) button:not(.primary) {
+    grid-column: span 2;
+    gap: 0.35em;
+    padding-inline: 0.3em;
+    font-size: 0.96rem;
+  }
+
+  .actions:has(.to-capture) button:is(.to-add, .to-capture) {
+    grid-column: span 3;
   }
 }
 

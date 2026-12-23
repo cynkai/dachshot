@@ -1,5 +1,5 @@
 import { type Cover, coversFor, type Hidden } from '../core/cover.ts';
-import type { Join, Offset } from '../core/layout.ts';
+import type { Join, Landmark, Offset } from '../core/layout.ts';
 import { NO_COLUMNS } from '../core/sides.ts';
 import type { Found as Person } from '../core/people.ts';
 import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, type Span, startsOf, type Trim, turn } from '../core/plan.ts';
@@ -9,6 +9,8 @@ export interface Shot {
   id: number;
   url: string;
   blob: Blob;
+  /** Where it is on a page that was watched while somebody scrolled it. */
+  landmark?: Landmark;
 }
 
 export interface HiddenItem extends Hidden {
@@ -62,7 +64,7 @@ export function planOf(doc: Doc, whole = false): Plan {
   const trim = whole ? { ...doc.trim, left: 0, right: 0 } : doc.trim;
   // Once somebody has said that nothing is missing between two screenshots, there is nothing to mark.
   const joins = doc.joins.map((join) => (join.confidence === 'none' && doc.approved.includes(joinKey(join)) ? { ...join, confidence: 'check' as const } : join));
-  return buildPlan(doc.width, doc.rows, doc.order, joins, doc.bars, doc.options, trim, doc.turned);
+  return buildPlan(doc.width, doc.rows, doc.order, joins, doc.bars, doc.options, trim, doc.turned, doc.thumbs);
 }
 
 export function coversOf(doc: Doc): Cover[] {

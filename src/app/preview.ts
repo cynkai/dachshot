@@ -1,7 +1,7 @@
 import type { Cover } from '../core/cover.ts';
 import { SOLID, tileColor, tileSize } from '../core/cover.ts';
 import { markColor } from '../core/mark.ts';
-import { type Edge, locate, type Patch, patchAt, type Place, type Plan, type Rect, sliceAt, turn } from '../core/plan.ts';
+import { type Edge, locate, patchAt, type Place, type Plan, type Rect, sliceAt, turn } from '../core/plan.ts';
 import { type CutEvents, cutLayer } from './cut-layer.ts';
 import { h, icon } from './dom.ts';
 import { t } from './language.ts';
@@ -134,7 +134,7 @@ export class Preview {
       let node = this.patches.get(key);
       if (!node) {
         const { url } = shots.get(image)!;
-        node = h('div', { class: 'slice patch' }, empty ? emptyRow(url, doc, patch) : h('img', { src: url, alt: '', draggable: 'false', decoding: 'async' }));
+        node = h('div', { class: 'slice patch' }, empty ? stretched(url, doc, image, { x, y: from, w, h: 1 }) : h('img', { src: url, alt: '', draggable: 'false', decoding: 'async' }));
         this.patches.set(key, node);
       }
       // Like the slices, a piece reaches a little below the next one.
@@ -143,6 +143,16 @@ export class Preview {
       if (!empty) fill(node, doc, image, { x, y: from, w, h: shown }, covers);
       return node;
     });
+    // The scroll bar would be there again and again.
+    for (const { image, x, w, y, h: height, from, empty } of plan.wipes) {
+      const area = empty === null ? { x: x - 1, y: from, w: 1, h: height } : { x, y: empty, w, h: 1 };
+      const key = `wipe ${image} ${Object.values(area).join(' ')} ${y}`;
+      used.add(key);
+      const node = this.patches.get(key) ?? h('div', { class: 'slice patch' }, stretched(shots.get(image)!.url, doc, image, area));
+      this.patches.set(key, node);
+      put(node, { x: x - plan.left, w, y, h: height }, plan);
+      nodes.push(node);
+    }
     for (const key of this.patches.keys()) if (!used.has(key)) this.patches.delete(key);
     return nodes;
   }
@@ -373,10 +383,10 @@ function fill(node: HTMLElement, doc: Doc, image: number, area: Rect, covers: Co
   }
 }
 
-/** One row of a screenshot, which the browser draws out to any height. */
-function emptyRow(url: string, doc: Doc, { image: id, x, w, from }: Patch): HTMLCanvasElement {
+/** One row or one column of a screenshot, which the browser draws out to any height or width. */
+function stretched(url: string, doc: Doc, id: number, rect: Rect): HTMLCanvasElement {
   const span = spanOf(doc, id);
-  const area = { x: x - span.left, y: from, w, h: 1 };
+  const area = { ...rect, x: rect.x - span.left };
   const seen = doc.turned ? turn(area) : area;
   const canvas = h('canvas', { width: seen.w, height: seen.h });
   const image = new Image();

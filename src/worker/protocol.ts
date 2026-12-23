@@ -1,8 +1,10 @@
 import type { Cover } from '../core/cover.ts';
 import type { Everybody } from '../core/everybody.ts';
-import type { Join, Offset } from '../core/layout.ts';
+import type { Join, Landmark, Offset } from '../core/layout.ts';
 import type { Place, Plan, Rect, Span } from '../core/plan.ts';
+import type { Thumb } from '../core/scrollbar.ts';
 import type { Bars } from '../core/signature.ts';
+import type { Watched } from './watch.ts';
 
 /** Images are referred to by the number they got when they were added. */
 export interface Arranged {
@@ -17,6 +19,8 @@ export interface Arranged {
   bars: Record<number, Bars>;
   /** Where each of them is, if they were cut out by hand and begin and end at different places. */
   spans?: Record<number, Span>;
+  /** Where the scroll bar is, on those that show one. */
+  thumbs?: Record<number, Thumb>;
   /** Columns at both sides on which only some of them show something. */
   uneven?: { left: number; right: number };
 }
@@ -54,7 +58,10 @@ export interface Found {
 /** Everything the worker can be asked to do. */
 export interface Api {
   ready(): Promise<{ pixels: boolean }>;
-  add(id: number, blob: Blob): Promise<{ width: number; height: number }>;
+  /** Watches another window for as long as there is something to see at the other end of the port. */
+  watch(port: MessagePort, name: string): Promise<Watched>;
+  /** `landmark` says where a picture is on a page that was watched. */
+  add(id: number, blob: Blob, landmark?: Landmark): Promise<{ width: number; height: number }>;
   remove(ids: number[]): Promise<void>;
   /** Without a direction, screenshots are put beside each other only if nothing fits below each other. */
   arrange(ids: number[], turned: boolean | null): Promise<Arranged>;

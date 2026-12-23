@@ -35,6 +35,35 @@ describe('on a computer', () => {
     expect(wrong(raw, desktop(content, 0, TOTAL, { left: MENU }))).toBeGreaterThan(10_000);
   });
 
+  it('leaves nothing of the scroll bar', async () => {
+    const thumb = (k: number): number => 40 + k * 90;
+    const pictures = [0, 1, 2, 3].map((k) => {
+      const image = desktop(content, k * 420, HEIGHT, { left: MENU });
+      fill(image, MENU + WIDTH - 17, 0, 17, HEIGHT, [241, 241, 241]);
+      fill(image, MENU + WIDTH - 15, thumb(k), 13, 110, [193, 193, 193]);
+      return image;
+    });
+    // To take a picture of the page, a style is added that the page would not allow otherwise.
+    const page = await open({ bypassCSP: true });
+    await add(page, await Promise.all(pictures.map((s, k) => png(s, `${k}.png`))));
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    await openSave(page);
+    const result = readPng((await download(page)).bytes);
+    const whole = desktop(content, 0, 3 * 420 + HEIGHT, { left: MENU });
+    fill(whole, MENU + WIDTH - 17, 0, 17, whole.height, [241, 241, 241]);
+    expect(wrong(result, whole)).toBe(0);
+    await page.locator('.save-dialog').getByRole('button', { name: 'Close' }).click();
+
+    // What can be seen on the page is the same: grey from top to bottom, in the middle of every thumb.
+    const strip = page.locator('.strip');
+    const seen = readPng(await strip.screenshot());
+    const [across, down] = [seen.width / whole.width, seen.height / whole.height];
+    for (const k of [0, 1, 2, 3]) {
+      const p = (Math.round((k * 420 + thumb(k) + 55) * down) * seen.width + Math.round((MENU + WIDTH - 9) * across)) * 4;
+      expect(seen.data[p], `thumb ${k}`).toBeGreaterThan(236);
+    }
+  });
+
   it('hides an entry of the menu, and takes the menu away', async () => {
     const page = await open();
     await add(page, await Promise.all(screens.map((s, k) => png(s, `${k}.png`))));
