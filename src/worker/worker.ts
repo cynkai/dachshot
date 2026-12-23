@@ -1,5 +1,7 @@
 import { Engine, type Task } from './engine.ts';
+import { browser } from './picture.ts';
 import type { Cancel, Request, Response } from './protocol.ts';
+import { watch } from './watch.ts';
 
 /** The part of the worker's global scope that is used here. The types for pages and for workers do not mix. */
 interface Scope {
@@ -8,7 +10,7 @@ interface Scope {
 }
 
 const scope = self as unknown as Scope;
-const engine = new Engine();
+const engine = new Engine(browser);
 const waiting = new Map<number, AbortController>();
 let last: Promise<void> = Promise.resolve();
 
@@ -37,7 +39,8 @@ async function run({ id, method, args }: Request, signal: AbortSignal): Promise<
   };
   try {
     signal.throwIfAborted();
-    const call = engine[method] as (task: Task, ...args: unknown[]) => unknown;
+    // Only a browser can look into other windows, so the engine knows nothing about that.
+    const call = (method === 'watch' ? (_: Task, port: MessagePort, name: string) => watch(port, name) : engine[method]) as (task: Task, ...args: unknown[]) => unknown;
     reply({ id, type: 'done', value: await call.call(engine, task, ...args) });
   } catch (error) {
     reply({ id, type: 'failed', message: error instanceof Error ? error.message : String(error), aborted: signal.aborted });

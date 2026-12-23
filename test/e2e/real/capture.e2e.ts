@@ -1,6 +1,6 @@
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readPng } from '../../../bench/png-read.ts';
+import { readPng } from '../../../src/node/png.ts';
 import type { Pixels } from '../../../src/core/types.ts';
 import { address, download, openSave, size } from '../app.ts';
 

@@ -31,9 +31,13 @@ export interface SaveRequest {
   format: 'png' | 'jpeg' | 'pdf';
   /** Number of files for PNG and JPEG. */
   parts: number;
+  /** Instead of a number: how long a file is at most. */
+  most?: number;
   /** Page layout for PDF: one or two columns on A4, or a single page as long as the picture. */
   paper: 'a4-1' | 'a4-2' | 'long';
   name: string;
+  /** The colour profile of the screenshots, if they were not converted when they were opened. */
+  profile?: Uint8Array | null;
 }
 
 export interface SavedFile {

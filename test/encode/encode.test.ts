@@ -1,6 +1,6 @@
 import { inflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
-import { readPng } from '../../bench/png-read.ts';
+import { readPng } from '../../src/node/png.ts';
 import { concat, crc32, type RowWriter } from '../../src/encode/bytes.ts';
 import { packCanvas } from '../../src/encode/canvas.ts';
 import { JpegWriter } from '../../src/encode/jpeg.ts';

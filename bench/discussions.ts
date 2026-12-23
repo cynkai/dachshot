@@ -18,7 +18,7 @@ import { inPixels } from '../src/core/sides.ts';
 import { toStrip } from '../src/core/strip.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import { DEVICES } from './render.ts';
 import { rng } from './screens.ts';
 

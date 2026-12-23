@@ -8,7 +8,7 @@ import { Aligner } from '../src/core/layout.ts';
 import { toStrip } from '../src/core/strip.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import { runPool } from './pool.ts';
 import { buildPage, rng, type Scenario } from './screens.ts';
 import { LOOKS, PHONES, styleOf, WIDE, WINDOWS } from './windows.ts';

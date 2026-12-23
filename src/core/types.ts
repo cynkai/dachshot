@@ -59,6 +59,8 @@ export interface PairResult {
   worth?: number;
   /** The distance was known before. It comes from somebody who has watched the page while it was scrolled. */
   isKnown?: boolean;
+  /** Whether nothing that can be seen would change that. */
+  isSure?: boolean;
   /** A long stretch is the same to the last pixel at this distance. It is `exact` if there is nothing like it at any other one. */
   same?: 'exact' | 'check';
   /** The scroll bar says something else, or not enough to be certain. */

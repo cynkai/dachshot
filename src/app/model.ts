@@ -2,7 +2,8 @@ import { type Cover, coversFor, type Hidden } from '../core/cover.ts';
 import type { Join, Landmark, Offset } from '../core/layout.ts';
 import { NO_COLUMNS } from '../core/sides.ts';
 import type { Found as Person } from '../core/people.ts';
-import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, type Span, startsOf, type Trim, turn } from '../core/plan.ts';
+import { type Arrangement, buildPlan, type Edge, type Place, type Plan, type PlanOptions, type Span, startsOf, type Trim, turn, UNCUT } from '../core/plan.ts';
+import type { Arranged } from '../worker/protocol.ts';
 
 /** A picture the user added. */
 export interface Shot {
@@ -38,6 +39,12 @@ export interface Doc extends Arrangement {
   trim: Trim;
   /** Columns at both sides on which only some of the pictures show something, because they were cut out by hand. */
   uneven?: { left: number; right: number };
+}
+
+/** What was found, before anybody has changed anything about it. */
+export function docOf(found: Arranged, ids: number[]): Doc {
+  const doc: Doc = { ...found, ids, chosen: false, plain: false, hidden: [], approved: [], options: SHOW_ALL, trim: UNCUT };
+  return { ...doc, trim: evenSides(doc, null) };
 }
 
 /** Whether none of the pictures continues another one. */

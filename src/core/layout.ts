@@ -43,6 +43,8 @@ export interface Landmark {
   y: number;
   /** Whether the page was scrolled to the side. Then `y` is a column. */
   turned?: boolean;
+  /** Whether the page itself says so. Then it is true, whatever has changed on it in the meantime. */
+  isSure?: boolean;
 }
 
 /** Distance between two neighbours. `null` keeps them apart, `'auto'` looks for the overlap. */
@@ -257,14 +259,15 @@ export class Aligner {
     const known = Math.round(to.y - from.y) - this.shift(a, b);
     const { top, bottom } = this.shared;
     if (Math.abs(known) >= Math.min(p.strip.rows, q.strip.rows) - top - bottom) return { best: null, others: [] };
+    const isSure = from.isSure === true && to.isSure === true;
     let best = verify(p, q, known, this.shared);
-    for (let by = 1; by <= ASTRAY; by++) {
+    for (let by = 1; by <= (isSure ? 1 : ASTRAY); by++) {
       for (const offset of [known - by, known + by]) {
         const other = verify(p, q, offset, this.shared);
         if (other.score > best.score) best = other;
       }
     }
-    return { best, others: [], isKnown: true };
+    return { best, others: [], isKnown: true, isSure };
   }
 
   /** Whether any image certainly continues one that is near it in the given order. Of many images that belong together some do, whatever their order is. */
@@ -726,7 +729,7 @@ interface Identical {
 export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: boolean): Confidence {
   const m = result.best;
   // Where the page is empty, nothing speaks for a distance that is known, but nothing speaks against it.
-  if (m && result.isKnown) return m.score >= 0 ? 'exact' : 'check';
+  if (m && result.isKnown) return m.score >= 0 || result.isSure ? 'exact' : 'check';
   if (m && result.same) return result.same === 'exact' && !result.isDoubted ? 'exact' : neighbours ? 'check' : 'none';
   if (!m || m.score <= 0) return 'none';
   const even = breakEven(a, b);

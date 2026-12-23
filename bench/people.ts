@@ -17,7 +17,7 @@ import type { Rect } from '../src/core/plan.ts';
 import { endOfBar, startOfBar, titleIn } from '../src/core/title.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import { runPool } from './pool.ts';
 import { DEVICES, treat, WIDE } from './render.ts';
 import { rng } from './screens.ts';

@@ -6,7 +6,7 @@ import type { Page } from 'playwright-core';
 import { compare, findSame, makePatch, phoneWidth, pick, searchable } from '../src/core/patch.ts';
 import type { Rect } from '../src/core/plan.ts';
 import { launch } from './browser.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import { DEVICES, treat, WIDE } from './render.ts';
 import { rng } from './screens.ts';
 

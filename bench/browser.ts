@@ -9,13 +9,14 @@ export async function launch(without: string[] = []): Promise<Browser> {
   if (process.env.BROWSER === 'webkit') return webkit.launch();
   return chromium.launch({ ignoreDefaultArgs: without }).catch((error: unknown) => {
     // Any Chromium that Playwright downloaded for another version does as well.
-    const executablePath = olderChromium();
+    const executablePath = chromiumShell();
     if (!executablePath) throw error;
     return chromium.launch({ executablePath, ignoreDefaultArgs: without });
   });
 }
 
-function olderChromium(): string | undefined {
+/** Where the newest Chromium without windows is that Playwright has downloaded. */
+export function chromiumShell(): string | undefined {
   const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright')];
   for (const root of roots) {
     if (!root || !existsSync(root)) continue;

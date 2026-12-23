@@ -1,13 +1,11 @@
 import type { Rect, Span } from '../core/plan.ts';
+import type { Opened, Picture, Platform } from './platform.ts';
 
 /** Rows that are drawn at a time. Phones limit how large a canvas may be, so the whole picture never goes on one. */
 const ROWS = 1024;
 
-/**
- * A decoded picture that hands out its rows, scaled to a given size. A turned one hands out its columns
- * as if they were rows. If it was cut out by hand, it covers only an area of what is handed out.
- */
-export class Picture {
+/** A decoded picture that is drawn on a canvas, a few rows at a time. */
+class CanvasPicture implements Picture {
   readonly width: number;
   readonly height: number;
   private readonly bitmap: ImageBitmap;
@@ -29,7 +27,6 @@ export class Picture {
     if (turned) this.context.setTransform(0, 1, 1, 0, 0, 0);
   }
 
-  /** RGBA pixels of rows `from` up to `to`. */
   read(from: number, to: number): Uint8ClampedArray {
     const { width, turned, bitmap, context, area, color } = this;
     const out = new Uint8ClampedArray(width * (to - from) * 4);
@@ -65,7 +62,7 @@ export class Picture {
  * Some browsers answer with false pixels to make visitors harder to recognise. A little noise does
  * no harm, but with invented pixels nothing here can work.
  */
-export function canReadPixels(): boolean {
+function canReadPixels(): boolean {
   const context = new OffscreenCanvas(64, 4).getContext('2d', { willReadFrequently: true });
   if (!context) return false;
   for (let x = 0; x < 64; x++) {
@@ -81,3 +78,22 @@ export function canReadPixels(): boolean {
   }
   return wrong < 26;
 }
+
+async function open(blob: Blob): Promise<Opened> {
+  const bitmap = await createImageBitmap(blob);
+  return { width: bitmap.width, height: bitmap.height, lay: (width, height, turned, area, color) => new CanvasPicture(bitmap, width, height, turned, area, color) };
+}
+
+const channel = new MessageChannel();
+channel.port1.start();
+
+/** In a browser, a canvas opens pictures. */
+export const browser: Platform = {
+  canRead: canReadPixels,
+  open,
+  pause: () =>
+    new Promise((resolve) => {
+      channel.port1.addEventListener('message', () => resolve(), { once: true });
+      channel.port2.postMessage(0);
+    }),
+};

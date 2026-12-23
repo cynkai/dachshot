@@ -6,7 +6,7 @@ import { Aligner } from '../src/core/layout.ts';
 import { toStrip } from '../src/core/strip.ts';
 import type { Strip } from '../src/core/types.ts';
 import { launch } from './browser.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import { DEVICES, treat } from './render.ts';
 import { buildPage, rng, SCENARIOS, type Scenario } from './screens.ts';
 

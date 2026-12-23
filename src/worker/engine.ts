@@ -17,9 +17,8 @@ import { JPEG_LIMIT, JpegWriter } from '../encode/jpeg.ts';
 import { a4Pages, columnRows, longPage, PdfWriter } from '../encode/pdf.ts';
 import { PngWriter } from '../encode/png.ts';
 import { zip } from '../encode/zip.ts';
-import { canReadPixels, Picture } from './picture.ts';
+import type { Picture, Platform } from './platform.ts';
 import type { Arranged, Found, Saved, SavedFile, SaveRequest } from './protocol.ts';
-import { watch, type Watched } from './watch.ts';
 
 /** Rows that are worked on at a time while saving. */
 const BAND = 256;
@@ -57,6 +56,7 @@ export interface Task {
 
 /** Keeps the added screenshots and does all the heavy work on them. */
 export class Engine {
+  private readonly platform: Platform;
   private readonly sources = new Map<number, Source>();
   private readonly open = new Map<string, Picture>();
   private width = 0;
@@ -70,19 +70,19 @@ export class Engine {
   private ids: number[] = [];
   private aligner: Aligner | null = null;
 
-  ready(): { pixels: boolean } {
-    return { pixels: canReadPixels() };
+  constructor(platform: Platform) {
+    this.platform = platform;
   }
 
-  watch(_: Task, port: MessagePort, name: string): Promise<Watched> {
-    return watch(port, name);
+  ready(): { pixels: boolean } {
+    return { pixels: this.platform.canRead() };
   }
 
   async add(_: Task, id: number, blob: Blob, landmark: Landmark | null = null): Promise<{ width: number; height: number }> {
-    const bitmap = await createImageBitmap(blob);
-    const { width, height } = bitmap;
+    const opened = await this.platform.open(blob);
+    const { width, height } = opened;
     const source: Source = { blob, width, height, landmark, strip: null, strips: new Map(), prints: new Map() };
-    const picture = new Picture(bitmap, width, height);
+    const picture = opened.lay(width, height);
     source.strip = makeStrip(picture);
     source.strips.set(nameOf(width), source.strip);
     picture.close();
@@ -152,13 +152,13 @@ export class Engine {
       const source = this.source(id);
       const [width, height] = turned ? [source.height, source.width] : [source.width, source.height];
       if (!source.prints.has(turned)) {
-        const picture = new Picture(await createImageBitmap(source.blob), width, height, turned);
+        const picture = (await this.platform.open(source.blob)).lay(width, height, turned);
         source.prints.set(turned, takePrint(width, height, (from, to) => picture.read(from, to)));
         picture.close();
       }
       prints.push(source.prints.get(turned)!);
       progress((k + 1) / ids.length);
-      await pause();
+      await this.platform.pause();
       check(task);
     }
     return [...waysToLay(prints), null];
@@ -271,7 +271,7 @@ export class Engine {
     const views = ids.map((id, k) => ({ image: id, ...(this.turned ? { top: beside.left, bottom: beside.right } : { top: bars[k].top, bottom: bars[k].bottom }), start: starts[id], pixels: () => pixels(id) }));
     const { people, title } = await findEverybody(views, await this.phoneWidth(), this.turned ? ends : beside, async (done) => {
       task.progress(done / ids.length);
-      await pause();
+      await this.platform.pause();
       check(task);
     });
     const placed = (places: Place[]): Place[] => places.map(({ image, rect }) => ({ image, rect: this.facing(rect) }));
@@ -303,7 +303,7 @@ export class Engine {
         const hits = [...findSame(all, patch), ...findRests(all, rests, rect, bars.top, p.height - bars.bottom)];
         places.push(...hits.filter((hit) => other !== image || !overlaps(hit, rect)).map((hit) => ({ image: other, rect: this.facing(hit) })));
         task.progress(++done / images.length);
-        await pause();
+        await this.platform.pause();
         check(task);
       }
     }
@@ -320,12 +320,14 @@ export class Engine {
     return cutCosts(plan, strips);
   }
 
-  async save(task: Task, { plan, covers, format, parts, paper, name }: SaveRequest): Promise<Saved> {
+  async save(task: Task, request: SaveRequest): Promise<Saved> {
+    const { plan, covers, format, paper, name, profile } = request;
     const costs = this.costs(plan);
     const { width, height } = plan;
     const files: SavedFile[] = [];
     this.keepOpen = KEEP_OPEN;
-    if (plan.turned) return this.saveTurned(task, plan, covers, format, split(costs, Math.max(parts, format === 'jpeg' ? Math.ceil(height / (JPEG_LIMIT - 1000)) : 1)), name);
+    const starts = cut(costs, request);
+    if (plan.turned) return this.saveTurned(task, request, starts);
     if (format === 'pdf') {
       const columns = paper === 'a4-2' ? 2 : 1;
       const layout = paper === 'long' ? longPage(width, height) : a4Pages(width, height, pages(costs, columnRows(width, columns)), columns);
@@ -333,9 +335,7 @@ export class Engine {
       await this.render(task, plan, covers, (rgba) => writer.write(rgba));
       return { files: [{ name: `${name}.pdf`, blob: await writer.finish(), height }], archive: null, pages: layout.length };
     }
-    const most = format === 'jpeg' ? JPEG_LIMIT - 1000 : Infinity;
-    const starts = split(costs, Math.max(parts, Math.ceil(height / most)));
-    const make = (rows: number): RowWriter => (format === 'jpeg' ? new JpegWriter(width, rows, 92) : new PngWriter(width, rows));
+    const make = (rows: number): RowWriter => (format === 'jpeg' ? new JpegWriter(width, rows, 92, profile) : new PngWriter(width, rows, profile));
     let part = 0;
     let writer = make((starts[1] ?? height) - starts[0]);
     await this.render(task, plan, covers, async (rgba, y) => {
@@ -359,13 +359,13 @@ export class Engine {
    * The same for screenshots that are beside each other. Several files are cut from left to right.
    * Every screenshot is needed again and again, so more of them are kept open than usual.
    */
-  private async saveTurned(task: Task, plan: Plan, covers: Cover[], format: SaveRequest['format'], starts: number[], name: string): Promise<Saved> {
+  private async saveTurned(task: Task, { plan, covers, format, name, profile }: SaveRequest, starts: number[]): Promise<Saved> {
     const files: SavedFile[] = [];
     const pieces = format === 'pdf' ? [0] : starts;
     this.keepOpen = Math.min(MOST_OPEN, plan.slices.length + 2);
     for (const [k, from] of pieces.entries()) {
       const to = pieces[k + 1] ?? plan.height;
-      const writer = format === 'pdf' ? new PdfWriter(to - from, longPage(to - from, plan.width)) : format === 'jpeg' ? new JpegWriter(to - from, plan.width, 92) : new PngWriter(to - from, plan.width);
+      const writer = format === 'pdf' ? new PdfWriter(to - from, longPage(to - from, plan.width)) : format === 'jpeg' ? new JpegWriter(to - from, plan.width, 92, profile) : new PngWriter(to - from, plan.width, profile);
       await this.renderTurned(task, plan, covers, from, to, (rgba) => writer.write(rgba), (share) => task.progress((k + share) / pieces.length));
       const suffix = pieces.length > 1 ? `-${String(k + 1).padStart(String(pieces.length).length, '0')}` : '';
       files.push({ name: `${name}${suffix}.${format === 'jpeg' ? 'jpg' : format}`, blob: await writer.finish(), height: plan.width });
@@ -413,7 +413,7 @@ export class Engine {
       }
       await write(out);
       progress((top + rows) / plan.width);
-      await pause();
+      await this.platform.pause();
       check(task);
     }
   }
@@ -424,7 +424,7 @@ export class Engine {
     const emit = async (rgba: Uint8ClampedArray, y: number): Promise<void> => {
       await write(rgba, y);
       task.progress((y + rgba.length / (width * 4)) / height);
-      await pause();
+      await this.platform.pause();
       check(task);
     };
     const pieces = [...plan.slices.map((slice) => ({ slice, y: slice.y })), ...plan.breaks.map((mark) => ({ mark, y: mark.y }))].sort((a, b) => a.y - b.y);
@@ -514,11 +514,11 @@ export class Engine {
   }
 
   private async decode(id: number, turned: boolean): Promise<Picture> {
-    const bitmap = await createImageBitmap(this.source(id).blob);
+    const opened = await this.platform.open(this.source(id).blob);
     const span = this.table?.spans[this.index(id)];
     const area = span && { x: span.left, y: 0, w: span.width, h: this.rows(id) };
-    if (turned === this.turned) return new Picture(bitmap, this.width, this.rows(id), turned, area, span?.color);
-    return new Picture(bitmap, this.rows(id), this.width, turned, area && turn(area), span?.color);
+    if (turned === this.turned) return opened.lay(this.width, this.rows(id), turned, area, span?.color);
+    return opened.lay(this.rows(id), this.width, turned, area && turn(area), span?.color);
   }
 
   private closeAll(): void {
@@ -581,6 +581,12 @@ function columns(rgba: Uint8ClampedArray, { left, width, full }: Pick<Plan, 'lef
   return out;
 }
 
+/** Where every file begins. */
+function cut(costs: Float32Array, { format, parts, most }: SaveRequest): number[] {
+  const limit = format === 'jpeg' ? JPEG_LIMIT - 1000 : Infinity;
+  return most ? pages(costs, Math.min(most, limit)) : split(costs, Math.max(parts, Math.ceil(costs.length / limit)));
+}
+
 function overlaps(a: Rect, b: Rect): boolean {
   return Math.abs(a.x - b.x) < Math.min(a.w, b.w) * 0.5 && Math.abs(a.y - b.y) < Math.min(a.h, b.h) * 0.5;
 }
@@ -588,13 +594,3 @@ function overlaps(a: Rect, b: Rect): boolean {
 function check(task: Task): void {
   if (task.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
 }
-
-/** Lets waiting messages in, such as a request to stop. */
-function pause(): Promise<void> {
-  return new Promise((resolve) => {
-    channel.port1.addEventListener('message', () => resolve(), { once: true });
-    channel.port2.postMessage(0);
-  });
-}
-const channel = new MessageChannel();
-channel.port1.start();

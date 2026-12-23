@@ -1,7 +1,9 @@
-import type { RowWriter } from './bytes.ts';
+import { ascii, type RowWriter } from './bytes.ts';
 
 /** Tallest and widest picture the format can describe. */
 export const JPEG_LIMIT = 65535;
+/** Bytes of a colour profile that fit into one part of the file. */
+const PROFILE_PART = 65000;
 
 // Order in which the 64 coefficients of a block are stored.
 const ZIGZAG = [
@@ -76,7 +78,8 @@ export class JpegWriter implements RowWriter {
   private readonly block = [new Float32Array(64), new Float32Array(64), new Float32Array(64)];
   private readonly levels = new Int32Array(64);
 
-  constructor(width: number, height: number, quality = 90) {
+  /** Without a colour profile, the colours are those that every screen knows. */
+  constructor(width: number, height: number, quality = 90, profile: Uint8Array | null = null) {
     if (width > JPEG_LIMIT || height > JPEG_LIMIT) throw new RangeError('Too large for a JPEG');
     this.width = width;
     this.pending = new Uint8ClampedArray(width * 4 * 8);
@@ -85,7 +88,7 @@ export class JpegWriter implements RowWriter {
     // The fast transform below leaves each coefficient scaled. That is undone together with the quantisation.
     const factor = [1, 1.387039845, 1.306562965, 1.175875602, 1, 0.785694958, 0.5411961, 0.275899379];
     this.divisors = quant.map((t) => Float32Array.from(t, (q, i) => 1 / (q * factor[i >> 3] * factor[i & 7] * 8))) as [Float32Array, Float32Array];
-    this.header(height, quant);
+    this.header(height, quant, profile);
   }
 
   async write(rgba: Uint8ClampedArray): Promise<void> {
@@ -197,10 +200,17 @@ export class JpegWriter implements RowWriter {
     this.size += values.length;
   }
 
-  private header(height: number, quant: number[][]): void {
+  private header(height: number, quant: number[][], profile: Uint8Array | null): void {
     const { width } = this;
     this.bytes(0xff, 0xd8);
     this.bytes(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0);
+    const parts = Math.ceil((profile?.length ?? 0) / PROFILE_PART);
+    for (let k = 0; k < parts; k++) {
+      const part = profile!.subarray(k * PROFILE_PART, (k + 1) * PROFILE_PART);
+      const length = part.length + 16;
+      this.bytes(0xff, 0xe2, length >> 8, length & 255, ...ascii('ICC_PROFILE'), 0, k + 1, parts);
+      for (const byte of part) this.bytes(byte);
+    }
     quant.forEach((table, n) => this.bytes(0xff, 0xdb, 0, 67, n, ...ZIGZAG.map((i) => table[i])));
     this.bytes(0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1);
     [DC_LUMA, AC_LUMA, DC_CHROMA, AC_CHROMA].forEach((h, n) => {

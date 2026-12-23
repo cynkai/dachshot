@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core';
 import { describe, expect, it } from 'vitest';
-import { readPng } from '../../bench/png-read.ts';
+import { readPng } from '../../src/node/png.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { page as makePage, screen } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, type Upload, useBrowser } from './app.ts';

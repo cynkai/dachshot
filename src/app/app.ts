@@ -13,7 +13,7 @@ import { canInstall, install } from './install.ts';
 import { openJoinDialog } from './join-dialog.ts';
 import { Keeper } from './keep.ts';
 import { t, words } from './language.ts';
-import { asTheyAre, columnsOf, coversOf, directionOf, type Doc, evenSides, type HiddenItem, History, isApart, isEvened, isLaidLike, isSameSize, joinKey, movedItems, movedPlace, movedTrim, offsetsFor, openJoins, planOf, SHOW_ALL, type Shot, trimWithout, withoutHalves } from './model.ts';
+import { asTheyAre, columnsOf, coversOf, directionOf, type Doc, docOf, evenSides, type HiddenItem, History, isApart, isEvened, isLaidLike, isSameSize, joinKey, movedItems, movedPlace, movedTrim, offsetsFor, openJoins, planOf, type Shot, trimWithout, withoutHalves } from './model.ts';
 import { openOrderDialog } from './order-dialog.ts';
 import { type Mode, Preview } from './preview.ts';
 import { openSaveDialog } from './save-dialog.ts';
@@ -346,7 +346,7 @@ export class App {
     const found = await this.client.call('arrange', [ids, turned], { signal, progress: (value) => this.report(work, t.arranging, 0.7 + value * 0.3) });
     const side = found.turned;
     this.known = { ids, turned: side };
-    const next: Doc = { ...found, ids, chosen: before?.chosen ?? false, plain: before?.plain ?? false, hidden: [], approved: [], options: before?.options ?? SHOW_ALL, trim: UNCUT };
+    const next: Doc = { ...docOf(found, ids), ...(before && { chosen: before.chosen, plain: before.plain, options: before.options, trim: UNCUT }) };
     const isTurned = before !== null && before.turned !== side;
     if (isTurned) {
       // Pictures that have nothing in common are put side by side on purpose.

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pixels } from '../src/core/types.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import type { Truth } from './render.ts';
 
 export function sequences(split: string, filter = ''): string[] {

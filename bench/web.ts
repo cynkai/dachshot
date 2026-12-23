@@ -10,7 +10,7 @@ import type { Page } from 'playwright-core';
 import { Aligner } from '../src/core/layout.ts';
 import { toStrip } from '../src/core/strip.ts';
 import { launch } from './browser.ts';
-import { readPng } from './png-read.ts';
+import { readPng } from '../src/node/png.ts';
 import { DEVICES } from './render.ts';
 import { rng } from './screens.ts';
 import { LOOKS } from './windows.ts';

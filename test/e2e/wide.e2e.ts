@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readPng } from '../../bench/png-read.ts';
+import { readPng } from '../../src/node/png.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, desktop, fill, line, page as makePage, random, type Rgb, screen } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, useBrowser } from './app.ts';
