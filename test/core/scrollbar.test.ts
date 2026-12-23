@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Aligner } from '../../src/core/layout.ts';
-import { areaAround, findMarks, measureThumb, type Thumb } from '../../src/core/scrollbar.ts';
+import { Aligner, type Join } from '../../src/core/layout.ts';
+import { findMarks } from '../../src/core/scrollbar.ts';
 import { toStrip } from '../../src/core/strip.ts';
+import { chooseThumbs, measureThumb, type Thumb } from '../../src/core/thumb.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, fill, line, page, random, type Rgb, screen } from '../pictures.ts';
 
@@ -22,7 +23,7 @@ interface Bar {
 const topOf = (row: number): number => chrome.top + 20 + Math.round(row * 0.11);
 
 /** Screenshots of a page with a scroll bar. */
-function shots(bar: Bar | null, show = content, rows = ROWS): Pixels[] {
+function shots(bar: Bar | null, show = content, rows = ROWS, topOf = (row: number): number => chrome.top + 20 + Math.round(row * 0.11)): Pixels[] {
   return rows.map((row, k) => {
     const image = screen(show, row, HEIGHT, { ...chrome, clock: k });
     if (!bar) return image;
@@ -38,15 +39,25 @@ function crop({ width, height, data }: Pixels, left: number, w: number): Pixels 
   return out;
 }
 
-function find(images: Pixels[]): (Thumb | null)[] {
+function find(images: Pixels[], change = (joins: Join[]): Join[] => joins): (Thumb | null)[] {
   const strips = images.map((image) => toStrip(image));
   const { bars, joins } = new Aligner(strips).arrange();
-  const marks = findMarks(strips, bars, joins);
-  return images.map((image, i) => {
-    if (!marks[i]) return null;
-    const { left, width } = areaAround(marks[i], strips[i].group, image.width);
-    return measureThumb(crop(image, left, width), left, marks[i], strips[i].group);
-  });
+  const marks = findMarks(strips, bars, change(joins));
+  const ways = Object.entries(marks).map(([i, list]) => [i, measureThumb(list, strips[Number(i)].group, images[0].width, (left, width) => crop(images[Number(i)], left, width))]);
+  const thumbs = chooseThumbs(Object.fromEntries(ways));
+  return images.map((_, i) => thumbs[i] ?? null);
+}
+
+/** Lines of text with a rule below each of them, and stripes behind some if wanted. */
+function lines(stripe?: Rgb): Pixels {
+  const list = blank(WIDTH, 6000);
+  const rand = random(4);
+  for (let y = 0; y < 6000; y += 44) {
+    if (stripe && (y / 44) % 3 === 0) fill(list, 0, y, WIDTH, 43, stripe);
+    line(list, rand, 20, y + 14, 200 + rand() * 380);
+    fill(list, 0, y + 43, WIDTH, 1, [215, 218, 222]);
+  }
+  return list;
 }
 
 describe('finding the scroll bar', () => {
@@ -67,13 +78,7 @@ describe('finding the scroll bar', () => {
   });
 
   it('finds one that floats above lines of the page', () => {
-    const list = blank(WIDTH, 6000);
-    const rand = random(4);
-    for (let y = 0; y < 6000; y += 44) {
-      line(list, rand, 20, y + 14, 200 + rand() * 380);
-      fill(list, 0, y + 43, WIDTH, 1, [215, 218, 222]);
-    }
-    const found = find(shots({ x: 708, w: 8, h: 100, thumb: [120, 120, 122] }, list));
+    const found = find(shots({ x: 708, w: 8, h: 100, thumb: [120, 120, 122] }, lines()));
     found.forEach((thumb, k) => {
       expect(thumb?.empty).toBeNull();
       // The column before it, from which it will be painted over, must not be a part of it.
@@ -82,6 +87,111 @@ describe('finding the scroll bar', () => {
       expect(thumb!.x + thumb!.w).toBeGreaterThanOrEqual(716);
       expect([thumb!.y, thumb!.h]).toEqual([topOf(ROWS[k]), 100]);
     });
+  });
+
+  it('finds it right below the title bar, and right above the lower one', () => {
+    // From the first row of a page to the last one, as most people scroll.
+    const rows = [0, 440, 900, 1310];
+    const room = HEIGHT - chrome.top - chrome.bottom - 90;
+    const at = (row: number): number => chrome.top + Math.round((row / 1310) * room);
+    const bar: Bar = { x: 705, w: 11, h: 90, thumb: [150, 152, 155] };
+    for (const track of [[241, 241, 241] as Rgb, undefined]) {
+      const found = find(shots({ ...bar, track }, lines(), rows, at));
+      expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(rows.map((row) => [at(row), 90]));
+    }
+  });
+
+  it('finds it below a dark title bar', () => {
+    // At the very top of a light page, the column beside it changes more than the thumb does.
+    const rows = [0, 440, 900];
+    const at = (row: number): number => chrome.top + Math.round(row * 0.11);
+    const images = shots({ x: 706, w: 10, h: 90, thumb: [193, 193, 193] }, lines(), rows, at);
+    for (const image of images) fill(image, 0, 0, WIDTH, chrome.top, [35, 52, 68]);
+    expect(find(images).map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(rows.map((row) => [at(row), 90]));
+  });
+
+  it('finds it beside the header of a page', () => {
+    // The header stays where it is, and the scroll bar begins as high up as the header does.
+    const rows = [0, 380, 800];
+    const at = (row: number): number => chrome.top + Math.round(row * 0.11);
+    const images = shots({ x: 705, w: 11, h: 90, thumb: [150, 152, 155], track: [241, 241, 241] }, content, rows, at);
+    for (const image of images) {
+      fill(image, 0, chrome.top, 703, 50, [40, 70, 130]);
+      line(image, random(3), 20, chrome.top + 18, 200, 14, [255, 255, 255]);
+    }
+    const found = find(images);
+    expect(found.map((thumb) => thumb && [thumb.x, thumb.w, thumb.y, thumb.h])).toEqual(rows.map((row) => [705, 11, at(row), 90]));
+    for (const [k, thumb] of found.entries()) expect(images[k].data[(thumb!.empty! * WIDTH + 710) * 4]).toBe(241);
+  });
+
+  it('finds it above the header of a page', () => {
+    // On a phone, the header is as wide as the screen.
+    const rows = [0, 380, 800];
+    const at = (row: number): number => chrome.top + 4 + Math.round(row * 0.11);
+    const images = shots(null, content, rows);
+    for (const [k, image] of images.entries()) {
+      fill(image, 0, chrome.top, WIDTH, 60, [40, 70, 130]);
+      line(image, random(3), 20, chrome.top + 18, 200, 14, [255, 255, 255]);
+      fill(image, 708, at(rows[k]), 8, 90, [150, 152, 155]);
+    }
+    const found = find(images);
+    expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(rows.map((row) => [at(row), 90]));
+    // What is beside it has to be drawn over it. A row from below would leave a gap in the header.
+    expect(found[0]!.empty).toBeNull();
+  });
+
+  it('finds a tall one on two screenshots of a short page', () => {
+    // More than half of the page is on the screen, so the thumb covers many rows on both of them.
+    const rows = [0, 460];
+    const at = (row: number): number => chrome.top + Math.round(row * 0.6);
+    for (const track of [[241, 241, 241] as Rgb, undefined]) {
+      const found = find(shots({ x: 705, w: 11, h: 412, thumb: [150, 152, 155], track }, lines(), rows, at));
+      expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(rows.map((row) => [at(row), 412]));
+    }
+  });
+
+  it('is not misled by what begins right below it', () => {
+    // On one of the screenshots, there is a gap between two cards just where the thumb ends.
+    const cards = lines();
+    fill(cards, 0, 1090 + topOf(1090) - chrome.top + 100, WIDTH, 34, [226, 229, 235]);
+    const found = find(shots({ x: 708, w: 8, h: 100, thumb: [120, 120, 122] }, cards));
+    expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(ROWS.map((row) => [topOf(row), 100]));
+  });
+
+  it('finds one that floats above stripes', () => {
+    const found = find(shots({ x: 706, w: 10, h: 100, thumb: [170, 170, 172] }, lines([215, 225, 250])));
+    expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(ROWS.map((row) => [topOf(row), 100]));
+  });
+
+  it('finds a thin one on a wide screen', () => {
+    // Five columns of the screen are compared as one, and the thumb covers only one of those as a whole.
+    const wide = page(23, 1920, 2200);
+    const rows = [100, 540, 990];
+    const images = rows.map((row, k) => {
+      const image = screen(wide, row, HEIGHT, { ...chrome, clock: k });
+      fill(image, 1911, topOf(row), 7, 100, [120, 120, 122]);
+      return image;
+    });
+    const found = find(images);
+    expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(rows.map((row) => [topOf(row), 100]));
+    for (const thumb of found) expect([thumb!.x <= 1911, thumb!.x > 1905, thumb!.x + thumb!.w >= 1918]).toEqual([true, true, true]);
+  });
+
+  it('finds it although one of the joins is wrong', () => {
+    const bar: Bar = { x: 705, w: 11, h: 90, thumb: [150, 152, 155], track: [241, 241, 241] };
+    const found = find(shots(bar), (joins) => joins.map((join, k) => (k === 2 ? { ...join, offset: join.offset + 330, confidence: 'check' } : join)));
+    expect(found.map((thumb) => thumb?.y)).toEqual(ROWS.map((row) => topOf(row)));
+  });
+
+  it('is not content with the mark in a table of contents', () => {
+    // The scroll bar is between the page and the contents.
+    const images = shots({ x: 600, w: 11, h: 90, thumb: [150, 152, 155], track: [241, 241, 241] });
+    images.forEach((image, k) => {
+      fill(image, 613, chrome.top, WIDTH - 613, HEIGHT - chrome.top - chrome.bottom, [255, 255, 255]);
+      // It says which chapter is being read, so it goes down as well.
+      fill(image, 640, topOf(ROWS[k]) + 30, 6, 30, [30, 90, 200]);
+    });
+    expect(find(images).map((thumb) => thumb?.x)).toEqual([600, 600, 600, 600]);
   });
 
   it('finds nothing where there is none', () => {
@@ -99,6 +209,45 @@ describe('finding the scroll bar', () => {
     const images = shots(null);
     for (const image of images) fill(image, 700, 300, 12, 90, [40, 90, 200]);
     expect(find(images)).toEqual([null, null, null, null]);
+  });
+
+  it('leaves alone what only seems to move', () => {
+    // It stays where it is, but its upper end looks a little different on one of the screenshots.
+    const images = shots(null);
+    images.forEach((image, k) => fill(image, 700, k === 3 ? 304 : 300, 12, k === 3 ? 296 : 300, [40, 90, 200]));
+    expect(find(images)).toEqual([null, null, null, null]);
+  });
+
+  it('leaves alone a line that goes down with the page', () => {
+    // As in a table of contents, but without a scroll bar beside it.
+    const images = shots(null);
+    images.forEach((image, k) => {
+      fill(image, 600, chrome.top, WIDTH - 600, HEIGHT - chrome.top - chrome.bottom, [255, 255, 255]);
+      fill(image, 620, topOf(ROWS[k]), 3, 60, [30, 90, 200]);
+    });
+    expect(find(images)).toEqual([null, null, null, null]);
+  });
+
+  it('leaves alone the ends of two bubbles', () => {
+    // Both are right at the end of the page, as tall as each other, and further down on the second screenshot.
+    const chat = blank(WIDTH, 2400, [240, 242, 245]);
+    const rand = random(12);
+    for (let y = 20; y < 2400; y += 70) {
+      const isMine = y === 160 || y === 790;
+      if (!isMine) fill(chat, 10, y, 300, 50, [255, 255, 255]);
+      else fill(chat, 420, y, 294, 50, [47, 124, 246]);
+      line(chat, rand, isMine ? 432 : 22, y + 18, 270, 14, isMine ? [255, 255, 255] : [30, 30, 34]);
+    }
+    expect(find(shots(null, chat, [0, 520]))).toEqual([null, null]);
+  });
+
+  it('leaves alone the end of a picture', () => {
+    // On the last screenshot, only the lower part of it is left, and it looks the same everywhere at its right end.
+    const drawn = { ...content, data: new Uint8ClampedArray(content.data) };
+    fill(drawn, 16, 1330, 689, 250, [255, 255, 255]);
+    for (let x = 16; x < 690; x += 9) fill(drawn, x, 1330, 9, 250, [(x * 7) % 256, (x * 13) % 256, (x * 29) % 256]);
+    fill(drawn, 690, 1330, 13, 250, [235, 40, 160]);
+    expect(find(shots(null, drawn))).toEqual([null, null, null, null]);
   });
 
   it('needs more than one screenshot', () => {

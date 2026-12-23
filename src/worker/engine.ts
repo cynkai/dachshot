@@ -7,9 +7,10 @@ import { Aligner, type Join, type Landmark, type Layout, type Offset } from '../
 import { markColor, paintMark } from '../core/mark.ts';
 import { commonPhoneWidth, findRests, findSame, isPhone, makePatch, phoneWidth, pick, restsOf, searchable } from '../core/patch.ts';
 import { type ByImage, type Patch, type Place, type Plan, type Rect, type Span, turn, type Wipe } from '../core/plan.ts';
-import { areaAround, findMarks, measureThumb, type Thumb } from '../core/scrollbar.ts';
+import { findMarks } from '../core/scrollbar.ts';
 import { inPixels } from '../core/sides.ts';
 import { columnGroup, commonWidth, toStrip } from '../core/strip.ts';
+import { chooseThumbs, measureThumb, type Thumb } from '../core/thumb.ts';
 import { type Margins, NO_MARGINS, type Pixels, type Strip } from '../core/types.ts';
 import type { RowWriter } from '../encode/bytes.ts';
 import { JPEG_LIMIT, JpegWriter } from '../encode/jpeg.ts';
@@ -188,17 +189,16 @@ export class Engine {
   private async thumbs(task: Task, { strips, bars, joins, table }: Attempt): Promise<Record<number, Thumb> | null> {
     // On pictures that were cut out by hand, every one has its edges somewhere else.
     const marks = table ? [] : Object.entries(findMarks(strips, bars, joins));
-    const found: Record<number, Thumb> = {};
-    for (const [i, mark] of marks) {
+    const ways: Record<number, Thumb[]> = {};
+    for (const [i, list] of marks) {
       const id = this.ids[Number(i)];
-      const { group } = strips[Number(i)];
       const picture = await this.picture(id);
-      const { left, width } = areaAround(mark, group, picture.width);
-      const area = { width, height: picture.height, data: columns(picture.read(0, picture.height), { left, width, full: picture.width }) };
-      const thumb = measureThumb(area, left, mark, group);
-      if (thumb) found[id] = thumb;
+      const { width: full, height } = picture;
+      const pixels = picture.read(0, height);
+      ways[id] = measureThumb(list, strips[Number(i)].group, full, (left, width) => ({ width, height, data: columns(pixels, { left, width, full }) }));
       check(task);
     }
+    const found = chooseThumbs(ways);
     return Object.keys(found).length > 0 ? found : null;
   }
 

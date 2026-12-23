@@ -2,8 +2,8 @@ import type { Cover } from '../core/cover.ts';
 import type { Everybody } from '../core/everybody.ts';
 import type { Join, Landmark, Offset } from '../core/layout.ts';
 import type { Place, Plan, Rect, Span } from '../core/plan.ts';
-import type { Thumb } from '../core/scrollbar.ts';
 import type { Bars } from '../core/signature.ts';
+import type { Thumb } from '../core/thumb.ts';
 import type { Watched } from './watch.ts';
 
 /** Images are referred to by the number they got when they were added. */

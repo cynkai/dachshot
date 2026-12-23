@@ -1,13 +1,14 @@
 import type { Join } from './layout.ts';
-import type { ByImage, Rect } from './plan.ts';
+import type { ByImage } from './plan.ts';
 import type { Bars } from './signature.ts';
-import type { Pixels, Strip } from './types.ts';
+import type { Strip } from './types.ts';
 
 /**
  * Finds the scroll bar on screenshots. Its thumb is somewhere else on each of them, so a long picture
  * would show it again and again along its edge. There are two kinds: a thumb in a track of its own, which
  * looks the same from top to bottom, and one that floats above the page, where the page goes on to the
- * left of it. Either way there is something to paint over it.
+ * left of it, or above a margin of the page, which is almost as plain as a track. In all of these cases
+ * there is something to paint over it.
  */
 
 /** Pixels, counted from the end of the page, in which a floating scroll bar can be, and how wide any can be. Both have a limit as a part of the width as well. */
@@ -15,33 +16,35 @@ const NEAR = 72;
 const NEAREST = 0.12;
 const WIDE = 42;
 const WIDEST = 0.06;
-/** Columns and pixels that it takes at least. */
-const NARROWEST = 2;
-const THIN = 4;
+/** Pixels that it takes at least. */
+export const THIN = 4;
 /** Part of the width after which a track can be. There may be something else to the right of the page. */
 const TRACKS = 0.35;
 /** Height of the thumb, as a part of the screen, and in rows. */
 const SHORTEST = 0.012;
-const LEAST = 20;
+export const LEAST = 16;
 const TALLEST = 0.8;
 /** Brightness by which rows may differ that look the same, and by which the thumb has to differ from what is below it. */
-const SAME = 3;
+export const SAME = 3;
 const CLEAR = 8;
 /** Rows at both ends of the thumb that can be round. */
-const ROUND = 6;
-/** Rows inside of the thumb, and next to it, by which one can tell on which of two columns it is. */
-const AROUND = 24;
-/** How much of a column has to look like what is below the thumb, outside of the thumb. The first figure is for a track, the other one for a page. */
-const PLAIN = 0.985;
-const NEARLY = 0.97;
+export const ROUND = 6;
+/** Rows at both ends of the thumb, inside of it and next to it, by which one can tell on which of two columns it is. */
+const AROUND = 12;
+/** How much of a column has to look like what is below the thumb, outside of the thumb. */
+export const PLAIN = { track: 0.985, page: 0.97, margin: 0.95 };
+/** What gives the best picture where the thumb was comes first. */
+const KINDS = ['track', 'page', 'margin'] as const;
 /** How much of the thumb has to differ from what is below it. A line of the page can shine through. */
-const SOLID = 0.9;
-
-/** A thumb on one screenshot, in pixels of it. */
-export interface Thumb extends Rect {
-  /** A row that shows the empty track, or `null` if the thumb floats above the page. */
-  empty: number | null;
-}
+export const SOLID = 0.9;
+/** Rows by which a thumb has to move at least from the first screenshot to the last one. */
+const MOVES = 5;
+/** How far from the end of the page a thumb can be that is on one screenshot only, as a part of the width. A bubble can end not far from there. */
+const EDGE = 0.01;
+/** Part of the rows of a thumb that have to be empty on another screenshot, to prove that it does not belong to the page. */
+const EMPTY = 0.8;
+/** Step from which a column is on the thumb as a whole, as a part of the greatest one. */
+const WHOLE = 0.9;
 
 /** A stretch of rows on which a column looks different from the rest of it. */
 interface Run {
@@ -50,44 +53,94 @@ interface Run {
   /** How far up and down there is nothing else. */
   above: number;
   below: number;
-  /** How much brighter it is than what is below it. */
+  /** Its brightness, and how much brighter it is than what is below it. */
+  light: number;
   step: number;
+  /** In how many of the rows another screenshot shows something else. */
+  changes: number;
 }
 
 /** The same in columns and rows of a strip. */
 export interface Mark extends Run {
   from: number;
   to: number;
-  /** Brightness of the track, or a column of the page beside a thumb that floats above it. */
+  /** What is below it: a track, the page as it is beside it, or a margin of the page, in which only a few rows look different. */
+  kind: keyof typeof PLAIN;
+  /** Brightness of the track or margin, or a column of the page beside a thumb that floats above it. */
   ground: { level: number } | { column: number };
 }
 
-/** Finds the thumb on every screenshot, as far as strips can tell. Images are referred to by their place in `strips`. */
-export function findMarks(strips: Strip[], bars: Bars[], joins: Join[]): ByImage<Mark> {
+type Column = Run & Pick<Mark, 'kind' | 'ground'>;
+
+/**
+ * Finds the thumb on every screenshot, as far as strips can tell. Images are referred to by their place in
+ * `strips`. If there are several ways to see the same thumb, the best one comes first.
+ */
+export function findMarks(strips: Strip[], bars: Bars[], joins: Join[]): ByImage<Mark[]> {
   const [first] = strips;
   // With other sizes, the thumb has another height, and nothing can be told from what stays in its place.
   if (joins.length === 0 || strips.some(({ cols, rows }) => cols !== first.cols || rows !== first.rows)) return {};
   const changing = changingRows(strips);
-  const right = Math.max(0, ...joins.map(({ still }) => still.right?.width ?? 0));
-  const marks = strips.map((strip) => marksOn(strip, changing, right));
+  // There can be something to the right of the page that does not move.
+  const ends = [...new Set([first.cols - Math.max(0, ...joins.map(({ still }) => still.right?.width ?? 0)), first.cols])];
+  const marks = strips.map((strip, i) => marksOn(strip, changing, ends, bars[i]));
   const places = placesOf(strips.length, joins);
   let best: (Mark | null)[] = [];
   const tried = new Set<Mark>();
   for (const seed of marks.flat()) {
     if (tried.has(seed)) continue;
     // The same thing on all screenshots, wherever it is up or down.
-    const group = marks.map((list) => list.find((mark) => isLike(seed, mark)) ?? null);
+    const group = marks.map((list) => {
+      const alike = list.filter((mark) => isLike(seed, mark));
+      return alike.find(({ kind }) => kind === seed.kind) ?? alike[0] ?? null;
+    });
     for (const mark of group) if (mark) tried.add(mark);
-    if (countOf(group) > countOf(best) && isThumb(group, strips, bars, joins, places)) best = group;
+    if (isBetter(group, best) && isThumb(group, strips, bars, joins, places, ends)) best = group;
   }
-  return Object.fromEntries(best.flatMap((mark, i) => (mark ? [[i, mark]] : [])));
+  const ways = best.map((mark, i) => (mark ? marks[i].filter((other) => isSame(other, mark)) : []));
+  /**
+   * What is in a bar is the same on all screenshots, so another one shows what is below the thumb there. The
+   * header of a page can end at the scroll bar, or go on below it.
+   */
+  const isWrong = (mark: Mark, i: number): number => {
+    let [seen, wrong] = [0, 0];
+    for (let y = mark.top; y < mark.bottom; y++) {
+      if (y >= bars[i].top && y < first.rows - bars[i].bottom) continue;
+      for (const [j, { cols, data }] of strips.entries()) {
+        const own = best[j];
+        if (j === i || (own && y >= own.top - ROUND && y < own.bottom + ROUND)) continue;
+        seen++;
+        if (Math.abs(data[y * cols + ((mark.from + mark.to) >> 1)] - ('level' in mark.ground ? mark.ground.level : data[y * cols + mark.ground.column])) > SAME) wrong++;
+      }
+    }
+    return wrong > seen * (1 - EMPTY) ? 1 : 0;
+  };
+  for (const [i, list] of ways.entries()) list.sort((a, b) => isWrong(a, i) - isWrong(b, i) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  return Object.fromEntries(ways.flatMap((list, i) => (list.length > 0 ? [[i, list]] : [])));
 }
 
-const countOf = (group: (Mark | null)[]): number => group.filter((mark) => mark !== null).length;
+/**
+ * Of several things that move like a thumb, the largest one is it. A table of contents can have a small
+ * mark that goes down with the page as well. What is on one screenshot only was never seen moving.
+ */
+function isBetter(group: (Mark | null)[], best: (Mark | null)[]): boolean {
+  const [[moves, size], [others, other]] = [group, best].map((list) => {
+    const marks = list.filter((mark) => mark !== null);
+    return [marks.length > 1, marks.reduce((sum, { from, to, top, bottom }) => sum + (to - from) * (bottom - top), 0)] as const;
+  });
+  return moves === others ? size > other : moves;
+}
 
+/** Whether two marks on one screenshot are the same thumb. */
+const isSame = (a: Mark, b: Mark): boolean => isLike(a, b) && Math.abs(a.top - b.top) <= ROUND && Math.abs(a.bottom - b.bottom) <= ROUND;
+
+/** Whether two marks can be the same thumb, on one screenshot or on two. */
 function isLike(a: Mark, b: Mark): boolean {
   const [tall, other] = [a.bottom - a.top, b.bottom - b.top];
-  return Math.abs(a.from - b.from) <= 1 && Math.abs(a.to - b.to) <= 1 && Math.abs(a.step - b.step) <= Math.max(CLEAR, Math.abs(a.step) * 0.3) && Math.abs(tall - other) <= Math.max(4, tall * 0.15);
+  const shared = Math.min(a.to, b.to) - Math.max(a.from, b.from);
+  if (shared * 2 < Math.max(a.to - a.from, b.to - b.from) || Math.abs(tall - other) > Math.max(4, tall * 0.15)) return false;
+  // One that the page shines through differs from it by the same, whatever that is. Another one always looks the same itself.
+  return Math.abs(a.light - b.light) <= SAME || Math.abs(a.step - b.step) <= Math.max(CLEAR, Math.abs(a.step) * 0.3);
 }
 
 /** Where on the screen not all screenshots show the same. Bars do not change, and neither do the arrows at the ends of a track. */
@@ -114,212 +167,274 @@ function placesOf(count: number, joins: Join[]): { start: number; y: number }[] 
  * whenever the page is scrolled down, and by the same part of that every time. A button that floats above
  * the page stays where it is, and whatever belongs to the page moves up.
  */
-function isThumb(marks: (Mark | null)[], strips: Strip[], bars: Bars[], joins: Join[], places: { start: number; y: number }[]): boolean {
+function isThumb(marks: (Mark | null)[], strips: Strip[], bars: Bars[], joins: Join[], places: { start: number; y: number }[], ends: number[]): boolean {
   let isProven = false;
   for (const { upper, lower, offset, confidence } of joins) {
     if (confidence === 'none') continue;
     for (const [i, j, shift] of [[upper, lower, offset], [lower, upper, -offset]]) {
       const mark = marks[i];
-      const answer = mark && scrollsAlong(mark, strips[j], bars[j], shift, marks[j]);
+      const answer = mark && scrollsAlong(mark, strips[i], strips[j], bars[j], shift, marks[j]);
       if (answer === true) return false;
       // Another screenshot of the same place does not show it.
       if (answer === false && confidence === 'exact') isProven = true;
     }
   }
-  const known = marks.flatMap((mark, i) => (mark ? [{ mark, ...places[i] }] : [])).sort((a, b) => a.start - b.start || a.y - b.y);
-  const steps = known.slice(1).flatMap((one, k) => (one.start === known[k].start && one.y > known[k].y ? [{ by: one.mark.top - known[k].mark.top, page: one.y - known[k].y }] : []));
-  if (steps.length === 0) return isProven;
-  const total = steps.reduce((sum, { by, page }) => ({ by: sum.by + by, page: sum.page + page }), { by: 0, page: 0 });
-  const speed = total.by / total.page;
-  return (isProven || steps.length > 1) && total.by > 0 && speed < 1 && steps.every(({ by, page }) => Math.abs(by - speed * page) <= Math.max(3, speed * page * 0.2));
+  /** How far both ends of it moved, and how far the page did. */
+  const steps: { top: number; bottom: number; page: number }[] = [];
+  const add = (a: Mark, b: Mark, page: number): void => void steps.push({ top: b.top - a.top, bottom: b.bottom - a.bottom, page });
+  // If there are some that are certain, a wrong one among the others does no harm.
+  const certain = joins.filter(({ upper, lower, offset, confidence }) => confidence === 'exact' && offset > 0 && marks[upper] && marks[lower]);
+  if (certain.length > 1) for (const { upper, lower, offset } of certain) add(marks[upper]!, marks[lower]!, offset);
+  else {
+    const known = marks.flatMap((mark, i) => (mark ? [{ mark, ...places[i] }] : [])).sort((a, b) => a.start - b.start || a.y - b.y);
+    for (const [k, one] of known.slice(1).entries()) if (one.start === known[k].start && one.y > known[k].y) add(known[k].mark, one.mark, one.y - known[k].y);
+  }
+  const moved = steps.reduce((sum, { top, bottom }) => sum + (top + bottom) / 2, 0);
+  const speed = moved / steps.reduce((sum, { page }) => sum + page, 0);
+  if (steps.length > 0) {
+    const isEven = steps.every(({ top, bottom, page }) => Math.abs((top + bottom) / 2 - speed * page) <= Math.max(3, speed * page * 0.2) && Math.abs(top - bottom) <= Math.max(ROUND, speed * page * 0.25));
+    if (moved < MOVES || speed >= 1 || !isEven) return false;
+    if (isProven || steps.length > 1) return true;
+  } else if (!isProven) return false;
+  // This is not much to go by, so it also has to look like a thumb and nothing else.
+  return marks.every((mark, i) => !mark || (ends.some((end) => mark.to <= end && end - mark.to <= end * EDGE) && isLikely(mark, strips[i], bars[i], steps.length > 0 ? speed : null)));
+}
+
+/**
+ * Whether a mark can be a thumb by the looks of it. It is as tall, compared with the screen, as the screen
+ * is compared with the page, unless it would be too small to be hit. And it stands alone: at the end of a
+ * bubble, there is a margin that looks like a thumb as well, but the bubble goes on beside it.
+ */
+function isLikely({ from, top, bottom, light, changes }: Mark, { cols, rows, data }: Strip, bars: Bars, speed: number | null): boolean {
+  const tall = bottom - top;
+  if (speed === null && changes < tall * SOLID) return false;
+  if (speed !== null && (tall < speed * (rows - bars.top - bars.bottom) * 0.8 || tall > Math.max(rows * 0.08, speed * rows * 1.25))) return false;
+  return [from - 2, from - 3].every((x) => {
+    let same = 0;
+    for (let y = top; y < bottom; y++) if (Math.abs(data[y * cols + x] - light) <= SAME) same++;
+    return same < tall / 2;
+  });
 }
 
 /** Everything on a screenshot that could be a thumb: in a track anywhere on the right half, or floating at the right end of the page. */
-function marksOn(strip: Strip, changing: Uint8Array, right: number): Mark[] {
+function marksOn(strip: Strip, changing: Uint8Array, ends: number[], bars: Bars): Mark[] {
   const { cols, group, data } = strip;
   const widest = Math.ceil(Math.min(WIDE / group, cols * WIDEST)) + 1;
-  const narrowest = Math.max(NARROWEST, Math.ceil(THIN / group));
+  const narrowest = Math.ceil(THIN / group);
   const start = (end: number): number => Math.max(1, end - Math.ceil(Math.min(NEAR / group, cols * NEAREST)));
   const isWide = ({ from, to }: Mark): boolean => to - from >= narrowest && to - from <= widest;
-  const found = runs(Math.floor(cols * TRACKS), cols, (x) => trackRun(strip, changing, x)).filter(isWide);
-  /** How much a column changes where the run begins and ends. */
-  const jump = (column: number, { top, bottom, above, below }: Mark): number => {
-    const typical = (rowOf: (k: number) => number): number => {
-      const values = Array.from({ length: AROUND }, (_, k) => rowOf(k)).filter((y) => y >= above && y < below).map((y) => data[y * cols + column]);
-      return values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
-    };
-    const middle = (top + bottom - AROUND) >> 1;
-    return Math.abs(typical((k) => middle + k) - typical((k) => (k % 2 === 0 ? top - ROUND - (k >> 1) : bottom + ROUND + (k >> 1))));
+  const levels = new Map<number, number[]>();
+  const levelOf = (x: number, rank: number): number | undefined => {
+    if (!levels.has(x)) levels.set(x, commonLevels(strip, changing, x));
+    return levels.get(x)![rank];
   };
-  for (const end of new Set([cols - right, cols])) {
-    let best: Mark | null = null;
+  // The thumb can be taller than what is left of the track, so either of the two can be the most common brightness.
+  const tracks = (start: number, end: number, kind: 'track' | 'margin'): Mark[] =>
+    [0, 1, 2].flatMap((rank) => {
+      const columnAt = (x: number): Column | null => {
+        const level = levelOf(x, rank);
+        const run = level === undefined ? null : runIn(strip, changing, x, bars, { level }, PLAIN[kind]);
+        return run && { ...run, kind, ground: { level: level! } };
+      };
+      return runs(start, end, columnAt).filter(isWide);
+    });
+  const found = tracks(Math.floor(cols * TRACKS), cols, 'track');
+  /**
+   * Whether the thumb is on one column rather than on another one beside it. Its brightness changes where the
+   * run begins or ends, while the other one goes on. Below a title bar, both of them change.
+   */
+  const isOn = (x: number, column: number, { top, bottom, above, below }: Mark): boolean => {
+    const typical = (at: number, start: number): number | null => {
+      const rows = Array.from({ length: AROUND }, (_, k) => start + k).filter((y) => y >= above && y < below);
+      return rows.length > 0 ? middleOf(Int16Array.from(rows, (y) => data[y * cols + at])) : null;
+    };
+    let [ends, by] = [0, 0];
+    for (const [outside, inside] of [[top - ROUND - AROUND, top + ROUND], [bottom + ROUND, bottom - ROUND - AROUND]]) {
+      const [own, other] = [x, column].map((at) => {
+        const [a, b] = [typical(at, outside), typical(at, inside)];
+        return a === null || b === null ? 0 : Math.abs(a - b);
+      });
+      if (own > SAME !== other > SAME) ends += own > other ? 1 : -1;
+      by += own - other;
+    }
+    return ends === 0 ? by > 0 : ends > 0;
+  };
+  for (const end of ends) {
+    const floating: Mark[] = [];
     // The page beside the thumb can be any of these columns. On some of them there is a part of the thumb.
     for (let column = end - 2; column >= start(end); column--) {
-      const floating = runs(column + 1, Math.min(end, column + widest + 2), (x) => {
-        const run = runIn(strip, changing, x, (y) => data[y * cols + x] - data[y * cols + column], NEARLY);
-        return run && { ...run, ground: { column } };
+      const beside = runs(column + 1, Math.min(end, column + widest + 2), (x) => {
+        const run = runIn(strip, changing, x, bars, { column }, PLAIN.page);
+        return run && { ...run, kind: 'page', ground: { column } };
       });
-      for (const mark of floating) {
+      for (const mark of beside) {
         // Seen from the thumb, it is the margin beside it that differs.
-        if (!isWide(mark) || jump((mark.from + mark.to) >> 1, mark) <= jump(column, mark)) continue;
-        if (!best || Math.abs(mark.step) > Math.abs(best.step) + SAME) best = mark;
+        if (!isWide(mark) || !isOn((mark.from + mark.to) >> 1, column, mark)) continue;
+        const same = floating.findIndex((other) => isSame(other, mark));
+        if (same < 0) floating.push(mark);
+        else if (Math.abs(mark.step) > Math.abs(floating[same].step) + SAME) floating[same] = mark;
       }
     }
-    if (best && !found.some(({ from, to }) => from < best.to && best.from < to)) found.push(best);
+    // Which of them is right only shows on all screenshots together. At the end of its way, the rest of a track looks like a thumb, too.
+    found.push(...floating);
   }
+  for (const end of ends) found.push(...tracks(start(end), end, 'margin'));
   return found;
 }
 
 /** Groups of neighbouring columns that have the same run. */
-function runs(start: number, end: number, runOf: (x: number) => (Run & Pick<Mark, 'ground'>) | null): Mark[] {
+function runs(start: number, end: number, runOf: (x: number) => Column | null): Mark[] {
   const found: Mark[] = [];
-  let open: Mark | null = null;
-  const close = (): void => {
-    if (open && Math.abs(open.step) >= CLEAR) found.push(open);
-    open = null;
+  let open: Column[] = [];
+  const close = (from: number): void => {
+    const strongest = open.reduce<Column | null>((a, b) => (a && Math.abs(a.step) >= Math.abs(b.step) ? a : b), null);
+    if (strongest && Math.abs(strongest.step) >= CLEAR) {
+      // At its edges, a column of the strip shows some of the page beside it as well.
+      const whole = open.filter(({ step }) => Math.abs(step) >= Math.abs(strongest.step) * WHOLE);
+      const least = (of: (run: Column) => number): number => Math.min(...whole.map(of));
+      const most = (of: (run: Column) => number): number => Math.max(...whole.map(of));
+      found.push({ ...strongest, from, to: from + open.length, top: least((run) => run.top), bottom: most((run) => run.bottom), above: least((run) => run.above), below: most((run) => run.below) });
+    }
+    open = [];
   };
   for (let x = end - 1; x >= start; x--) {
     const run = runOf(x);
-    if (!run || (open && (Math.abs(open.top - run.top) > ROUND || Math.abs(open.bottom - run.bottom) > ROUND || open.step > 0 !== run.step > 0))) close();
-    if (!run) continue;
-    if (!open) open = { from: x, to: x + 1, ...run };
-    else {
-      Object.assign(open, { from: x, top: Math.min(open.top, run.top), bottom: Math.max(open.bottom, run.bottom), above: Math.max(open.above, run.above), below: Math.min(open.below, run.below) });
-      if (Math.abs(run.step) > Math.abs(open.step)) Object.assign(open, { step: run.step, ground: run.ground });
-    }
+    const beside = open[open.length - 1];
+    if (!run || (beside && (Math.abs(beside.top - run.top) > ROUND || Math.abs(beside.bottom - run.bottom) > ROUND || beside.step > 0 !== run.step > 0))) close(x + 1);
+    if (run) open.push(run);
   }
-  close();
+  close(start);
   return found;
 }
 
-/** The thumb in a column that looks the same everywhere else. */
-function trackRun(strip: Strip, changing: Uint8Array, x: number): (Run & Pick<Mark, 'ground'>) | null {
-  const { cols, rows, data } = strip;
+/** The brightnesses that are the most common ones in a column, unless all screenshots show the same there. */
+function commonLevels({ rows, cols, data }: Strip, changing: Uint8Array, x: number): number[] {
   const counts = new Uint32Array(256);
   let isStill = true;
   for (let i = x; i < data.length; i += cols) {
     counts[data[i]]++;
     if (changing[i]) isStill = false;
   }
-  if (isStill) return null;
-  // The thumb can be taller than what is left of the track, so either of the two can be the most common brightness.
-  const levels = [...counts.keys()].filter((v) => counts[v] > rows * 0.05).sort((a, b) => counts[b] - counts[a]);
-  for (const level of levels.slice(0, 3)) {
-    const run = runIn(strip, changing, x, (y) => data[y * cols + x] - level, PLAIN);
-    if (run) return { ...run, ground: { level } };
-  }
-  return null;
+  return isStill ? [] : [...counts.keys()].filter((v) => counts[v] > rows * 0.05).sort((a, b) => counts[b] - counts[a]);
+}
+
+/** The value in the middle of a list of brightnesses, or of differences between them. */
+export function middleOf(values: Int16Array): number {
+  const counts = new Uint32Array(511);
+  for (let k = 0; k < values.length; k++) counts[values[k] + 255]++;
+  let [value, seen] = [-1, 0];
+  while (seen <= values.length >> 1) seen += counts[++value];
+  return value - 255;
 }
 
 /**
- * The only stretch of rows on which something differs from what is below it, always in the same way.
- * `plain` is how much of the rest has to be the same. What all screenshots show does not count.
+ * Whether a column looks like a thumb on at least so many rows. If the page shines through, it differs
+ * from that by the same everywhere. If not, it looks the same everywhere itself.
  */
-function runIn({ cols, rows }: Strip, changing: Uint8Array, x: number, stepAt: (y: number) => number, plain: number): Run | null {
+export function isEven(steps: Int16Array, own: Int16Array, least: number): boolean {
+  const keeps = (values: Int16Array, most: number): boolean => {
+    const typical = middleOf(values);
+    let count = 0;
+    for (let k = 0; k < values.length; k++) if (Math.abs(values[k] - typical) <= most) count++;
+    return count >= least;
+  };
+  return keeps(steps, Math.max(SAME, Math.abs(middleOf(steps)) * 0.25)) || keeps(own, SAME);
+}
+
+/**
+ * The rows on which a thumb covers a column. The rest of it has to look like what is below the thumb;
+ * `plain` is how much of it. What all screenshots show does not count, and neither does what is in a bar,
+ * such as a clock. The thumb itself can be beside a bar, though: the header of a page often stays where it
+ * is, and the scroll bar begins above it.
+ */
+function runIn({ cols, rows, data }: Strip, changing: Uint8Array, x: number, bars: Bars, ground: Mark['ground'], plain: number): Run | null {
+  const [level, beside] = 'level' in ground ? [ground.level, 0] : [0, ground.column - x];
   /** Stretches that differ. A line of the page that shines through may interrupt them for a few rows. */
   const list: { top: number; bottom: number; differs: number; changes: number }[] = [];
-  for (let y = 0; y < rows; y++) {
-    const step = stepAt(y);
+  let main: (typeof list)[number] | null = null;
+  let others = 0;
+  const close = (): void => {
+    const last = list[list.length - 1];
+    if (!last || last.changes === 0) return;
+    if (main && last.changes <= main.changes) others += last.differs;
+    else [main, others] = [last, others + (main?.differs ?? 0)];
+  };
+  for (let y = 0, i = x; y < rows; y++, i += cols) {
+    const step = data[i] - (beside === 0 ? level : data[i + beside]);
     if (step <= SAME && step >= -SAME) continue;
     let last = list[list.length - 1];
-    if (!last || y - last.bottom >= ROUND) list.push((last = { top: y, bottom: y, differs: 0, changes: 0 }));
+    if (!last || y - last.bottom >= ROUND) {
+      close();
+      // Most columns show text or pictures, and need not be looked at any further.
+      if (others > rows * (1 - plain)) return null;
+      list.push((last = { top: y, bottom: y, differs: 0, changes: 0 }));
+    }
     last.bottom = y + 1;
-    last.differs++;
-    if (changing[y * cols + x]) last.changes++;
+    if (y >= bars.top && y < rows - bars.bottom) last.differs++;
+    if (changing[i]) last.changes++;
   }
-  const alive = list.filter(({ changes }) => changes > 0);
-  if (alive.length === 0) return null;
-  const main = alive.reduce((a, b) => (b.differs > a.differs ? b : a));
-  const { top, bottom } = main;
-  const length = bottom - top;
-  if (length < Math.max(LEAST, rows * SHORTEST) || length > rows * TALLEST) return null;
-  if (alive.reduce((sum, { differs }) => sum + differs, 0) - main.differs > (rows - length) * (1 - plain)) return null;
-  const steps = Array.from({ length }, (_, k) => stepAt(top + k));
-  const step = [...steps].sort((a, b) => a - b)[length >> 1];
+  close();
+  if (!main || others > rows * (1 - plain)) return null;
+  // Something else can begin right above the thumb, or below it. Only the thumb has moved.
+  const { top: start, bottom: end } = main as (typeof list)[number];
+  const [own, steps, moved, movedSteps] = [0, 1, 2, 3].map(() => new Int16Array(end - start));
+  let count = 0;
+  for (let k = 0, i = start * cols + x; k < own.length; k++, i += cols) {
+    own[k] = data[i];
+    steps[k] = data[i] - (beside === 0 ? level : data[i + beside]);
+    if (changing[i]) [moved[count], movedSteps[count++]] = [own[k], steps[k]];
+  }
+  const [light, step] = [middleOf(moved.subarray(0, count)), middleOf(movedSteps.subarray(0, count))];
   if (Math.abs(step) <= SAME) return null;
-  if (steps.filter((other) => Math.abs(other - step) <= Math.max(SAME, Math.abs(step) * 0.25)).length < (length - 2 * ROUND) * SOLID) return null;
+  // If the page shines through, the thumb differs from it by the same everywhere. If not, it looks the same everywhere itself.
+  const most = Math.max(SAME, Math.abs(step) * 0.25);
+  let [top, bottom, even, changes] = [0, 0, 0, 0];
+  for (let k = 0, from = -1, to = -ROUND, like = 0, others = 0; k <= own.length; k++) {
+    const isEnd = k === own.length;
+    if (!isEnd && Math.abs(steps[k] - step) > most && Math.abs(own[k] - light) > SAME) continue;
+    if (isEnd || k - to >= ROUND) {
+      if (like > even) [top, bottom, even, changes] = [start + from, start + to, like, others];
+      [from, like, others] = [k, 0, 0];
+    }
+    to = k + 1;
+    like++;
+    if (!isEnd && changing[(start + k) * cols + x]) others++;
+  }
+  const length = bottom - top;
+  if (length < Math.max(LEAST, rows * SHORTEST) || length > rows * TALLEST || even < (length - 2 * ROUND) * SOLID) return null;
+  // With something else on both sides of it, there is no telling what is below it.
+  if (others > (rows - length) * (1 - plain) || (top - start > ROUND && end - bottom > ROUND)) return null;
+  // The thumb can touch a bar. Its end can be soft there, but the edge of the bar does not belong to it.
   const at = list.indexOf(main);
-  return { top, bottom, step, above: list[at - 1]?.bottom ?? 0, below: list[at + 1]?.top ?? rows };
+  let above = top - start > ROUND ? top : (list[at - 1]?.bottom ?? 0);
+  let below = end - bottom > ROUND ? bottom : (list[at + 1]?.top ?? rows);
+  if (top >= bars.top && top - bars.top <= ROUND) above = Math.min(above, bars.top - 2);
+  if (bottom <= rows - bars.bottom && rows - bars.bottom - bottom <= ROUND) below = Math.max(below, rows - bars.bottom + 2);
+  for (let k = 1; k <= ROUND; k++) {
+    if (above === top && Math.abs(steps[top - start - k]) <= SAME) above = top - k - 2;
+    if (below === bottom && Math.abs(steps[bottom - start + k - 1]) <= SAME) below = bottom + k + 2;
+  }
+  return { top, bottom, light, step, above, below, changes };
 }
 
 /**
  * Whether another screenshot that shows the same rows of the page shows the mark there as well. Then it
- * belongs to the page. `null` if it does not show enough of those rows.
+ * belongs to the page. `null` if there is no telling.
  */
-function scrollsAlong({ from, to, top, bottom, step, ground }: Mark, { cols, rows, data }: Strip, bars: Bars, offset: number, own: Mark | null): boolean | null {
+function scrollsAlong({ from, to, top, bottom, ground }: Mark, strip: Strip, other: Strip, bars: Bars, offset: number, own: Mark | null): boolean | null {
+  const { cols, rows } = other;
   const x = (from + to) >> 1;
-  let [there, gone] = [0, 0];
+  let [there, gone, empty] = [0, 0, 0];
   for (let y = Math.max(top + 2, bars.softTop + offset + 2); y < Math.min(bottom - 2, rows - bars.softBottom + offset - 2); y++) {
     // The other thumb can be in the same place.
     if (own && y - offset >= own.top - 2 && y - offset < own.bottom + 2) continue;
     const row = (y - offset) * cols;
-    const seen = data[row + x] - ('level' in ground ? ground.level : data[row + ground.column]);
-    if (Math.abs(seen - step) < Math.abs(seen)) there++;
+    const seen = other.data[row + x];
+    const below = Math.abs(seen - ('level' in ground ? ground.level : other.data[row + ground.column]));
+    if (Math.abs(seen - strip.data[y * cols + x]) < below) there++;
     else gone++;
+    if (below <= 2 * SAME) empty++;
   }
   if (there + gone < Math.min(10, (bottom - top) * 0.3)) return null;
-  return there > gone;
-}
-
-/** The first column of the pixels that `measureThumb` wants to see, and how many of them. */
-export function areaAround({ from, to, ground }: Mark, group: number, width: number): { left: number; width: number } {
-  const left = Math.max(0, ('column' in ground ? ground.column : from - 1) * group);
-  return { left, width: Math.min(width, (to + 2) * group) - left };
-}
-
-/**
- * Finds the exact edges of a thumb. `area` holds the pixels of all rows, for a few columns that begin at
- * `left`. Returns `null` if it does not look like one from close up.
- */
-export function measureThumb({ width, data }: Pixels, left: number, mark: Mark, group: number): Thumb | null {
-  // There can be a soft edge where something else begins.
-  const [from, to] = [mark.above === 0 ? 0 : mark.above + 2, mark.below - 2];
-  const light = new Float32Array(data.length / 4);
-  for (let i = 0, p = 0; i < light.length; i++, p += 4) light[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-  const floats = 'column' in mark.ground;
-  const beside = floats ? group >> 1 : -1;
-  const isInside = (y: number): boolean => y >= mark.top - ROUND && y < mark.bottom + ROUND;
-  /** What is below the thumb in a column, for every row, or `null` if the thumb is not on it. */
-  const groundOf = (x: number): ((y: number) => number) | null => {
-    let ground = (y: number): number => light[y * width + beside];
-    if (!floats) {
-      const counts = new Map<number, number>();
-      for (let y = from; y < to; y++) if (!isInside(y)) counts.set(Math.round(light[y * width + x]), (counts.get(Math.round(light[y * width + x])) ?? 0) + 1);
-      if (counts.size === 0) return null;
-      const [[level]] = [...counts].sort((a, b) => b[1] - a[1]);
-      ground = () => level;
-    }
-    let [outside, same, thumb] = [0, 0, 0];
-    for (let y = from; y < to; y++) {
-      const differs = Math.abs(light[y * width + x] - ground(y)) > SAME;
-      if (!isInside(y)) {
-        outside++;
-        if (!differs) same++;
-      } else if (differs && y >= mark.top + ROUND && y < mark.bottom - ROUND) thumb++;
-    }
-    return same >= outside * (floats ? NEARLY : PLAIN) && thumb >= (mark.bottom - mark.top - 2 * ROUND) * 0.5 ? ground : null;
-  };
-  const middle = Math.max(0, Math.min(width - 1, Math.round(((mark.from + mark.to) / 2) * group) - left));
-  const grounds = new Map<number, (y: number) => number>();
-  for (const step of [-1, 1]) {
-    for (let x = step < 0 ? middle : middle + 1; x > beside && x < width; x += step) {
-      const ground = groundOf(x);
-      if (!ground) break;
-      grounds.set(x, ground);
-    }
-  }
-  if (grounds.size === 0) return null;
-  const columns = [...grounds.keys()].sort((a, b) => a - b);
-  const isPlain = (y: number): boolean => columns.every((x) => Math.abs(light[y * width + x] - grounds.get(x)!(y)) <= SAME);
-  // The ends can be round, and there can be a faint edge around it.
-  let [first, last] = [mark.top, mark.bottom];
-  while (first > from && !isPlain(first - 1)) first--;
-  while (last < to && !isPlain(last)) last++;
-  if (last - first > (mark.bottom - mark.top) * 1.3 + 4 * ROUND) return null;
-  const rect = { x: left + columns[0], w: columns[columns.length - 1] - columns[0] + 1, y: first, h: last - first };
-  // The column right beside the thumb is what will be drawn over it. A soft edge of the thumb must not be on it.
-  if (floats) return rect.x > 1 ? { x: rect.x - 1, y: rect.y, w: rect.w + (rect.x + rect.w < left + width ? 2 : 1), h: rect.h, empty: null } : null;
-  const [above, below] = [first - 2, last + 1];
-  const empty = above >= from && isPlain(above) ? above : below < to && isPlain(below) ? below : -1;
-  return empty < 0 ? null : { ...rect, empty };
+  return there > gone || (empty >= (there + gone) * EMPTY ? false : null);
 }

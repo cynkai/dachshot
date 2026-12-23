@@ -1,7 +1,7 @@
 import type { Join } from './layout.ts';
-import type { Thumb } from './scrollbar.ts';
 import type { Column } from './sides.ts';
 import type { Bars } from './signature.ts';
+import type { Thumb } from './thumb.ts';
 
 /** A run of rows taken from one image. */
 export interface Slice {
