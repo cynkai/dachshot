@@ -1,4 +1,5 @@
 import type { Join } from './layout.ts';
+import type { Thumb } from './scrollbar.ts';
 import type { Column } from './sides.ts';
 import type { Bars } from './signature.ts';
 
@@ -37,6 +38,20 @@ export interface Patch {
   empty: boolean;
 }
 
+/** A spot where the scroll bar was. Something from beside it is drawn over it, on the same screenshot. */
+export interface Wipe {
+  /** Columns of the screenshots, and rows of the result. */
+  x: number;
+  w: number;
+  y: number;
+  h: number;
+  image: number;
+  /** Row of the image at which it starts. */
+  from: number;
+  /** Row of the image that shows the empty track. Without one, every row is drawn out from the column before `x`. */
+  empty: number | null;
+}
+
 /**
  * What goes where in the finished picture.
  *
@@ -54,6 +69,8 @@ export interface Plan {
   slices: Slice[];
   /** Drawn over the slices. */
   patches: Patch[];
+  /** Drawn over the slices as well. */
+  wipes: Wipe[];
   breaks: Break[];
   /** Row of the result at which each join is, or `null` where it was cut away. */
   seams: (number | null)[];
@@ -117,6 +134,8 @@ export interface Arrangement {
   bars: ByImage<Bars>;
   /** Without them, every screenshot takes all of the width. */
   spans?: ByImage<Span>;
+  /** Where the scroll bar shows how far the page has been scrolled. */
+  thumbs?: ByImage<Thumb>;
 }
 
 /** For every screenshot, the row of the whole picture at which it starts. Nothing is cut away yet. */
@@ -167,9 +186,9 @@ export function withCut(cuts: Cut[], added: Cut, stack: Arrangement): Cut[] {
   return [...others, cut];
 }
 
-export function buildPlan(full: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions, trim: Trim = UNCUT, turned = false): Plan {
+export function buildPlan(full: number, rows: ByImage<number>, order: number[], joins: Join[], bars: ByImage<Bars>, options: PlanOptions, trim: Trim = UNCUT, turned = false, thumbs: ByImage<Thumb> = {}): Plan {
   const width = full - trim.left - trim.right;
-  const plan: Plan = { turned, width, height: 0, left: trim.left, full, slices: [], patches: [], breaks: [], seams: joins.map(() => null) };
+  const plan: Plan = { turned, width, height: 0, left: trim.left, full, slices: [], patches: [], wipes: [], breaks: [], seams: joins.map(() => null) };
   if (order.length === 0) return plan;
   const last = order.length - 1;
   const starts = startsOf({ order, joins });
@@ -241,6 +260,30 @@ export function buildPlan(full: number, rows: ByImage<number>, order: number[], 
         add(Math.max(slice.from + shift, end), stop, empty);
       }
     }
+  }
+  // The scroll bar says something about each of the screenshots, but nothing about the whole.
+  for (const { image, from, to, y } of plan.slices) {
+    const thumb = thumbs[image];
+    if (!thumb) continue;
+    // A column that is drawn over the slice hides the thumb already.
+    const over = plan.patches.filter(({ x, w }) => thumb.x >= x && thumb.x + thumb.w <= x + w);
+    const [first, last] = [Math.max(from, thumb.y), Math.min(to, thumb.y + thumb.h)];
+    const free = (row: number): boolean => !over.some((p) => y + row - from >= p.y && y + row - from < p.y + p.h);
+    for (let row = first; row < last; row++) {
+      if (!free(row)) continue;
+      const start = row;
+      while (row < last && free(row)) row++;
+      plan.wipes.push({ x: thumb.x, w: thumb.w, y: y + start - from, h: row - start, image, from: start, empty: thumb.empty });
+    }
+  }
+  for (const { image, x, w, y, h, from, empty } of plan.patches) {
+    const thumb = thumbs[image];
+    if (!thumb || thumb.x < x || thumb.x + thumb.w > x + w) continue;
+    const [first, last] = [Math.max(from, thumb.y), Math.min(from + (empty ? 1 : h), thumb.y + thumb.h)];
+    if (last <= first) continue;
+    // The row that is drawn out can be one with the thumb on it.
+    if (!empty) plan.wipes.push({ x: thumb.x, w: thumb.w, y: y + first - from, h: last - first, image, from: first, empty: thumb.empty });
+    else if (thumb.empty !== null) plan.wipes.push({ x: thumb.x, w: thumb.w, y, h, image, from, empty: thumb.empty });
   }
   return plan;
 }

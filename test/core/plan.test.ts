@@ -177,6 +177,37 @@ describe('cutting something away', () => {
   });
 });
 
+describe('painting over the scroll bar', () => {
+  const joins = [join(0, 300, 450), join(1, 200, 400)];
+  const thumb = (y: number, empty: number | null = 90) => ({ x: 300, w: 12, y, h: 100, empty });
+  const plan = (list: Join[], thumbs: Record<number, ReturnType<typeof thumb>>) => buildPlan(320, [640, 640, 640], [0, 1, 2], list, [NO_BARS, NO_BARS, NO_BARS], all, undefined, false, thumbs);
+
+  test('covers every thumb where its screenshot is shown', () => {
+    const { wipes, slices } = plan(joins, { 0: thumb(200), 1: thumb(240), 2: thumb(560, null) });
+    expect(slices.map((s) => [s.image, s.from, s.to, s.y])).toEqual([[0, 0, 450, 0], [1, 150, 400, 450], [2, 200, 640, 700]]);
+    expect(wipes).toEqual([
+      { x: 300, w: 12, y: 200, h: 100, image: 0, from: 200, empty: 90 },
+      { x: 300, w: 12, y: 540, h: 100, image: 1, from: 240, empty: 90 },
+      { x: 300, w: 12, y: 1060, h: 80, image: 2, from: 560, empty: null },
+    ]);
+  });
+
+  test('covers only what is left of it, and nothing that is cut away', () => {
+    const { wipes } = plan(joins, { 0: thumb(400), 1: thumb(100), 2: thumb(20) });
+    expect(wipes.map((w) => [w.image, w.y, w.h])).toEqual([[0, 400, 50], [1, 450, 50]]);
+  });
+
+  test('knows that a column beside the page is taken from one screenshot', () => {
+    const still = { left: null, right: { width: 40, empty: 230, aboveBar: false } };
+    const list = joins.map((one) => ({ ...one, still }));
+    const { wipes, patches } = plan(list, { 0: thumb(200), 1: thumb(240), 2: thumb(260) });
+    expect(patches.every((p) => p.image === 0)).toBe(true);
+    // The thumbs of the others are below that column. And the empty row of it was one with the thumb.
+    expect(wipes.every((w) => w.image === 0)).toBe(true);
+    expect(wipes.map((w) => [w.y, w.h])).toEqual([[200, 100], [640, 60], [700, 440]]);
+  });
+});
+
 describe('finding a spot on neighbouring screenshots', () => {
   const joins = [join(0, 300, 450), join(1, 200, 400), join(2, 530, 590, 'none')];
   const rows = [640, 640, 640, 640];
