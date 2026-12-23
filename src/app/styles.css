@@ -1182,6 +1182,10 @@ dialog {
   overscroll-behavior: contain;
 }
 
+dialog:focus {
+  outline: none;
+}
+
 dialog::backdrop {
   background: rgb(12 20 28 / 0.5);
 }
@@ -1542,6 +1546,16 @@ progress {
   .join-dialog footer .primary {
     grid-column: 1 / -1;
     order: -1;
+  }
+
+  .save-dialog > footer button {
+    flex: 1 1 40%;
+  }
+
+  .save-dialog > footer .primary {
+    flex-basis: 100%;
+    order: -1;
+    min-height: 52px;
   }
 
   body[data-stage='ready'] .toasts {

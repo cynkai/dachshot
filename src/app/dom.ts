@@ -64,7 +64,7 @@ export function button(label: string, options: { icon?: Icon; class?: string; on
 /** Opens a dialog that closes on Escape, on a tap outside and through its close button. */
 export function openDialog(title: string, closeLabel: string, content: Node[], onclose: () => void = () => {}): HTMLDialogElement {
   const heading = h('h2', { id: 'dialog-title' }, title);
-  const dialog = h('dialog', { 'aria-labelledby': 'dialog-title' }, h('header', {}, heading, button(closeLabel, { icon: 'close', quiet: true, class: 'round', onclick: () => dialog.close() })), ...content);
+  const dialog = h('dialog', { 'aria-labelledby': 'dialog-title', tabindex: -1 }, h('header', {}, heading, button(closeLabel, { icon: 'close', quiet: true, class: 'round', onclick: () => dialog.close() })), ...content);
   // For events, the edge of the dialog and the area around it are the same element. What counts is
   // where the press began: dragging may well end outside.
   let outside = false;
@@ -81,5 +81,7 @@ export function openDialog(title: string, closeLabel: string, content: Node[], o
   });
   document.body.append(dialog);
   dialog.showModal();
+  // Otherwise the button that closes it is marked as if somebody was about to press it.
+  dialog.focus({ preventScroll: true });
   return dialog;
 }
