@@ -44,9 +44,10 @@ node bench/hand.ts          # the same screenshots, cut out by hand. `window` cu
 node bench/hide.ts 1 60     # tapping one name or profile picture. Add `wide` for computers and tablets
 node bench/people.ts 1 12   # hiding everybody at once. The same goes for this one. `single` uses one screenshot per chat, and `others` draws chats that nothing should be adjusted to
 node bench/discussions.ts phone seed=1     # hiding everybody in public discussions on the web. Another seed takes others. `desktop` for computers
-node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it. Or screen=desktop, screen=tablet
+node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it. Or screen=desktop, screen=tablet. `bars gaps shuffled` gives it a scroll bar, and mixes screenshots that do not all overlap
 node bench/watch.ts 1 1     # windows that are scrolled while they are captured, in six ways. `node bench/watch.ts 1 3 table,docs wheel,pages` for some of them
 node bench/scrollbars.ts 1 1 docs,article     # what is left of scroll bars, in seven looks
+node bench/order.ts 1 1     # shuffled screenshots with a scroll bar, some of them far apart. `node bench/order.ts 1 2 log,table windows -v` names every join that is wrong
 ```
 
 "Wrong without warning" has to stay at 0, and so does "astray", the distances that are wrong although the page was followed. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.

@@ -10,7 +10,8 @@ Take screenshots while you scroll, add them all at once, and save one long pictu
 
 ## What it does
 
-- **Finds the order and the overlap by itself.** Add the screenshots in any order. Status bars, input fields and floating buttons are recognised and appear only once. So are bars of frosted glass, keyboards and address bars that show up on some screenshots only, and on a computer the menu beside the page. Scroll bars do not leave a piece of themselves in every screenshot.
+- **Finds the order and the overlap by itself.** Add the screenshots in any order. Status bars, input fields and floating buttons are recognised and appear only once. So are bars of frosted glass, keyboards and address bars that show up on some screenshots only, and on a computer the menu beside the page.
+- **Reads the scroll bar.** If every screenshot shows one, its handle says what comes first, how far apart two of them are, and how much is missing in between. That settles the order even in a list in which every line looks like the next one. In the long picture, the handle is painted over.
 - **Captures a window while you scroll.** Neither Windows nor macOS can take a scrolling screenshot by itself. On a computer, press *Capture a window*, choose any window or browser tab, and scroll through it at your own pace. Go back and forth if you like. Whatever went by too fast, you capture once more, and it finds its place.
 - **Takes what you cut out by hand.** On a computer, most people draw a rectangle for every screenshot. It can be a little wider, higher or further to the left every time. Dachshot finds out how the pictures lie to each other, and keeps what all of them show.
 - **Goes sideways, too.** A wide table, a calendar or a row of cards is joined from left to right, and you do not have to say so. Pictures that have nothing in common can be put side by side as they are.
@@ -36,7 +37,8 @@ A finger, a mouse or the keyboard alone will do for all of it.
 
 - Let about a quarter of the last screenshot show again in the next one.
 - Do not change the zoom, the text size or dark mode in between.
-- Add long tables in the order in which you took them. Their rows look so much alike that the order helps.
+- If there is a scroll bar, leave it in your screenshots. It helps with the order, and its handle is painted over afterwards.
+- Without a scroll bar, add long tables in the order in which you took them. Their rows look so much alike that the order helps.
 - In a recording, scroll with normal swipes. The sharpest pictures come from the moments when the screen rests.
 - While Dachshot captures a window, use the wheel, a touchpad or the arrow keys. After Page Down, it has to ask more often, and pulling at the scroll bar can skip something. Browsers offer tabs as well as windows: a tab comes without the frame around the page.
 
@@ -46,13 +48,15 @@ Measured on test screens that played no part in the development:
 
 | | Phones | Computers and tablets | Scrolled to the side |
 |---|---|---|---|
-| Overlaps found, and joined to within a pixel or two | 1,009 of 1,028 | 192 of 197 | 297 of 329 |
-| The same after shuffling the screenshots | 1,002 of 1,028 | 192 of 197 | 296 of 329 |
-| The same after cutting them out by hand | 1,951 of 2,033 | 366 of 388 | |
-| Overlaps found on real web pages | 299 of 299 | 230 of 232 | |
+| Overlaps found, and joined to within a pixel or two | 1,022 of 1,042 | 198 of 200 | 310 of 335 |
+| The same after shuffling the screenshots | 1,019 of 1,042 | 197 of 200 | 310 of 335 |
+| The same after cutting them out by hand | 1,995 of 2,061 | 389 of 396 | |
+| Overlaps found on real web pages | 228 of 229 | 449 of 451 | |
+| Shuffled, with gaps, and with a scroll bar on every screenshot: sets in the right order | 27 of 27 | 198 of 198 | |
+| The same on real web pages | | 90 of 90 | |
 | Wrong joins that were called certain | **0** | **0** | **0** |
-| Joins that you would be asked to check | 185, of which 175 were right | 30, all of them right | 39, of which 38 were right |
-| What stays beside the page, or above and below it, shown only once | | 258 of 258 | 563 of 632 |
+| Joins that you would be asked to check | 194, of which 184 were right | 22, of which 20 were right | 41, all of them right |
+| What stays beside the page, or above and below it, shown only once | | 261 of 261 | 589 of 666 |
 | Windows captured while somebody scrolls: pictures joined to within a pixel or two | | 897 of 909 | |
 | Handles of scroll bars found and painted over | | 609 of 621 | |
 | Everybody at once: profile pictures hidden | 5,447 of 5,447 | 4,623 of 4,623 | |
@@ -69,6 +73,8 @@ Measured on test screens that played no part in the development:
 
 Most of this comes from generated screens: 480 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. For the third row, all of them were cut out twice, once around the content and once around the whole window, with every edge up to a dozen pixels of the page off each time.
 
+The sets with a scroll bar are drawn as well, with three to six screenshots each, on windows of six sizes and on two phones, and with seven looks of scroll bars. They are mixed up, and 125 of the 793 neighbours do not overlap. On three of the eleven pages hardly anything changes from line to line: a log, a ledger, and a list in which only a tick tells one line from another. Without the scroll bar, only 125 of the 225 sets would be in the right order. 783 neighbours are joined at the right place, or kept apart with a gap where one is. The other 10 are nearly all on those three pages, and Dachshot asks to look at each of them. The real web pages get a scroll bar like the one on Windows. Without it, 42 of the 90 would be in the right order.
+
 The windows that are captured are drawn, too: 114 of them, from a small messenger to a whole screen. They are scrolled in six ways, and seen as by computers that get between nine and thirty pictures of them a second. In two out of three, letters have coloured edges, as Windows and Linux draw them. With a wheel, a touchpad or Page Down, also back and forth, not a row was lost. Pulling at the scroll bar can skip more than a screen at once, and that is missing afterwards. The other 12 are shown as a gap or as a join to check, and none of them as certain. The scroll bars come in seven looks, from Windows to a thin line above the content, beside short and long pages, at the very top and at the end, and next to headers that stay where they are. Of 190 windows with one, 166 were clean to the last pixel afterwards, and 168 windows without one stayed as they were. On a phone, the handle is gone soon after somebody has scrolled. If only one screenshot shows it, it is sometimes left there, because it could be a part of the page.
 
 The chats in which everybody is hidden at once, 500 of them, are drawn after the looks of ten apps, and those looks were also there during development. The five other kinds were drawn when the search for names was finished, and nothing was adjusted to them: comments, a chat at work, a dark one, a forum, and one with a photo as wallpaper. Of the 24 names missed on computers, 22 are in a single chat that a messenger had shrunk until they were six pixels high, and so are all of the messages hidden by mistake. The names that are tapped look alike on purpose. On a computer, letters have fewer pixels, so they are mixed up more often there.
@@ -83,7 +89,8 @@ On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels a
 
 ## What it cannot do
 
-- Know what is missing between two screenshots that do not overlap. It can join them all the same, and marks the gap unless you say that nothing is missing.
+- Know what is missing between two screenshots that do not overlap. A scroll bar only says how much it is. Dachshot can join them all the same, and marks the gap unless you say that nothing is missing.
+- Use a scroll bar that is on some of the screenshots only. On phones, and on a Mac with a trackpad, it fades away as soon as nobody scrolls.
 - Join pictures with different zoom levels, or in both directions at once, like the parts of a map.
 - Tell two posts apart if a photo that is in both of them is all there is to see. It asks you to look at such a join.
 - Look behind a video or an animation that fills most of the screen.
@@ -103,12 +110,13 @@ You can check it yourself: open the page, switch to flight mode, and use it as u
 1. Every screenshot is reduced to a strip with its full height and about 360 brightness values per row.
 2. Whatever stays in the same place on most screenshots is a bar, a wallpaper or a floating button, and is left out of the comparison. How tall the bars are is measured for every screenshot, because keyboards and address bars come and go. What stays beside the page on a computer is the same in its place, but no longer after scrolling.
 3. Possible offsets of two screenshots come from identical pieces of rows and from a correlation of the strips. Each one is then checked row by row.
-4. A join only counts as certain if it fits much better than the screenshots fit themselves elsewhere, and if no second offset comes close, as it does when somebody says "ok" twice. Tables and lists repeat themselves, so they have to pass a higher bar. A photo proves no more than a few lines of text, because it can have been posted twice.
+4. A join only counts as certain if it fits much better than the screenshots fit themselves elsewhere, and if no second offset comes close, as it does when somebody says "ok" twice. Tables and lists repeat themselves, so they have to pass a higher bar, unless a long stretch is the same to the last pixel at one offset and at no other. A photo proves no more than a few lines of text, because it can have been posted twice.
 5. While somebody scrolls in a window, the browser hands over its picture up to thirty times a second. Every one of them is compared with the one before, which tells how far the page has moved. Where that is not certain, a new part begins, and is joined like any screenshot. Only what is needed to show all of the page is kept, preferably from moments when it was at rest.
 6. What was cut out by hand first has to find its place. Small pieces of rows are looked up in all other pictures, and most of them agree on how far one picture lies to the right of another. Only what all of them show is compared then.
 7. The certain joins give the order. Each seam goes where nothing moves and no line of text is cut. Screenshots that go on to the side are read with rows and columns swapped, so all of this works in both directions.
-8. The handle of a scroll bar is found by its movement: it goes down a little while the page goes up a lot. What was behind it is taken from the track, or from the pixels beside it.
-9. Phones refuse very large canvases, so the long picture never exists as one. Small writers for PNG, JPEG and PDF put it into the file in bands of 256 rows.
+8. A scroll bar is a ruler. Its handle moves in a straight line with the page, so the order of the screenshots can be read off it. One join that is certain says how many rows of the page a row of the handle stands for, and after that, the place of every screenshot is known to within a few rows. Where every line looks like the next one, no join is certain by itself. But all neighbours have to fit at the same scale, and mostly there is only one like that. If a join says something else than the scroll bar, Dachshot asks you to look.
+9. What the handle hides is taken from the track, or from the pixels beside it.
+10. Phones refuse very large canvases, so the long picture never exists as one. Small writers for PNG, JPEG and PDF put it into the file in bands of 256 rows.
 
 There are no dependencies at run time. `src/core` finds joins and identical things and knows nothing about browsers, `src/encode` writes files, `src/worker` runs both in the background, and `src/app` is the interface.
 
