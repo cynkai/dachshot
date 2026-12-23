@@ -1,4 +1,4 @@
-import { Aligner, grade } from './layout.ts';
+import { markedRows, movement } from './motion.ts';
 import { type Bars, fixedMasks, measureBars } from './signature.ts';
 import type { Strip } from './types.ts';
 
@@ -83,9 +83,10 @@ export async function chooseMoments(
     const before = scene.looks[scene.looks.length - 1];
     if (time <= before.time) return;
     const close = time - before.time <= SHORTEST;
-    const moved = movement(scene.last, strip, close);
-    if (moved !== null) {
-      extend(scene, time, before.y + moved, strip);
+    const moved = movement(scene.last, strip);
+    // Looking again in between gives a better answer than a weak match, as long as there is something in between.
+    if (moved && (moved.isSure || close)) {
+      extend(scene, time, before.y + moved.by, strip);
       return;
     }
     // A scene of a single look is most likely a transition between apps. There is nothing to follow.
@@ -205,38 +206,6 @@ function extend(scene: Scene, time: number, y: number, strip: Strip): void {
   if (samples.length < SAMPLES && nearest > strip.rows * 0.04) samples.push({ y, strip });
 }
 
-/** Rows by which the page moved between two looks, or `null` when that cannot be told. */
-function movement(a: Strip, b: Strip, settle: boolean): number | null {
-  if (a.rows !== b.rows || a.cols !== b.cols) return null;
-  if (isSame(a, b)) return 0;
-  const aligner = new Aligner([a, b]);
-  const result = aligner.match(0, 1);
-  // There is no time to come to another picture that looks the same.
-  const confidence = grade({ ...result, isPicture: false }, aligner.images[0], aligner.images[1], true);
-  // Looking again in between gives a better answer than a weak match, as long as there is something in between.
-  return confidence === 'exact' || (confidence === 'check' && settle) ? result.best!.offset : null;
-}
-
-/** True when the page did not move. A blinking cursor or a new clock time may still differ. */
-function isSame(a: Strip, b: Strip): boolean {
-  const { cols } = a;
-  let detail = 0;
-  let changed = 0;
-  for (let i = 0; i < a.data.length - 1; i++) {
-    if ((i + 1) % cols === 0) continue;
-    const step = a.data[i + 1] - a.data[i];
-    if (step <= 24 && step >= -24) continue;
-    detail++;
-    const d = a.data[i] - b.data[i];
-    if (d > 24 || d < -24) changed++;
-  }
-  if (detail > cols / 4) return changed < detail * 0.08;
-  // Hardly anything on the screen: compare all of it.
-  let differs = 0;
-  for (let i = 0; i < a.data.length; i++) if (Math.abs(a.data[i] - b.data[i]) > 24) differs++;
-  return differs < a.data.length * 0.001;
-}
-
 function rowLight({ cols, rows, data }: Strip): Uint8Array {
   const light = new Uint8Array(rows);
   for (let y = 0; y < rows; y++) {
@@ -265,20 +234,6 @@ function rowsBetween(a: Uint8Array, b: Uint8Array, bars: Bars): number | null {
   let threeRows = 0;
   for (let y = top; y < end - 3; y++) threeRows += Math.abs(a[y] - a[y + 3]);
   return least <= (threeRows / (end - top)) * 0.6 + 0.5 ? moved : null;
-}
-
-function markedRows({ cols, rows, data }: Strip): Uint8Array {
-  const marked = new Uint8Array(rows);
-  const margin = Math.round(cols * 0.04);
-  for (let y = 0; y < rows; y++) {
-    let steps = 0;
-    for (let i = y * cols + margin, stop = (y + 1) * cols - margin - 1; i < stop; i++) {
-      const d = data[i + 1] - data[i];
-      if (d > 24 || d < -24) steps++;
-    }
-    if (steps > 1) marked[y] = 1;
-  }
-  return marked;
 }
 
 /** Picks the looks that cover everything the scene showed, preferring those at which the page stood still, and says for how long it did. */
