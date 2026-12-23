@@ -158,6 +158,30 @@ describe('finding the scroll bar', () => {
     expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(ROWS.map((row) => [topOf(row), 100]));
   });
 
+  it('finds it on compressed screenshots', () => {
+    // JPEG leaves traces around every edge. At the end of the page, there is a clean row only further up.
+    const rows = [0, 440, 900, 1310];
+    const at = (row: number): number => chrome.top + Math.round((row / 1310) * (HEIGHT - chrome.top - chrome.bottom - 90));
+    const images = shots({ x: 705, w: 11, h: 90, thumb: [150, 152, 155], track: [241, 241, 241] }, content, rows, at);
+    const rand = random(31);
+    for (const [k, { data }] of images.entries()) {
+      for (const edge of [at(rows[k]), at(rows[k]) + 90]) {
+        for (let y = Math.max(chrome.top, edge - 6); y < Math.min(HEIGHT - chrome.bottom, edge + 6); y++) {
+          const most = 6 - Math.abs(y - edge) / 2;
+          for (let p = (y * WIDTH + 703) * 4; p < (y * WIDTH + 718) * 4; p++) if (p % 4 < 3) data[p] += (rand() * 2 - 1) * most;
+        }
+      }
+    }
+    const found = find(images);
+    expect(found.map((thumb) => thumb && [thumb.x, thumb.w])).toEqual(rows.map(() => [705, 11]));
+    for (const [k, thumb] of found.entries()) {
+      expect(Math.abs(thumb!.y - at(rows[k]))).toBeLessThanOrEqual(8);
+      expect(Math.abs(thumb!.y + thumb!.h - at(rows[k]) - 90)).toBeLessThanOrEqual(8);
+      expect(thumb!.empty).not.toBeNull();
+      expect(Math.abs(images[k].data[(thumb!.empty! * WIDTH + 710) * 4] - 241)).toBeLessThanOrEqual(3);
+    }
+  });
+
   it('finds one that floats above stripes', () => {
     const found = find(shots({ x: 706, w: 10, h: 100, thumb: [170, 170, 172] }, lines([215, 225, 250])));
     expect(found.map((thumb) => thumb && [thumb.y, thumb.h])).toEqual(ROWS.map((row) => [topOf(row), 100]));

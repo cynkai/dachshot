@@ -11,6 +11,8 @@ import type { Pixels } from './types.ts';
 const REACH = 16;
 /** Least step of a column of pixels on the thumb, as a part of the thumb's. */
 const SOFT = 0.15;
+/** Rows beside the thumb among which there has to be one that shows nothing but the track. JPEG spreads an edge over sixteen rows at most. */
+const BLOCK = 16;
 
 /** A thumb on one screenshot, in pixels of it. */
 export interface Thumb extends Rect {
@@ -157,7 +159,8 @@ function measure({ width, data }: Pixels, left: number, mark: Mark, group: numbe
   const rows = first - ROUND - from + (to - last - ROUND);
   const isBeside = mark.kind === 'margin' && x > 0 && count(from, first - ROUND, goesBeside) + count(last + ROUND, to, goesBeside) >= rows * PLAIN.page;
   if (floats || isBeside) return { ...rect, empty: null };
-  const [above, below] = [first - 2, last + 1];
-  const empty = above >= from && isEmpty(above) ? above : below < to && isEmpty(below) ? below : -1;
+  // Right beside the thumb, a compressed picture is not as plain as further away.
+  const around = Array.from({ length: BLOCK }, (_, k) => [first - 2 - k, last + 1 + k]).flat();
+  const empty = around.find((y) => y >= from && y < to && isEmpty(y)) ?? -1;
   return empty < 0 ? null : { ...rect, empty };
 }
