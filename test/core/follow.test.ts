@@ -164,6 +164,15 @@ describe('following a page', () => {
     expect(watch(way, show, isAlone).breaks).toBe(2);
   });
 
+  it('leaves out an empty window, because a page can take a while until it is drawn', () => {
+    const empty = screen(blank(WIDTH, 2000), 0, HEIGHT, chrome);
+    const { rows, breaks } = watch([[2, 0], [3, 900], [4, 900]], (row, time) => (time < 1.5 ? empty : at(row)));
+    expect([rows[0], rows.at(-1)]).toEqual([0, 900]);
+    expect(breaks).toBe(0);
+    // If there is nothing else, that is what somebody wants.
+    expect(watch([[0, 0], [2, 0]], () => empty).rows).toEqual([0]);
+  });
+
   it('keeps the top of a page that somebody leaves quickly', () => {
     // Nobody could see this page any more when somebody jumped to the end of the other one, half a second later.
     const { rows, breaks } = watch([[1.4, 0], [1.41, 4000], [3, 4400], [4, 4400]], at, (time) => time > 1);

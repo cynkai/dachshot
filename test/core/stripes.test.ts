@@ -43,6 +43,12 @@ describe('the band that the watching page wears', () => {
     expect(wearsStripes(strip(wear(image, 87, 2, ...LIGHT, 420, 700)))).toBe(true);
   });
 
+  it('is seen beside a dialog', () => {
+    const image = wear(screen(page(3, WIDTH, 3000), 200, HEIGHT, { top: 80 }), 87, 2, ...LIGHT);
+    fill(image, 290, 60, 860, 500, [250, 250, 250]);
+    expect(wearsStripes(strip(image))).toBe(true);
+  });
+
   it('is not seen where there is none', () => {
     const lines = blank(WIDTH, HEIGHT);
     for (let y = 40; y < HEIGHT; y += 44) fill(lines, 0, y, WIDTH, 1, [215, 218, 222]);

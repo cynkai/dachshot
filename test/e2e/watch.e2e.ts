@@ -239,8 +239,10 @@ describe('capturing a window', () => {
     await pretend(page, DOWN);
     await page.getByRole('button', { name: 'Capture a window' }).click();
     await page.waitForSelector('.watch');
+    expect(await page.locator('.stripes').count()).toBe(1);
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.waitForSelector('.drop');
+    expect(await page.locator('.stripes').count()).toBe(0);
     expect(await page.evaluate(() => (window as unknown as { stream: MediaStream }).stream.active)).toBe(false);
 
     await page.evaluate(() => {

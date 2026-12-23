@@ -16,9 +16,12 @@ const APART = 6;
 /** Rows and part of its height by which a stripe can be off. Both of its edges can be drawn half a row away from where they should be. */
 const ROWS = 1;
 const PART = 0.25;
-/** Only every so many columns are looked at, and this part of all of them has to show the stripes. The page can have something beside it. */
+/**
+ * Only every so many columns are looked at, and this part of all of them has to show the stripes. There can be
+ * something beside the page, or above it: at first, that is where somebody has just chosen the window.
+ */
 const EVERY = 4;
-const WIDE = 0.2;
+const WIDE = 0.12;
 
 /** Where the brightness changes, to a part of a row, and by how much. */
 interface Edge {

@@ -221,35 +221,42 @@ export class App {
 
   /** Lets somebody scroll in another window, and joins everything that goes by there. */
   async capture(): Promise<void> {
-    let stream: MediaStream;
+    // This page can be in the window as well. So it has to wear its stripes before the first picture of that is taken.
+    const band = stripes();
+    document.body.prepend(band);
     try {
-      // Browsers only let somebody choose a window right after a click, so nothing may come before this.
-      stream = await chooseWindow();
+      const stream = await this.askForWindow();
+      if (stream) await this.inTurn(() => this.working((work) => this.follow(stream, work, band)));
+    } finally {
+      band.remove();
+    }
+  }
+
+  /** Browsers only let somebody choose a window right after a click, so nothing that takes time may come before this. */
+  private async askForWindow(): Promise<MediaStream | null> {
+    try {
+      const stream = await chooseWindow();
+      if (!isScreen(stream)) return stream;
+      for (const track of stream.getTracks()) track.stop();
+      toast(t.wholeScreen);
     } catch (error) {
       // Whoever has changed their mind knows about it. But maybe it was the computer that said no.
       if (!(error instanceof DOMException && error.name === 'NotAllowedError' && !/system/i.test(error.message))) toast(t.noWindow);
-      return;
     }
-    if (isScreen(stream)) {
-      for (const track of stream.getTracks()) track.stop();
-      toast(t.wholeScreen);
-      return;
-    }
-    await this.inTurn(() => this.working((work) => this.follow(stream, work)));
+    return null;
   }
 
-  private async follow(stream: MediaStream, work: Work): Promise<void> {
+  private async follow(stream: MediaStream, work: Work, band: HTMLElement): Promise<void> {
     const { signal } = work.controller;
     const watch = new Watch(stream, (state) => this.reportWatch(state));
     const { title } = document;
-    const band = stripes();
-    document.body.prepend(band);
     signal.addEventListener('abort', () => watch.stop());
     this.watch = watch;
     this.render();
     try {
       const { pictures, breaks, turned } = await this.client.call('watch', [watch.port, String(Date.now())], { signal, transfer: [watch.port] });
       this.watch = null;
+      band.remove();
       this.render();
       await this.take(pictures, work, turned || null);
       // Often enough, what was lost for a moment has found its place all the same.
@@ -257,7 +264,6 @@ export class App {
       else if (pictures.length < 2) toast(t.stoodStill);
     } finally {
       watch.close();
-      band.remove();
       this.watch = null;
       document.title = title;
     }
