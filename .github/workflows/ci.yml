@@ -30,7 +30,10 @@ jobs:
       - run: npm run build
       # Only a Chrome with windows can look into other windows. This machine has the one that most people use,
       # and needs something that manages windows.
-      - run: sudo apt-get update -qq && sudo apt-get install --yes -qq -o Acquire::Retries=3 openbox > /dev/null
+      - run: sudo apt-get $IMPATIENT update -qq && sudo apt-get $IMPATIENT install --yes -qq openbox > /dev/null
+        env:
+          # Now and then, a server does not answer. The next one does.
+          IMPATIENT: -o Acquire::http::Timeout=10 -o Acquire::Retries=5
       - run: xvfb-run --auto-servernum --server-args='-screen 0 2560x1600x24' sh -c 'openbox & sleep 1; npm run test:real'
         env:
           WINDOWS: 1
@@ -65,9 +68,34 @@ jobs:
           # Firefox does not start when its home directory belongs to another user.
           HOME: /root
 
+  # Does what the README says: installs the command and the library, and photographs pages with the Chrome that is on
+  # this machine. Every version of npm has its own idea of what may be installed from an address.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: 22
+            npm: 10
+          - node: 26
+            npm: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm install --global npm@${{ matrix.npm }}
+      - run: npm run test:npm
+
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [build, browsers]
+    needs: [build, browsers, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

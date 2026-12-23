@@ -1,0 +1,106 @@
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import about from '../../../package.json' with { type: 'json' };
+import { readPng } from '../../../src/node/png.ts';
+import { ROWS, servePages } from '../../node/pages.ts';
+import { rowsOn } from '../../node/rows.ts';
+
+/** Where a release is. Here, the package that was just built stands in for it. */
+const RELEASE = 'https://github.com/cynkai/dachshot/releases/latest/download/dachshot.tgz';
+const all = [...Array(ROWS).keys()];
+
+const folder = mkdtempSync(join(tmpdir(), 'dachshot-package-'));
+let address: (name: string) => string;
+let stop: () => void;
+let server: Server;
+let release: string;
+
+beforeAll(async () => {
+  const name = execFileSync('npm', ['pack', '--silent', '--pack-destination', folder, './dist-npm']).toString().trim();
+  const file = readFileSync(join(folder, name));
+  server = createServer((request, answer) => (request.url === '/dachshot.tgz' ? answer.end(file) : answer.writeHead(404).end()));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  release = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dachshot.tgz`;
+  ({ address, stop } = await servePages());
+});
+afterAll(() => {
+  stop();
+  server.close();
+  rmSync(folder, { recursive: true });
+});
+
+/** A line that somebody copies from one of our texts, as it is there except for the address. */
+function lineOf(file: string, start: string): string {
+  const line = readFileSync(file, 'utf8').split('\n').find((text) => text.startsWith(start));
+  expect(line, `${start} in ${file}`).toContain(RELEASE);
+  return line!.replace(RELEASE, release);
+}
+
+/** An empty folder with an npm that has never heard of us, and a way to run commands there. */
+function somewhere(name: string): { path: string; run: (command: string) => Promise<string> } {
+  const path = join(folder, name);
+  mkdirSync(join(path, 'home'), { recursive: true });
+  const env = { ...process.env, npm_config_cache: join(path, 'home/cache'), npm_config_prefix: join(path, 'home/global'), PATH: `${join(path, 'home/global/bin')}:${process.env.PATH}` };
+  const run = (command: string): Promise<string> =>
+    new Promise((resolve, reject) => {
+      execFile('sh', ['-c', command], { cwd: path, env }, (error, stdout, stderr) => (error ? reject(new Error(`${error.message}\n${stdout}\n${stderr}`)) : resolve(stdout)));
+    });
+  return { path, run };
+}
+
+const rowsIn = (path: string, files: string[]): number[] => files.flatMap((file) => rowsOn(readPng(readFileSync(join(path, file)))).map(({ row }) => row));
+
+describe.concurrent('what we say about installing it is true', () => {
+  it.each(['README.md', 'README.ko.md'])('in %s', async (file) => {
+    const { path, run } = somewhere(file);
+    await run(lineOf(file, 'npm install -g'));
+    expect(await run('dachshot --version')).toBe(`${about.version}\n`);
+    expect(await run(`dachshot ${address('messenger')} -o page.png`)).toContain('Every join is certain');
+    expect(rowsIn(path, ['page.png'])).toEqual(all);
+  });
+
+  it('in the skill for agents', async () => {
+    const { path, run } = somewhere('skill');
+    const skill = readFileSync('skills/dachshot/SKILL.md', 'utf8');
+    const dachshot = lineOf('skills/dachshot/SKILL.md', 'npx');
+    // The first thing that it tells an agent to do.
+    const [, options] = /^dachshot http:\/\/localhost:3000 (.*)$/m.exec(skill)!;
+    const { files, certain } = JSON.parse(await run(`${dachshot} ${address('virtual')} ${options.replace('/tmp/', '')} --phone`));
+    expect(certain).toBe(true);
+    expect(files.length).toBeGreaterThan(1);
+    // A row that is cut in two would be there twice.
+    expect(rowsIn(path, files)).toEqual(all);
+  });
+
+  // Puppeteer comes from the network, and it wants a real Chrome.
+  it.skipIf(!process.env.CI)('in the skill, with the browser of somebody else', async () => {
+    const { path, run } = somewhere('code');
+    await run('npm init --yes');
+    await run('npm install puppeteer-core@24');
+    await run(lineOf('skills/dachshot/SKILL.md', 'npm install'));
+    writeFileSync(join(path, 'shot.mjs'), `
+      import { writeFile } from 'node:fs/promises';
+      import { capturePage, stitch } from 'dachshot';
+      import puppeteer from 'puppeteer-core';
+      const browser = await puppeteer.launch({ channel: 'chrome' });
+      const page = await browser.newPage();
+      await page.goto('${address('feed')}');
+      const long = await capturePage(page);
+      await writeFile('feed.png', await long.png());
+      const { files } = JSON.parse(process.argv[2]);
+      for (const [k, piece] of (await long.pieces(3)).entries()) await writeFile(files[k], piece);
+      const again = await stitch(files);
+      console.log(JSON.stringify([long.isCertain, again.isApart]));
+      await browser.close();
+    `);
+    const files = ['1.png', '2.png', '3.png'];
+    expect(JSON.parse(await run(`node shot.mjs '${JSON.stringify({ files })}'`))).toEqual([true, true]);
+    expect(rowsIn(path, ['feed.png'])).toEqual(all);
+    expect(rowsIn(path, files)).toEqual(all);
+  });
+});
