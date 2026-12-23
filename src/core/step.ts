@@ -1,4 +1,4 @@
-import { markedRows, movement } from './motion.ts';
+import { bestMovement, markedRows } from './motion.ts';
 import type { Strip } from './types.ts';
 
 /** Taller copies than this are compared with every other row only, if nothing quicker works. */
@@ -8,6 +8,8 @@ const PIECES = 6;
 /** Brightness steps in a piece without which it is too plain to be recognised. */
 const EDGES = 2;
 const EDGE = 12;
+/** Steps that still count when only the rough shape of a piece is compared. */
+const HARSH = 16;
 /** A piece that is there more often than this says nothing. */
 const COMMON = 12;
 /** So many pieces have to agree, as a number and as a share of all, and so many times more than for any other movement. */
@@ -97,9 +99,13 @@ export function stepBetween(a: Strip, b: Strip, known: Area | null = null, isNex
   /** Whether nothing but one picture speaks for a jump. Somebody can have posted it twice. */
   const isDoubtful = ({ by, content }: Found): boolean => Math.abs(by) > near && isOnePicture(content, a.rows);
 
-  // Mostly, there are enough pieces that are the same to the last pixel.
+  // Mostly, there are enough pieces that are the same to the last pixel. But a video has only one colour for every two
+  // rows. After an odd number of rows, everything that is not grey looks a little different, and so does the smooth edge
+  // of a letter. In a long list, the wrong place can be the one that looks the same then. So the rough shape has to agree.
   const common = new Common(a, b);
-  const quick = common.step();
+  const shapes = new Common(a, b, true);
+  const exact = common.step();
+  const quick = exact && shapes.isAlone(exact.by) ? exact : null;
   if (quick && quick.share > CLEAN && !isDoubtful(quick)) return { by: quick.by, isSure: true, area: quick.area };
 
   // If not, all pixels are compared, for the movements that most pieces speak for.
@@ -109,16 +115,17 @@ export function stepBetween(a: Strip, b: Strip, known: Area | null = null, isNex
     const same = fit(quick.by);
     if (same && explainsAll(same)) return sure(same);
   }
-  const likely = common.likely;
+  const likely = [...new Set([...common.likely, ...shapes.likely])];
   const fits = likely.map((by) => fit(by));
   const clear = settle(fits);
   if (clear && clear.wrong <= Math.max(NONE, clear.right * HARDLY_ANY) && clear.right > changedIn(a, b, area) * NEARLY_ALL && !isDoubtful(clear)) return sure(clear);
 
   // A full comparison finds others as well. It takes ten times as long.
   const isTall = a.rows > TALL;
-  const moved = isTall ? movement(halved(a), halved(b)) : movement(a, b);
+  const best = isTall ? bestMovement(halved(a), halved(b)) : bestMovement(a, b);
+  const moved = best?.isGuess ? null : best;
   // That is right to within a few rows. What is the same to the last pixel knows better.
-  const [by = 0, ...others] = moved ? [moved.by, ...moved.others].map((one) => common.closest(isTall ? one * 2 : one)) : [];
+  const [by = 0, ...others] = best ? [best.by, ...best.others].map((one) => common.closest(isTall ? one * 2 : one)) : [];
   if (moved?.isSure && by === 0 && others.length === 0) return { by, isSure: true, area: null };
   fits.push(...[by, by - 1, by + 1, ...others].filter((one) => one !== 0 && !likely.includes(one)).map((one) => fit(one)));
   const found = settle(fits);
@@ -127,11 +134,13 @@ export function stepBetween(a: Strip, b: Strip, known: Area | null = null, isNex
   // A bar of glass or a video can spoil a good part of the screen. Then it depends on the lines of text.
   const guess = quick ? quick.by : by;
   if (guess !== 0 && Math.abs(guess) <= near && (quick || moved?.isSure)) {
-    const best = fit(guess);
-    const lines = best && linesOf(best, a.rows);
-    if (best && lines && lines.wrong <= lines.right * WRONG_LINES) return sure(best);
+    const one = fit(guess);
+    const lines = one && linesOf(one, a.rows);
+    if (one && lines && lines.wrong <= lines.right * WRONG_LINES) return sure(one);
   }
-  const proven = fits.filter((one) => one !== null && Math.abs(one.by) <= near && isProven(one, a.rows)) as Fit[];
+  // Unless another movement leaves much less unexplained, however far it is.
+  const isBeaten = (one: Fit): boolean => fits.some((other) => other !== null && Math.abs(other.by - one.by) > NEAR && other.right > one.right / 4 && other.wrong / other.right < one.wrong / one.right / 2);
+  const proven = fits.filter((one) => one !== null && Math.abs(one.by) <= near && isProven(one, a.rows) && !isBeaten(one)) as Fit[];
   if (proven.length > 0 && proven.every((one) => Math.abs(one.by - proven[0].by) <= NEAR)) return sure(proven[0]);
   // What has changed only a little has not moved unless there is a sign of it.
   if (moved?.isSure && by === 0) return { by, isSure: true, area: null };
@@ -178,18 +187,23 @@ function fitter(a: Strip, b: Strip, area: Area, known: Area | null): Fitter {
 function between(a: Strip, b: Strip, known: Area | null): Area {
   const { cols, rows } = a;
   const more = Math.round(rows * GROWTH);
-  const isStill = (y: number): boolean => {
+  const isStill = (y: number, specks: number): boolean => {
     let other = 0;
     for (let i = y * cols + 1, stop = (y + 1) * cols - 5; i < stop; i++) {
       const d = a.data[i] - b.data[i];
       if (d > NOISE || d < -NOISE) other++;
     }
-    return other <= SPECKS;
+    return other <= specks;
   };
-  let [top, bottom] = known ? [Math.max(1, known[0] - more), Math.min(rows - 1, known[1] + more)] : [1, rows - 1];
-  while (top < bottom && isStill(top)) top++;
-  while (bottom > top && isStill(bottom - 1)) bottom--;
-  return [top, bottom];
+  const look = (specks: number): Area => {
+    let [top, bottom] = known ? [Math.max(1, known[0] - more), Math.min(rows - 1, known[1] + more)] : [1, rows - 1];
+    while (top < bottom && isStill(top, specks)) top++;
+    while (bottom > top && isStill(bottom - 1, specks)) bottom--;
+    return [top, bottom];
+  };
+  // In a list, all lines can be the same but for a number in each of them.
+  const area = look(SPECKS);
+  return area[1] - area[0] > SEEN_ROWS ? area : look(0);
 }
 
 /**
@@ -349,10 +363,11 @@ class Common {
   private readonly single: Float32Array;
   private all = 0;
 
-  constructor(a: Strip, b: Strip) {
+  /** With `isRough`, two pieces are the same if they have the same shape. */
+  constructor(a: Strip, b: Strip, isRough = false) {
     const { rows } = a;
     this.rows = rows;
-    const [before, after] = [piecesOf(a), piecesOf(b)];
+    const [before, after] = [piecesOf(a, isRough), piecesOf(b, isRough)];
     [this.before, this.after] = [before, after];
     for (let i = 0; i < before.length; i++) if (before[i] === after[i]) this.still.add(before[i]);
     this.votes = new Float32Array(rows * 2);
@@ -399,6 +414,14 @@ class Common {
     return { by, area: [Math.min(first, first + by), Math.max(last, last + by) + 1], content, share: explained / changed };
   }
 
+  /** Whether no other movement comes close to a given one. */
+  isAlone(by: number): boolean {
+    const { votes, rows } = this;
+    let others = 0;
+    for (let k = 0; k < votes.length; k++) if (Math.abs(k - rows - by) > 2) others = Math.max(others, votes[k]);
+    return votes[by + rows] >= others * AHEAD;
+  }
+
   /** Movements with the most votes, although none of them has enough. */
   get likely(): number[] {
     const { votes, rows } = this;
@@ -442,8 +465,9 @@ function clearWinner(votes: Float32Array, enough: number): number | null {
   return votes[best] >= enough && votes[best] >= second * AHEAD ? best : null;
 }
 
-/** One number for every piece of every row, or 0 where there is next to nothing on it. */
-function piecesOf({ cols, rows, data }: Strip): Uint32Array {
+/** One number for every piece of every row, or 0 where there is next to nothing on it. With `isRough`, it only tells where it gets much darker or brighter. */
+function piecesOf({ cols, rows, data }: Strip, isRough: boolean): Uint32Array {
+  const edge = isRough ? HARSH : EDGE;
   const pieces = new Uint32Array(rows * PIECES);
   const bounds = Array.from({ length: PIECES + 1 }, (_, k) => 1 + Math.floor((k * (cols - 6)) / PIECES));
   for (let y = 0; y < rows; y++) {
@@ -452,8 +476,8 @@ function piecesOf({ cols, rows, data }: Strip): Uint32Array {
       let edges = 0;
       for (let i = y * cols + bounds[k], stop = y * cols + bounds[k + 1]; i < stop; i++) {
         const step = data[i + 1] - data[i];
-        if (step > EDGE || step < -EDGE) edges++;
-        hash = Math.imul(hash ^ data[i], 16777619);
+        if (step > edge || step < -edge) edges++;
+        hash = Math.imul(hash ^ (isRough ? (step > edge ? 1 : step < -edge ? 2 : 0) : data[i]), 16777619);
       }
       if (edges >= EDGES) pieces[y * PIECES + k] = hash >>> 0 || 1;
     }

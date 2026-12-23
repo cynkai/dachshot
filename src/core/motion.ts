@@ -29,20 +29,36 @@ export function changeBetween(a: Strip, b: Strip): number {
   return differs < a.data.length * 0.001 ? 0 : 1;
 }
 
-/** Rows by which the page moved between two looks, and whether that is certain. If it is not beyond all doubt, `others` may fit as well. `null` when it cannot be told. */
-export function movement(a: Strip, b: Strip): { by: number; isSure: boolean; others: number[] } | null {
+export interface Movement {
+  by: number;
+  isSure: boolean;
+  /** If it is not beyond all doubt, these may fit as well. */
+  others: number[];
+  /** Whether it is no more than the best of many that do not really fit. */
+  isGuess: boolean;
+}
+
+/** Rows by which the page moved between two looks, and whether that is certain. `null` when it cannot be told. */
+export function movement(a: Strip, b: Strip): Movement | null {
+  const best = bestMovement(a, b);
+  return best?.isGuess ? null : best;
+}
+
+/** The same, but whoever has another way to find out what is right gets to see what comes closest, too. */
+export function bestMovement(a: Strip, b: Strip): Movement | null {
   if (a.rows !== b.rows || a.cols !== b.cols) return null;
   const change = changeBetween(a, b);
-  if (change < LITTLE) return { by: 0, isSure: true, others: [] };
+  if (change < LITTLE) return { by: 0, isSure: true, others: [], isGuess: false };
   const aligner = new Aligner([a, b]);
   const result = aligner.match(0, 1);
   // There is no time to come to another picture that looks the same.
   const confidence = grade({ ...result, isPicture: false }, aligner.images[0], aligner.images[1], true);
   const others = result.others.map(({ offset }) => offset);
   // Above a wallpaper, or beside a menu, a page that moves slowly changes only little.
-  if (confidence !== 'exact' && change < SOME) return { by: 0, isSure: true, others: result.best ? [result.best.offset, ...others] : others };
-  if (confidence === 'none') return null;
-  return confidence === 'exact' ? { by: result.best!.offset, isSure: true, others: [] } : { by: result.best!.offset, isSure: false, others };
+  if (confidence !== 'exact' && change < SOME) return { by: 0, isSure: true, others: result.best ? [result.best.offset, ...others] : others, isGuess: false };
+  if (!result.best) return null;
+  const { offset: by } = result.best;
+  return confidence === 'exact' ? { by, isSure: true, others: [], isGuess: false } : { by, isSure: false, others, isGuess: confidence === 'none' };
 }
 
 /** For every row, whether there is anything on it. */

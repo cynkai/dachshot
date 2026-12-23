@@ -12,6 +12,7 @@ import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
 import { runPool } from './pool.ts';
 import { ACROSS, buildPage, rng, SCENARIOS, type Scenario } from './screens.ts';
+import { fringed, squeezed, throughVideo } from './video.ts';
 
 /** Windows as they are on computers, from a small messenger to a whole screen. */
 const WINDOWS = [
@@ -55,49 +56,6 @@ interface Result extends Job {
   silent: number;
   ms: number;
   notes: string[];
-}
-
-/**
- * What becomes of a screen on its way through a browser. Brightness is kept to within a step or two, but
- * four pixels share one colour.
- */
-function throughVideo({ width, height, data }: Pixels): Pixels {
-  const [w, h] = [Math.ceil(width / 2), Math.ceil(height / 2)];
-  const light = new Uint8Array(width * height);
-  const [blue, red] = [new Float32Array(w * h), new Float32Array(w * h)];
-  for (let y = 0, i = 0; y < height; y++) {
-    for (let x = 0; x < width; x++, i++) {
-      const [r, g, b] = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
-      light[i] = Math.round(16 + 0.1826 * r + 0.6142 * g + 0.062 * b);
-      const at = (y >> 1) * w + (x >> 1);
-      blue[at] += (-0.1006 * r - 0.3386 * g + 0.4392 * b) / 4;
-      red[at] += (0.4392 * r - 0.3989 * g - 0.0403 * b) / 4;
-    }
-  }
-  const out = new Uint8ClampedArray(data.length);
-  for (let y = 0, i = 0; y < height; y++) {
-    for (let x = 0; x < width; x++, i++) {
-      const at = (y >> 1) * w + (x >> 1);
-      const [l, u, v] = [1.1644 * (light[i] - 16), Math.round(blue[at]), Math.round(red[at])];
-      out[i * 4] = l + 1.7927 * v;
-      out[i * 4 + 1] = l - 0.2132 * u - 0.5329 * v;
-      out[i * 4 + 2] = l + 2.1124 * u;
-      out[i * 4 + 3] = 255;
-    }
-  }
-  return { width, height, data: out };
-}
-
-/** A video has an even number of rows. If a window has one more, Chrome squeezes all of them a little, so that no row is what it was. */
-function squeezed({ width, height, data }: Pixels): Pixels {
-  if (height % 2 === 0) return { width, height, data };
-  const out = new Uint8ClampedArray(width * (height - 1) * 4);
-  for (let y = 0; y < height - 1; y++) {
-    const at = Math.max(0, ((y + 0.5) * height) / (height - 1) - 0.5);
-    const [row, part] = [Math.floor(at), at % 1];
-    for (let i = 0, p = row * width * 4, q = Math.min(height - 1, row + 1) * width * 4, o = y * width * 4; i < width * 4; i++) out[o + i] = data[p + i] * (1 - part) + data[q + i] * part;
-  }
-  return { width, height: height - 1, data: out };
 }
 
 /** A copy with fewer columns, made in the way in which browsers draw a picture that much narrower. */
@@ -164,6 +122,8 @@ async function evaluate(browser: Browser, { scenario, hand, seed }: Job): Promis
   const r = rng(seed * 9176 + SCENARIOS.indexOf(scenario) * 131 + HANDS.indexOf(hand));
   const windows = WIDE_ONLY.includes(scenario) ? WINDOWS.filter((w) => w.width >= 1000) : WINDOWS;
   const { width, height, dpr } = windows[Math.floor(r() * windows.length)];
+  // Two computers in three have Windows or Linux. On a Mac, letters are grey.
+  const isFringed = rng(seed * 407 + SCENARIOS.indexOf(scenario) * 23 + HANDS.indexOf(hand))() < 2 / 3;
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
   const page = await context.newPage();
   await page.setContent(buildPage(scenario, seed + 500), { waitUntil: 'load' });
@@ -203,7 +163,8 @@ async function evaluate(browser: Browser, { scenario, hand, seed }: Job): Promis
         },
         [wanted, Math.floor(time / 3), seed, bar] as const,
       );
-      const image = throughVideo(squeezed(readPng(await page.screenshot({ type: 'png' }))));
+      const shot = readPng(await page.screenshot({ type: 'png' }));
+      const image = throughVideo(squeezed(isFringed ? fringed(shot) : shot));
       before = { y, image, strip: smallCopy(image), bar };
     }
     const started = performance.now();

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fringed, throughVideo } from '../../bench/video.ts';
 import { stepBetween } from '../../src/core/step.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels, Strip } from '../../src/core/types.ts';
@@ -30,12 +31,38 @@ function feed(posts: number): Pixels {
   return image;
 }
 
+/** A log, or another long list in which hardly anything changes from one line to the next. */
+function log(entries: number): Pixels {
+  // At 125 %, a line is as high as this.
+  const image = blank(1260, Math.ceil(entries * 51.25));
+  for (let k = 0; k < entries; k++) {
+    const y = Math.round(k * 51.25);
+    if (k % 5 === 4) fill(image, 0, y, 1260, 50, [232, 240, 255]);
+    line(image, random(400 + k), 25, y + 16, 36);
+    for (let n = 0; n <= (k * 7) % 4; n++) line(image, random(3), 60 + n * 250, y + 16, 240);
+    fill(image, 0, y + 50, 1260, 1, [204, 204, 221]);
+  }
+  return image;
+}
+
 describe('how far a page has moved', () => {
   it('is certain for small steps and for large ones', () => {
     const content = page(41, WIDTH, 4000);
     for (const by of [1, 3, 40, 200, 430]) {
       expect(stepBetween(at(content, 700), at(content, 700 + by))).toMatchObject({ by, isSure: true });
       expect(stepBetween(at(content, 700 + by), at(content, 700))).toMatchObject({ by: -by, isSure: true });
+    }
+  });
+
+  it('is certain although a video has only one colour for every two rows', () => {
+    const content = log(100);
+    const seen = (y: number): Strip => toStrip(throughVideo(fringed(screen(content, y, 1576, chrome))), 7);
+    const start = seen(1000);
+    // Wherever letters have coloured edges, nothing is the same to the last pixel after an odd number of rows.
+    for (const by of [37, 125, 250, 375, 625]) {
+      const next = seen(1000 + by);
+      expect(stepBetween(start, next)).toMatchObject({ by, isSure: true });
+      expect(stepBetween(next, start)).toMatchObject({ by: -by, isSure: true });
     }
   });
 
