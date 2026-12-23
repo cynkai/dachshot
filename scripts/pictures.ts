@@ -167,11 +167,50 @@ async function beside(language: string, path: string): Promise<void> {
   await context.close();
 }
 
+const WALKS: Record<string, { title: string; names: string[]; more: (km: string, minutes: number) => string }> = {
+  en: { title: 'Walks for long dogs', names: ['Around the pond', 'To the bakery and back', 'Along the old railway', 'Through the orchard', 'Up to the water tower', 'The long meadow', 'Down by the river', 'Past the sheep', 'Over the seven bridges', 'Round the castle', 'Into the beech wood', 'To the lighthouse', 'Across the heath', 'Home the other way'], more: (km, minutes) => `${km} km · ${minutes} minutes` },
+  ko: { title: '긴 개를 위한 산책길', names: ['연못 한 바퀴', '빵집까지 갔다 오기', '옛 철길 따라', '과수원 사이로', '물탱크 언덕까지', '긴 풀밭', '강가를 따라', '양 떼 옆으로', '다리 일곱 개 건너기', '성곽 한 바퀴', '너도밤나무 숲', '등대까지', '들판을 가로질러', '다른 길로 집에 오기'], more: (km, minutes) => `${km}km · ${minutes}분` },
+};
+
+/** A window on a computer that somebody scrolls through, as the page sees it. */
+async function capture(language: string, path: string): Promise<void> {
+  const { title, names, more } = WALKS[language];
+  const desk = await browser.newPage({ viewport: { width: 760, height: 560 }, deviceScaleFactor: 2 });
+  await desk.setContent(`<style>*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;font:17px -apple-system,"Apple SD Gothic Neo",sans-serif;color:#1b2733;background:#fff}
+    header{height:44px;display:flex;align-items:center;gap:8px;padding:0 16px;background:#e9edf1;border-bottom:1px solid #d2dae1;font-weight:600;font-size:15px}header i{width:13px;height:13px;border-radius:50%;background:#c3cdd6}header b{flex:1;text-align:center;margin-right:55px}
+    #scroll{flex:1;overflow:hidden scroll;scrollbar-width:none}p{display:flex;align-items:center;gap:22px;margin:0;padding:16px 28px;border-bottom:1px solid #e6ebef}p i{width:128px;height:84px;border-radius:12px}p b{display:block;font-size:21px;margin-bottom:5px}span{color:#66747f}</style>
+    <header><i></i><i></i><i></i><b>${title}</b></header><div id="scroll">${names.map((name, k) => `<p><i style="background:linear-gradient(${20 + ((k * 47) % 120)}deg,hsl(${(k * 53 + 95) % 360} 42% 72%) 45%,hsl(${(k * 53 + 60) % 360} 38% 55%) 46% 62%,hsl(${(k * 53 + 190) % 360} 50% 82%) 63%)"></i><span><b>${name}</b>${more((1.8 + ((k * 7) % 11) * 0.6).toFixed(1), 25 + ((k * 7) % 11) * 9)}</span></p>`).join('')}</div>`);
+  const frames: string[] = [];
+  for (let y = 0; y <= 1080; y += 90) {
+    await desk.evaluate((top) => (document.getElementById('scroll')!.scrollTop = top), y);
+    frames.push(`data:image/png;base64,${(await desk.screenshot()).toString('base64')}`);
+  }
+  await desk.close();
+  const context = await browser.newContext({ viewport: { width: 1160, height: 630 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${port}/?lang=${language}`);
+  await page.evaluate(async (sources) => {
+    const images = await Promise.all(sources.map(async (src) => Object.assign(new Image(), { src }).decode().then(() => Object.assign(new Image(), { src }))));
+    await Promise.all(images.map((image) => image.decode()));
+    MediaDevices.prototype.getDisplayMedia = async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: images[0].naturalWidth, height: images[0].naturalHeight });
+      const pen = canvas.getContext('2d')!;
+      images.forEach((image, k) => setTimeout(() => pen.drawImage(image, 0, 0), k * 120));
+      pen.drawImage(images[0], 0, 0);
+      return canvas.captureStream(30);
+    };
+  }, frames);
+  await page.locator('.capture button').click();
+  await page.waitForTimeout(frames.length * 120 + 1500);
+  await page.screenshot({ path });
+  await context.close();
+}
+
 const docs = join(root, 'docs');
 for (const language of ['en', 'ko']) mkdirSync(join(docs, language), { recursive: true });
 await Promise.all([
   ...(Object.keys(LANGUAGES) as Language[]).map(social),
-  ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'hero.png')), features(language, join(docs, language)), beside(language, join(docs, language, 'beside.png'))]),
+  ...['en', 'ko'].flatMap((language) => [hero(language, join(docs, language, 'hero.png')), features(language, join(docs, language)), beside(language, join(docs, language, 'beside.png')), capture(language, join(docs, language, 'capture.png'))]),
 ]);
 await browser.close();
 await server.close();

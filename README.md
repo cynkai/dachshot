@@ -6,11 +6,12 @@ Many screenshots in. One long image out.
 
 **[Open Dachshot](https://cynkai.github.io/dachshot/)** · [한국어](README.ko.md)
 
-Take screenshots while you scroll, add them all at once, and save one long picture of the whole chat, article or list. Dachshot is a web page, so there is nothing to install. It is free, without ads, accounts or watermarks, and your screenshots never leave your device.
+Take screenshots while you scroll, add them all at once, and save one long picture of the whole chat, article or list. On a computer, you can leave out the screenshots: choose a window, scroll through it, and the long picture is there. Dachshot is a web page, so there is nothing to install. It is free, without ads, accounts or watermarks, and your pictures never leave your device.
 
 ## What it does
 
-- **Finds the order and the overlap by itself.** Add the screenshots in any order. Status bars, input fields and floating buttons are recognised and appear only once. So are bars of frosted glass, keyboards and address bars that show up on some screenshots only, and on a computer the menu beside the page.
+- **Finds the order and the overlap by itself.** Add the screenshots in any order. Status bars, input fields and floating buttons are recognised and appear only once. So are bars of frosted glass, keyboards and address bars that show up on some screenshots only, and on a computer the menu beside the page. Scroll bars do not leave a piece of themselves in every screenshot.
+- **Captures a window while you scroll.** Neither Windows nor macOS can take a scrolling screenshot by itself. On a computer, press *Capture a window*, choose any window or browser tab, and scroll through it at your own pace. Go back and forth if you like. Whatever went by too fast, you capture once more, and it finds its place.
 - **Takes what you cut out by hand.** On a computer, most people draw a rectangle for every screenshot. It can be a little wider, higher or further to the left every time. Dachshot finds out how the pictures lie to each other, and keeps what all of them show.
 - **Goes sideways, too.** A wide table, a calendar or a row of cards is joined from left to right, and you do not have to say so. Pictures that have nothing in common can be put side by side as they are.
 - **Tells you when something is missing.** Where two screenshots do not overlap, you see a gap, and the saved picture shows it too. Where Dachshot is not sure, it asks you to look.
@@ -27,6 +28,8 @@ A finger, a mouse or the keyboard alone will do for all of it.
 |---|---|---|---|
 | <img src="docs/en/cut.png" alt="Two dashed lines across a chat with scissors. The part between them is selected, and can be removed or kept." width="200"> | <img src="docs/en/hide.png" alt="All names and profile pictures in a chat are covered by a mosaic. A message says: 3 people hidden in 24 places." width="200"> | <img src="docs/en/gap.png" alt="A jagged line marks the spot where a part of the chat is missing" width="200"> | <img src="docs/en/save.png" alt="Choosing between PNG, JPEG and PDF. A note says that one join has not been checked yet." width="200"> |
 
+<img src="docs/en/capture.png" alt="Dachshot says: Now scroll through that window. The dog holds a small live picture of a window with a list of walks. Below it: 3,177 pixels so far." width="820">
+
 <img src="docs/en/beside.png" alt="A table with ten months, joined from five screenshots of a phone, held by a dog that stands on all fours. A message says: These continue to the side, so they are side by side now." width="820">
 
 ## For good results
@@ -35,6 +38,7 @@ A finger, a mouse or the keyboard alone will do for all of it.
 - Do not change the zoom, the text size or dark mode in between.
 - Add long tables in the order in which you took them. Their rows look so much alike that the order helps.
 - In a recording, scroll with normal swipes. The sharpest pictures come from the moments when the screen rests.
+- While Dachshot captures a window, use the wheel, a touchpad or the arrow keys. After Page Down, it has to ask more often, and pulling at the scroll bar can skip something. Browsers offer tabs as well as windows: a tab comes without the frame around the page.
 
 ## How reliable is it?
 
@@ -47,8 +51,10 @@ Measured on test screens that played no part in the development:
 | The same after cutting them out by hand | 1,951 of 2,033 | 366 of 388 | |
 | Overlaps found on real web pages | 299 of 299 | 230 of 232 | |
 | Wrong joins that were called certain | **0** | **0** | **0** |
-| Joins that you would be asked to check | 183, of which 173 were right | 30, all of them right | 39, of which 38 were right |
+| Joins that you would be asked to check | 185, of which 175 were right | 30, all of them right | 39, of which 38 were right |
 | What stays beside the page, or above and below it, shown only once | | 258 of 258 | 563 of 632 |
+| Windows captured while somebody scrolls: pictures joined to within a pixel or two | | 894 of 913 | |
+| Handles of scroll bars found and painted over | | 939 of 980 | |
 | Everybody at once: profile pictures hidden | 5,447 of 5,447 | 4,623 of 4,623 | |
 | Everybody at once: names hidden, down to the last letter | 5,343 of 5,343 | 4,512 of 4,536 | |
 | The same with only one screenshot of a chat | 1,732 of 1,745 | 1,461 of 1,480 | |
@@ -63,13 +69,15 @@ Measured on test screens that played no part in the development:
 
 Most of this comes from generated screens: 480 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. For the third row, all of them were cut out twice, once around the content and once around the whole window, with every edge up to a dozen pixels of the page off each time.
 
+The windows that are captured are drawn, too: 114 of them, from a small messenger to a whole screen. They are scrolled in six ways, and seen as by computers that get between nine and thirty pictures of them a second. With a wheel, a touchpad or Page Down, also back and forth, not a row was lost. Pulling at the scroll bar can skip more than a screen at once, and that is missing afterwards. The other 19 are shown as a gap or as a join to check, and none of them as certain. The scroll bars come in seven looks, from Windows to a thin line above the content. Of 196 windows with one, 159 were clean to the last pixel afterwards, and 28 windows without one stayed as they were.
+
 The chats in which everybody is hidden at once, 500 of them, are drawn after the looks of ten apps, and those looks were also there during development. The five other kinds were drawn when the search for names was finished, and nothing was adjusted to them: comments, a chat at work, a dark one, a forum, and one with a photo as wallpaper. Of the 24 names missed on computers, 22 are in a single chat that a messenger had shrunk until they were six pixels high, and so are all of the messages hidden by mistake. The names that are tapped look alike on purpose. On a computer, letters have fewer pixels, so they are mixed up more often there.
 
 The real discussions are forums, comments, reviews and open chats on sixteen public websites, and nobody had looked at them before. This is where hiding everybody still has gaps. Of the 78 pictures it missed, 35 were smaller than 24 pixels of the page, 16 were in a bar or a column that does not scroll, and 7 belonged to somebody who was alone on the screenshot. Names in quotes and in what somebody says count as missed, too.
 
 The real pages are public websites, about thirty of them as a phone shows them and forty as a computer and a tablet do, each photographed twice. On some of them a dialog about cookies covers everything that two screenshots have in common. Dachshot shows a gap there, and those are not counted.
 
-Real chats will be a little messier. Every change is tested in Chromium, Firefox and WebKit, but Dachshot has not been tried on a wide range of phones yet. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
+Real chats will be a little messier. Every change is tested in Chromium, Firefox and WebKit, and captures tabs and windows with a real Chrome on Linux. Safari has been tried on a Mac and on simulated iPhones: with iOS 27, photos and a screen recording went from the photo library to one long picture and back into the library, and with iOS 26, the recording was joined as well. But Dachshot has not been tried on a wide range of phones yet, nor on Windows. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 
 On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels are joined in about 6 seconds in Chromium. Hiding everybody in them takes 3 more, and saving them 2.
 
@@ -79,13 +87,14 @@ On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels a
 - Join pictures with different zoom levels, or in both directions at once, like the parts of a map.
 - Tell two posts apart if a photo that is in both of them is all there is to see. It asks you to look at such a join.
 - Look behind a video or an animation that fills most of the screen.
+- Capture a window on a phone. No phone lets a web page see other apps. A screen recording does the same there.
 - Promise that every name is found. The button for everybody looks for profile pictures, for the names that go with them and for the title. A name in a message or a quote stays until you tap it. In front of a busy wallpaper, after strong compression, or if a picture is tiny, one can be overlooked, and in comments on the web that happens more often than in chats. On a computer, the list of other chats stays until you cut it off. Look through the result before you share it.
 
 It needs Safari 16.4, Chrome 111, Firefox 121 or anything newer. It speaks English, Korean, Japanese, Chinese (simplified and traditional), Spanish, Portuguese, French and German. If something sounds odd in your language, [please say so](https://github.com/cynkai/dachshot/issues/new/choose).
 
 ## Privacy
 
-Everything happens on your device. The page forbids itself every connection with a [Content Security Policy](vite.config.ts) (`connect-src 'none'`), so your browser would block an upload even if there were a mistake in the code. A [test](test/e2e/offline.e2e.ts) checks this. There are no cookies, no statistics, and no fonts or scripts from elsewhere. It remembers your language, and what you are working on until the tab is gone. That copy stays on your device. It is encrypted, and only the tab has the key.
+Everything happens on your device. The page forbids itself every connection with a [Content Security Policy](vite.config.ts) (`connect-src 'none'`), so your browser would block an upload even if there were a mistake in the code. A [test](test/e2e/offline.e2e.ts) checks this. It is the same for a window that you capture: your browser asks which one the page may see, and only until you press *Done*. There are no cookies, no statistics, and no fonts or scripts from elsewhere. It remembers your language, and what you are working on until the tab is gone. That copy stays on your device. It is encrypted, and only the tab has the key.
 
 You can check it yourself: open the page, switch to flight mode, and use it as usual. The page itself comes from GitHub Pages, which can see that you opened it, as with every website.
 
@@ -95,9 +104,11 @@ You can check it yourself: open the page, switch to flight mode, and use it as u
 2. Whatever stays in the same place on most screenshots is a bar, a wallpaper or a floating button, and is left out of the comparison. How tall the bars are is measured for every screenshot, because keyboards and address bars come and go. What stays beside the page on a computer is the same in its place, but no longer after scrolling.
 3. Possible offsets of two screenshots come from identical pieces of rows and from a correlation of the strips. Each one is then checked row by row.
 4. A join only counts as certain if it fits much better than the screenshots fit themselves elsewhere, and if no second offset comes close, as it does when somebody says "ok" twice. Tables and lists repeat themselves, so they have to pass a higher bar. A photo proves no more than a few lines of text, because it can have been posted twice.
-5. What was cut out by hand first has to find its place. Small pieces of rows are looked up in all other pictures, and most of them agree on how far one picture lies to the right of another. Only what all of them show is compared then.
-6. The certain joins give the order. Each seam goes where nothing moves and no line of text is cut. Screenshots that go on to the side are read with rows and columns swapped, so all of this works in both directions.
-7. Phones refuse very large canvases, so the long picture never exists as one. Small writers for PNG, JPEG and PDF put it into the file in bands of 256 rows.
+5. While somebody scrolls in a window, the browser hands over its picture up to thirty times a second. Every one of them is compared with the one before, which tells how far the page has moved. Where that is not certain, a new part begins, and is joined like any screenshot. Only what is needed to show all of the page is kept, preferably from moments when it was at rest.
+6. What was cut out by hand first has to find its place. Small pieces of rows are looked up in all other pictures, and most of them agree on how far one picture lies to the right of another. Only what all of them show is compared then.
+7. The certain joins give the order. Each seam goes where nothing moves and no line of text is cut. Screenshots that go on to the side are read with rows and columns swapped, so all of this works in both directions.
+8. The handle of a scroll bar is found by its movement: it goes down a little while the page goes up a lot. What was behind it is taken from the track, or from the pixels beside it.
+9. Phones refuse very large canvases, so the long picture never exists as one. Small writers for PNG, JPEG and PDF put it into the file in bands of 256 rows.
 
 There are no dependencies at run time. `src/core` finds joins and identical things and knows nothing about browsers, `src/encode` writes files, `src/worker` runs both in the background, and `src/app` is the interface.
 
@@ -109,6 +120,7 @@ npm run dev                                                  # start it on your 
 npm test                                                     # unit tests
 npx playwright-core install --only-shell chromium            # once, for the next two
 npm run build && npm run test:e2e                            # test the finished page in a browser
+npm run test:real                                            # capture a tab with the Chrome that is installed here. It opens a few windows
 npm run bench                                                # draw 240 sequences and measure accuracy
 ```
 

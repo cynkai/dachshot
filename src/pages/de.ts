@@ -2,17 +2,18 @@ import type { PageText } from './pages.ts';
 
 export const de: PageText = {
   title: 'Dachshot · Screenshots zu einem langen Bild verbinden, kostenlos',
-  description: 'Verbindet überlappende Screenshots oder eine Bildschirmaufnahme zu einem langen Bild, direkt im Browser von Handy oder Computer. Kostenlos, ohne Wasserzeichen, ohne Hochladen.',
+  description: 'Verbindet überlappende Screenshots, eine Bildschirmaufnahme oder jedes Fenster, durch das du scrollst, zu einem langen Bild, direkt im Browser. Kostenlos, ohne Wasserzeichen, ohne Hochladen.',
   promise: 'Kostenlos und quelloffen. Nichts wird hochgeladen.',
   how: 'So geht es',
   steps: [
-    ['Mach Screenshots beim Scrollen', 'Etwa ein Viertel des letzten Screenshots sollte auf dem nächsten noch einmal zu sehen sein. Eine Bildschirmaufnahme geht auch.'],
+    ['Mach Screenshots beim Scrollen', 'Etwa ein Viertel des letzten Screenshots sollte auf dem nächsten noch einmal zu sehen sein. Eine Bildschirmaufnahme geht auch. Am Computer musst du nur scrollen: Dachshot nimmt das Fenster auf.'],
     ['Füge alle auf einmal hinzu', 'Die Reihenfolge ist egal. Dachshot findet sie heraus, verbindet, was passt, und behält von doppelten Leisten nur eine.'],
     ['Kürzen, abdecken, sichern', 'Nimm heraus, was niemand sehen muss, decke Namen und Profilbilder mit einem Tipp ab und sichere ein PNG, JPEG oder PDF.'],
   ],
   questions: 'Fragen und Antworten',
   answers: [
     ['Wie mache ich auf dem iPhone einen langen Screenshot?', 'Eine ganze Seite nimmt das iPhone nur in wenigen Apps auf, zum Beispiel in Safari. Für Chats und die meisten anderen Apps machst du mehrere überlappende Screenshots oder nimmst den Bildschirm beim Scrollen auf und fügst alles hier hinzu.'],
+    ['Wie mache ich unter Windows oder auf dem Mac einen Screenshot mit Scrollen?', 'Klicke auf „Fenster aufnehmen“, wähle das Fenster und scrolle hindurch. Das geht mit jedem Programm, denn der Browser zeigt Dachshot das Fenster wie in einem Videoanruf. Was es sieht, verlässt deinen Computer nicht. Lief ein Stück zu schnell vorbei, nimm nur dieses Stück noch einmal auf.'],
     ['Werden meine Bilder hochgeladen?', 'Nein. Alles geschieht auf deinem Gerät. Diese Seite darf sich mit keinem Server verbinden und könnte sie nicht einmal aus Versehen senden. Schalte den Flugmodus ein und probiere es aus.'],
     ['Ist meine Arbeit weg, wenn das Handy die Seite schließt?', 'Nein. Solange es den Tab noch gibt, machst du dort weiter, wo du aufgehört hast. Die Kopie ist verschlüsselt, bleibt auf deinem Gerät und verschwindet mit dem Tab.'],
     ['Kostet das etwas?', 'Nein. Es gibt keine Werbung, keine Konten, keine Wasserzeichen und keine Grenze für die Zahl der Screenshots. Der Quellcode ist offen.'],

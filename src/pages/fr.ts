@@ -2,17 +2,18 @@ import type { PageText } from './pages.ts';
 
 export const fr: PageText = {
   title: 'Dachshot · Assembler des captures en une longue image, gratuit',
-  description: 'Assemble des captures qui se chevauchent, ou un enregistrement de l’écran, en une seule longue image, dans le navigateur du téléphone ou de l’ordinateur. Gratuit, sans filigrane, sans envoi.',
+  description: 'Assemble des captures qui se chevauchent, un enregistrement de l’écran ou une fenêtre que vous faites défiler en une seule longue image, dans le navigateur. Gratuit, sans filigrane, sans envoi.',
   promise: 'Gratuit et open source. Rien n’est envoyé.',
   how: 'Comment ça marche',
   steps: [
-    ['Faites des captures en défilant', 'Laissez environ un quart de la dernière capture réapparaître dans la suivante. Un enregistrement de l’écran convient aussi.'],
+    ['Faites des captures en défilant', 'Laissez environ un quart de la dernière capture réapparaître dans la suivante. Un enregistrement de l’écran convient aussi. Sur un ordinateur, il suffit de défiler : Dachshot capture la fenêtre.'],
     ['Ajoutez-les toutes d’un coup', 'L’ordre n’a pas d’importance. Dachshot le retrouve, assemble ce qui va ensemble et ne garde qu’une des barres répétées.'],
     ['Coupez, masquez, enregistrez', 'Retirez ce que personne n’a besoin de voir, masquez les noms et les photos de profil d’un geste, puis enregistrez en PNG, JPEG ou PDF.'],
   ],
   questions: 'Questions fréquentes',
   answers: [
     ['Comment faire une longue capture sur un iPhone ?', 'Un iPhone ne capture une page entière que dans quelques apps, comme Safari. Pour les discussions et la plupart des autres, faites plusieurs captures qui se chevauchent, ou enregistrez l’écran en défilant, et ajoutez-les ici.'],
+    ['Comment faire une capture défilante sous Windows ou sur un Mac ?', 'Cliquez sur « Capturer une fenêtre », choisissez la fenêtre et faites-la défiler. Cela marche avec tous les programmes, car le navigateur montre la fenêtre à Dachshot comme lors d’un appel vidéo. Ce qu’il voit ne quitte pas votre ordinateur. Si une partie a défilé trop vite, capturez-la simplement encore une fois.'],
     ['Mes images sont-elles envoyées ?', 'Non. Tout se passe sur votre appareil. Cette page ne peut se connecter à aucun serveur, elle ne pourrait donc pas les envoyer, même par erreur. Passez en mode avion et essayez.'],
     ['Mon travail est-il perdu si le téléphone ferme la page ?', 'Non. Tant que l’onglet existe, vous reprenez là où vous en étiez. La copie est chiffrée, reste sur votre appareil et disparaît avec l’onglet.'],
     ['Est-ce payant ?', 'Non. Ni publicité, ni compte, ni filigrane, ni limite de captures. Le code source est ouvert à tous.'],

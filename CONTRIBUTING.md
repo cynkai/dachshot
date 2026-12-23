@@ -25,6 +25,8 @@ npm test && npm run build && npm run test:e2e
 
 The last command uses Chromium. After `npx playwright-core install firefox webkit`, put `BROWSER=firefox` or `BROWSER=webkit` in front of it to try another browser. CI tests all three.
 
+No browser without a window can look into other windows, so these tests only pretend that somebody chose one. `npm run test:real` does it for real: it opens the Chrome that is installed on your computer a few times, and captures a tab that is being scrolled. `WINDOWS=1 npm run test:real` captures whole windows as well, for which your system may ask for permission. CI does both on Linux.
+
 A few rules keep the project what it is:
 
 - **Never hide a doubt.** A join that might be wrong has to be shown as such. This matters more than finding a few joins more.
@@ -43,8 +45,10 @@ node bench/hide.ts 1 60     # tapping one name or profile picture. Add `wide` fo
 node bench/people.ts 1 12   # hiding everybody at once. The same goes for this one. `single` uses one screenshot per chat, and `others` draws chats that nothing should be adjusted to
 node bench/discussions.ts phone seed=1     # hiding everybody in public discussions on the web. Another seed takes others. `desktop` for computers
 node bench/web.ts https://en.m.wikipedia.org/wiki/Dachshund    # any real web page, as a phone shows it. Or screen=desktop, screen=tablet
+node bench/watch.ts 1 1     # windows that are scrolled while they are captured, in six ways. `node bench/watch.ts 1 3 table,docs wheel,pages` for some of them
+node bench/scrollbars.ts 1 1 docs,article     # what is left of scroll bars, in seven looks
 ```
 
-"Wrong without warning" has to stay at 0. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.
+"Wrong without warning" has to stay at 0, and so does "astray", the distances that are wrong although the page was followed. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.
 
 `bench/discussions.ts` takes screenshots of what real people have written. They stay in `bench/.data`, which is not part of the repository. Please do not share them, and delete them when you are done.

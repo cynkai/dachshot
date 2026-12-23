@@ -2,17 +2,18 @@ import type { PageText } from './pages.ts';
 
 export const pt: PageText = {
   title: 'Dachshot · Junte capturas de tela em uma imagem longa, grátis',
-  description: 'Junta capturas de tela que se sobrepõem, ou uma gravação de tela, em uma só imagem longa, direto no navegador do celular ou do computador. Grátis, sem marca d’água e sem enviar nada.',
+  description: 'Junta capturas de tela que se sobrepõem, uma gravação de tela ou qualquer janela que você role em uma só imagem longa, no navegador. Grátis, sem marca d’água e sem enviar nada.',
   promise: 'Grátis e de código aberto. Nada é enviado.',
   how: 'Como funciona',
   steps: [
-    ['Capture a tela enquanto rola', 'Deixe cerca de um quarto da última captura aparecer de novo na próxima. Uma gravação de tela também serve.'],
+    ['Capture a tela enquanto rola', 'Deixe cerca de um quarto da última captura aparecer de novo na próxima. Uma gravação de tela também serve. No computador, basta rolar: o Dachshot captura a janela.'],
     ['Inclua todas de uma vez', 'A ordem não importa. O Dachshot descobre, une o que se encaixa e deixa só uma das barras repetidas.'],
     ['Corte, oculte e salve', 'Tire o que ninguém precisa ver, oculte nomes e fotos de perfil com um toque e salve em PNG, JPEG ou PDF.'],
   ],
   questions: 'Perguntas frequentes',
   answers: [
     ['Como faço uma captura longa no iPhone?', 'O iPhone só captura a página inteira em alguns aplicativos, como o Safari. Para conversas e quase todos os outros, faça várias capturas que se sobreponham, ou grave a tela enquanto rola, e inclua aqui.'],
+    ['Como faço uma captura com rolagem no Windows ou no Mac?', 'Clique em “Capturar uma janela”, escolha a janela e role até o fim. Funciona com qualquer programa, porque o navegador mostra a janela ao Dachshot como em uma chamada de vídeo. O que ele vê não sai do seu computador. Se uma parte passou rápido demais, capture só essa parte de novo.'],
     ['Minhas imagens são enviadas?', 'Não. Tudo acontece no seu aparelho. Esta página não pode se conectar a nenhum servidor, então não conseguiria enviar nem por engano. Ative o modo avião e teste.'],
     ['Perco meu trabalho se o celular fechar a página?', 'Não. Enquanto a aba existir, você continua de onde parou. A cópia é criptografada, fica no seu aparelho e desaparece junto com a aba.'],
     ['Custa alguma coisa?', 'Não. Não há anúncios, cadastro, marca d’água nem limite de capturas. O código-fonte é aberto.'],
