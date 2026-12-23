@@ -70,6 +70,15 @@ describe('without a connection', () => {
     await page.waitForSelector('.strip');
     expect(await page.textContent('.words h1')).toBe('스크린샷 5장을 이었습니다');
   });
+
+  it('keeps the example page apart from the app', async () => {
+    const page = await open();
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+    // From now on, it is the service worker who answers.
+    await page.goto(`${address}demo/`);
+    expect(await page.title()).toContain('A very long dog');
+    expect(await page.locator('main').evaluate((chat) => chat.scrollHeight > chat.clientHeight * 3)).toBe(true);
+  });
 });
 
 // Safari does not offer web pages in its share menu.

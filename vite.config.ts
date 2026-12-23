@@ -71,8 +71,9 @@ function offline(): Plugin {
         }
         for (const name of readdirSync('public').sort()) {
           if (name.startsWith('social')) continue;
-          hash.update(name).update(readFileSync(`public/${name}`));
-          files.push(name);
+          const isFolder = name === 'demo';
+          hash.update(name).update(readFileSync(`public/${name}${isFolder ? '/index.html' : ''}`));
+          files.push(isFolder ? `${name}/` : name);
         }
         const worker = bundle['sw.js'];
         if (worker?.type !== 'chunk' || worker.imports.length > 0) throw new Error('The service worker has to be one file of its own');
