@@ -54,7 +54,7 @@ Measured on test screens that played no part in the development:
 | Joins that you would be asked to check | 185, of which 175 were right | 30, all of them right | 39, of which 38 were right |
 | What stays beside the page, or above and below it, shown only once | | 258 of 258 | 563 of 632 |
 | Windows captured while somebody scrolls: pictures joined to within a pixel or two | | 894 of 913 | |
-| Handles of scroll bars found and painted over | | 939 of 980 | |
+| Handles of scroll bars found and painted over | | 609 of 621 | |
 | Everybody at once: profile pictures hidden | 5,447 of 5,447 | 4,623 of 4,623 | |
 | Everybody at once: names hidden, down to the last letter | 5,343 of 5,343 | 4,512 of 4,536 | |
 | The same with only one screenshot of a chat | 1,732 of 1,745 | 1,461 of 1,480 | |
@@ -69,7 +69,7 @@ Measured on test screens that played no part in the development:
 
 Most of this comes from generated screens: 480 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. For the third row, all of them were cut out twice, once around the content and once around the whole window, with every edge up to a dozen pixels of the page off each time.
 
-The windows that are captured are drawn, too: 114 of them, from a small messenger to a whole screen. They are scrolled in six ways, and seen as by computers that get between nine and thirty pictures of them a second. With a wheel, a touchpad or Page Down, also back and forth, not a row was lost. Pulling at the scroll bar can skip more than a screen at once, and that is missing afterwards. The other 19 are shown as a gap or as a join to check, and none of them as certain. The scroll bars come in seven looks, from Windows to a thin line above the content. Of 196 windows with one, 159 were clean to the last pixel afterwards, and 28 windows without one stayed as they were.
+The windows that are captured are drawn, too: 114 of them, from a small messenger to a whole screen. They are scrolled in six ways, and seen as by computers that get between nine and thirty pictures of them a second. With a wheel, a touchpad or Page Down, also back and forth, not a row was lost. Pulling at the scroll bar can skip more than a screen at once, and that is missing afterwards. The other 19 are shown as a gap or as a join to check, and none of them as certain. The scroll bars come in seven looks, from Windows to a thin line above the content, beside short and long pages, at the very top and at the end, and next to headers that stay where they are. Of 190 windows with one, 166 were clean to the last pixel afterwards, and 168 windows without one stayed as they were. On a phone, the handle is gone soon after somebody has scrolled. If only one screenshot shows it, it is sometimes left there, because it could be a part of the page.
 
 The chats in which everybody is hidden at once, 500 of them, are drawn after the looks of ten apps, and those looks were also there during development. The five other kinds were drawn when the search for names was finished, and nothing was adjusted to them: comments, a chat at work, a dark one, a forum, and one with a photo as wallpaper. Of the 24 names missed on computers, 22 are in a single chat that a messenger had shrunk until they were six pixels high, and so are all of the messages hidden by mistake. The names that are tapped look alike on purpose. On a computer, letters have fewer pixels, so they are mixed up more often there.
 

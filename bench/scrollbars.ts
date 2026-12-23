@@ -6,9 +6,10 @@
 import { isMainThread, parentPort } from 'node:worker_threads';
 import type { Browser } from 'playwright-core';
 import { Aligner } from '../src/core/layout.ts';
-import { buildPlan, type Plan } from '../src/core/plan.ts';
-import { areaAround, findMarks, measureThumb, type Thumb } from '../src/core/scrollbar.ts';
+import { buildPlan, type ByImage, type Plan } from '../src/core/plan.ts';
+import { findMarks } from '../src/core/scrollbar.ts';
 import { toStrip } from '../src/core/strip.ts';
+import { chooseThumbs, measureThumb, type Thumb } from '../src/core/thumb.ts';
 import type { Pixels } from '../src/core/types.ts';
 import { launch } from './browser.ts';
 import { readPng } from './png-read.ts';
@@ -44,6 +45,10 @@ const LOOKS: Record<string, string> = {
   none: '',
 };
 
+const DARK: Scenario[] = ['chat-dark', 'code'];
+/** These have more than one column, and make no sense in a narrow window. */
+const WIDE: Scenario[] = ['docs', 'split', 'files'];
+
 interface Job {
   scenario: Scenario;
   look: string;
@@ -51,6 +56,7 @@ interface Job {
 }
 
 interface Result extends Job {
+  /** Size of the window, and what is special about it. */
   size: string;
   joined: boolean;
   /** Pixels that differ from the picture without a scroll bar: before anything is done about it, and after. */
@@ -58,6 +64,7 @@ interface Result extends Job {
   after: number;
   /** Pixels that were the same before, and are not any more. */
   spoiled: number;
+  /** Screenshots on which the thumb was found, and those that show it. */
   thumbs: number;
   shots: number;
 }
@@ -83,56 +90,125 @@ function compose(images: Pixels[], plan: Plan): Uint8ClampedArray {
 }
 
 /** Some columns of a picture. */
-function crop({ width, height, data }: Pixels, { left, width: w }: { left: number; width: number }): Pixels {
+function crop({ width, height, data }: Pixels, left: number, w: number): Pixels {
   const out = new Uint8ClampedArray(w * height * 4);
   for (let y = 0; y < height; y++) out.set(data.subarray((y * width + left) * 4, (y * width + left + w) * 4), y * w * 4);
   return { width: w, height, data: out };
 }
 
+const differs = (a: Pixels['data'], b: Pixels['data'], p: number): boolean => Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]) > 12;
+
+function looksLike(a: Pixels, b: Pixels): boolean {
+  for (let p = 0; p < a.data.length; p += 4) if (differs(a.data, b.data, p)) return false;
+  return true;
+}
+
+/**
+ * At some sizes, a browser draws the edges of the whole scroll bar in another way as soon as the style
+ * changes. Such lines have nothing to do with the thumb, so they are made the same on both.
+ */
+function forgetLines(shots: Pixels[], clean: Pixels[]): void {
+  const [{ width, height }] = shots;
+  const [rows, columns] = [new Uint32Array(height), new Uint32Array(width)];
+  const maps = shots.map(({ data }, k) => {
+    const map = new Uint8Array(width * height);
+    for (let i = 0; i < map.length; i++) if (differs(data, clean[k].data, i * 4)) map[i] = 1;
+    return map;
+  });
+  for (const map of maps) {
+    for (let i = 0; i < map.length; i++) {
+      if (!map[i]) continue;
+      if (!map[i - width] && !map[i + width]) rows[Math.floor(i / width)]++;
+      if (!map[i - 1] && !map[i + 1]) columns[i % width]++;
+    }
+  }
+  for (const [k, map] of maps.entries()) {
+    for (let i = 0; i < map.length; i++) {
+      if (map[i] && (rows[Math.floor(i / width)] >= 8 || columns[i % width] >= 8)) clean[k].data.set(shots[k].data.subarray(i * 4, i * 4 + 4), i * 4);
+    }
+  }
+}
+
 async function evaluate(browser: Browser, { scenario, look, seed }: Job): Promise<Result> {
   const r = rng(seed * 5557 + SCENARIOS.indexOf(scenario) * 17 + Object.keys(LOOKS).indexOf(look));
-  const isWide = scenario === 'docs' || scenario === 'split' || scenario === 'files';
-  const devices = look === 'phone' ? PHONES : isWide ? WINDOWS.filter((w) => w.width >= 1000) : WINDOWS;
+  const devices = look === 'phone' ? PHONES : WIDE.includes(scenario) ? WINDOWS.filter((w) => w.width >= 1000) : WINDOWS;
   const { width, height, dpr } = devices[Math.floor(r() * devices.length)];
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
   const page = await context.newPage();
   await page.setContent(buildPage(scenario, seed + 700), { waitUntil: 'load' });
-  await page.addStyleTag({ content: `${LOOKS[look]}.nothumb #scroll::-webkit-scrollbar-thumb{background:none!important}.nothumb #bar{display:none!important}` });
+  // On a dark page, a thumb that lets the page through is light.
+  const style = DARK.includes(scenario) ? LOOKS[look].replace('rgba(0,0,0,', 'rgba(255,255,255,') : LOOKS[look];
+  await page.addStyleTag({ content: `${style}.nothumb #scroll::-webkit-scrollbar-thumb{background:none!important}.nothumb #bar{display:none!important}` });
   const pairs: Pixels[][] = [[], []];
-  let at = 60 + r() * 900;
-  for (let k = 0; k < 5; k++) {
+  const more = rng(seed * 77 + SCENARIOS.indexOf(scenario) * 5 + Object.keys(LOOKS).indexOf(look));
+  const steps = Array.from({ length: 1 + Math.floor(more() * 4) }, () => Math.round((height - 180) * (0.45 + r() * 0.4)));
+  const way = steps.reduce((sum, step) => sum + step, 0);
+  // Many begin at the very top of a page, or go on to its end. The thumb is right beside a bar then.
+  const place = more();
+  // The shorter a page is, the taller the thumb.
+  const isShort = more() < 0.5 && !WIDE.includes(scenario);
+  // The header of a page can stay where it is, too. The scroll bar is beside it, not below it.
+  const hasHeader = more() < 0.35;
+  let at = await page.evaluate(
+    ([place, way, isShort, hasHeader, isDark]) => {
+      const scroll = document.getElementById('scroll')!;
+      // A button floats above the page, but not above a scroll bar beside it.
+      for (const button of document.querySelectorAll<HTMLElement>('#screen > [style*="right:16px"]')) button.style.right = `${16 + scroll.offsetWidth - scroll.clientWidth}px`;
+      const start = place < 1 / 3 ? 0 : 60 + Math.round(place * 600);
+      if (isShort) {
+        const page = document.createElement('div');
+        page.append(...scroll.childNodes);
+        page.style.cssText = `height:${start + way + scroll.clientHeight + (place > 2 / 3 ? 0 : 200)}px;overflow:hidden`;
+        scroll.append(page);
+      }
+      if (hasHeader) {
+        const header = document.createElement('div');
+        header.textContent = 'Overview   Prices   Help';
+        header.style.cssText = `position:absolute;z-index:3;left:0;top:${scroll.offsetTop}px;width:${scroll.clientWidth}px;height:52px;padding:14px 20px;white-space:pre;border-bottom:1px solid #8884;background:${isDark ? '#22262b' : '#eef3fb'}`;
+        scroll.parentElement!.append(header);
+      }
+      return place > 2 / 3 ? Math.max(0, scroll.scrollHeight - scroll.clientHeight - way) : start;
+    },
+    [place, way, isShort, hasHeader, DARK.includes(scenario)] as const,
+  );
+  // On a phone, it is gone soon after somebody has scrolled.
+  const gone = [...steps, 0].map(() => look === 'phone' && more() < 0.4);
+  if (gone.every(Boolean)) gone[0] = false;
+  for (const [k, isGone] of gone.entries()) {
     await page.evaluate(
-      ([y, k, seed]) => {
+      ([y, k, seed, isGone]) => {
         const s = document.getElementById('scroll')!;
         s.scrollTop = y;
         (window as unknown as { step(n: number, s: number): void }).step(k, seed);
-        document.getElementById('bar')!.style.top = `${s.getBoundingClientRect().top + 4 + (s.scrollTop / s.scrollHeight) * (s.clientHeight - 90)}px`;
+        // It is as high as the part of the page that is visible, but not too small to be hit.
+        const room = s.clientHeight - 8;
+        const tall = Math.max(36, (room * s.clientHeight) / s.scrollHeight);
+        const { style } = document.getElementById('bar')!;
+        style.visibility = isGone ? 'hidden' : 'visible';
+        style.height = `${tall}px`;
+        style.top = `${s.getBoundingClientRect().top + 4 + (s.scrollTop / (s.scrollHeight - s.clientHeight)) * (room - tall)}px`;
       },
-      [Math.round(at * dpr) / dpr, k, seed],
+      [Math.round(at * dpr) / dpr, k, seed, isGone] as const,
     );
     for (const [n, list] of pairs.entries()) {
       await page.evaluate((isHidden) => document.documentElement.classList.toggle('nothumb', isHidden), n === 1);
       list.push(readPng(await page.screenshot()));
     }
-    at += (height - 180) * (0.45 + r() * 0.4);
+    at += steps[k] ?? 0;
   }
   await context.close();
   const [shots, clean] = pairs;
+  forgetLines(shots, clean);
+  const visible = shots.filter((shot, k) => !looksLike(shot, clean[k])).length;
   const strips = shots.map((s) => toStrip(s));
   const { order, joins, bars } = new Aligner(strips).arrange();
-  const thumbs: Record<number, Thumb> = {};
-  for (const [key, mark] of Object.entries(findMarks(strips, bars, joins))) {
-    const i = Number(key);
-    const area = areaAround(mark, strips[i].group, shots[i].width);
-    const thumb = measureThumb(crop(shots[i], area), area.left, mark, strips[i].group);
-    if (thumb) thumbs[i] = thumb;
-  }
+  const ways = Object.entries(findMarks(strips, bars, joins)).map(([i, marks]) => [i, measureThumb(marks, strips[Number(i)].group, shots[0].width, (left, w) => crop(shots[Number(i)], left, w))]);
+  const thumbs = chooseThumbs(Object.fromEntries(ways) as Record<number, Thumb[]>);
   const options = { topBar: true, bottomBar: true, marks: true, columns: true };
   const rows = Object.fromEntries(shots.map((s, i) => [i, s.height]));
-  const planFor = (found: Record<number, Thumb>): Plan => buildPlan(shots[0].width, rows, order, joins, bars, options, undefined, false, found);
+  const planFor = (found: ByImage<Thumb>): Plan => buildPlan(shots[0].width, rows, order, joins, bars, options, undefined, false, found);
   const [ideal, before, after] = [compose(clean, planFor({})), compose(shots, planFor({})), compose(shots, planFor(thumbs))];
   let [left, still, spoiled] = [0, 0, 0];
-  const differs = (a: Uint8ClampedArray, b: Uint8ClampedArray, p: number): boolean => Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]) > 12;
   for (let p = 0; p < ideal.length; p += 4) {
     const was = differs(before, ideal, p);
     const is = differs(after, ideal, p);
@@ -140,13 +216,15 @@ async function evaluate(browser: Browser, { scenario, look, seed }: Job): Promis
     if (is) still++;
     if (is && !was) spoiled++;
   }
-  return { scenario, look, seed, size: `${width}x${height}@${dpr}`, joined: joins.every((j) => j.confidence !== 'none'), before: left, after: still, spoiled, thumbs: Object.keys(thumbs).length, shots: shots.length };
+  return { scenario, look, seed, size: `${width}x${height}@${dpr}${place < 1 / 3 ? ' top' : place > 2 / 3 ? ' end' : ''}${isShort ? ' short' : ''}${hasHeader ? ' header' : ''}`, joined: joins.every((j) => j.confidence !== 'none'), before: left, after: still, spoiled, thumbs: Object.keys(thumbs).length, shots: visible };
 }
 
 if (isMainThread) {
   const [first = '1', last = '2', scenarios = SCENARIOS.filter((s) => !ACROSS.includes(s)).join(), looks = Object.keys(LOOKS).join()] = process.argv.slice(2).filter((a) => a !== '-v');
   const jobs: Job[] = [];
-  for (let seed = Number(first); seed <= Number(last); seed++) for (const scenario of scenarios.split(',') as Scenario[]) for (const look of looks.split(',')) jobs.push({ scenario, look, seed });
+  for (let seed = Number(first); seed <= Number(last); seed++) {
+    for (const scenario of scenarios.split(',') as Scenario[]) for (const look of looks.split(',')) if (look !== 'phone' || !WIDE.includes(scenario)) jobs.push({ scenario, look, seed });
+  }
   const started = Date.now();
   const results = await runPool<Job, Result>(import.meta.filename, jobs);
   const line = (name: string, list: Result[]): void => {
@@ -159,7 +237,7 @@ if (isMainThread) {
   console.log();
   line('all', results);
   console.log(`${((Date.now() - started) / 1000).toFixed(0)} s`);
-  if (process.argv.includes('-v')) for (const one of results) if ((one.after > 0 || (one.look === 'none' && one.thumbs > 0)) && one.joined) console.log(`  ${one.scenario} ${one.look} ${one.seed} ${one.size}: found ${one.thumbs}, left ${one.after - one.spoiled} of ${one.before}, spoiled ${one.spoiled}`);
+  if (process.argv.includes('-v')) for (const one of results) if ((one.after > 0 || (one.look === 'none' && one.thumbs > 0)) && one.joined) console.log(`  ${one.scenario} ${one.look} ${one.seed} ${one.size}: found ${one.thumbs} of ${one.shots}, left ${one.after - one.spoiled} of ${one.before}, spoiled ${one.spoiled}`);
 } else {
   const browser = launch(['--hide-scrollbars']);
   parentPort!.on('message', (job: Job) => void browser.then(async (one) => parentPort!.postMessage(await evaluate(one, job))));
