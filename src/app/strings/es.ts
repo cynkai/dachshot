@@ -173,6 +173,7 @@ export const es: Strings = {
   unchecked: (n) => (n === 1 ? 'Falta 1 unión por revisar.' : `Faltan ${n} uniones por revisar.`),
   look: 'Ver',
   messengerHint: 'Muchas apps de mensajería reducen las imágenes muy altas hasta que casi no se leen. Un PDF llega tal cual.',
+  star: 'Si te ha servido, una estrella en GitHub ayuda a otros a encontrar Dachshot.',
 
   unreadable: (n) => (n === 1 ? 'No se pudo abrir 1 archivo.' : `No se pudieron abrir ${n} archivos.`),
   noFrames: 'En esta grabación no se desplaza nada.',

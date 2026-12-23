@@ -1,6 +1,6 @@
 import { h, svg } from './dom.ts';
 
-const HEAD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 172">
+export const HEAD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 172">
   <path class="ear" d="M82 34C54 30 30 58 24 96c-4 28 4 54 24 55 20 1 34-24 40-60z"/>
   <path class="ear" d="M158 34c28-4 52 24 58 62 4 28-4 54-24 55-20 1-34-24-40-60z"/>
   <path class="fur" d="M120 16c-32 0-52 22-52 54 0 24 9 38 18 54 9 17 19 34 34 34s25-17 34-34c9-16 18-30 18-54 0-32-20-54-52-54z"/>
@@ -12,13 +12,13 @@ const HEAD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 172">
   <path class="line" d="M120 122v8m0 0c-3 7-13 8-16 1m16-1c3 7 13 8 16 1"/>
 </svg>`;
 
-const REAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 62">
+export const REAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 62">
   <path class="tail" d="M232-16c32 12 58-6 52-50"/>
   <path class="tan" d="M42 0h40v30c0 14-9 22-20 22s-20-8-20-22z"/><path class="tan" d="M158 0h40v30c0 14-9 22-20 22s-20-8-20-22z"/>
   <path class="line" d="M56 38v12m12-12v12M172 38v12m12-12v12"/>
 </svg>`;
 
-const PAW = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64"><path class="tan" d="M8 24C8 10 14 2 24 2s16 8 16 22v20c0 11-7 18-16 18S8 55 8 44z"/><path class="line" d="M18 46v13m12-13v13"/></svg>`;
+export const PAW = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 64"><path class="tan" d="M8 24C8 10 14 2 24 2s16 8 16 22v20c0 11-7 18-16 18S8 55 8 44z"/><path class="line" d="M18 46v13m12-13v13"/></svg>`;
 
 const TAIL = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -4 72 108"><path class="tail" d="M8 88C36 80 54 52 44 10"/></svg>`;
 

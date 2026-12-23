@@ -171,6 +171,7 @@ export const zhHant: Strings = {
   unchecked: (n) => `還有 ${n} 處接縫沒有確認。`,
   look: '去看看',
   messengerHint: '很長的圖片用通訊軟體傳送時，常會被縮小而變模糊。PDF 會原樣送達。',
+  star: '如果幫到了你，歡迎在 GitHub 上按個星星，讓更多人找到它。',
 
   unreadable: (n) => `有 ${n} 個檔案無法開啟。`,
   noFrames: '在這段螢幕錄影中找不到捲動的畫面。',

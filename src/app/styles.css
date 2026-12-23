@@ -1464,6 +1464,14 @@ progress {
   border-color: currentColor;
 }
 
+.thanks a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: 44px;
+  color: inherit;
+}
+
 /* Messages */
 
 .toasts {

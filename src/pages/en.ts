@@ -22,6 +22,7 @@ export const en: PageText = {
     ['Does it work for wide tables and calendars?', 'Yes. Swipe to the side while you take the screenshots, and they are joined from left to right. Pictures that have nothing in common can be put side by side, too.'],
     ['Can I cut the screenshots out by hand on a computer?', 'Yes. It does not matter if the rectangle is a little wider or further to the left every time. Dachshot lines the pictures up and keeps what all of them show. Only the zoom has to stay the same.'],
     ['Why is a long picture blurry in a messenger?', 'Many messengers shrink tall pictures. Send a PDF instead, or save the result as several pictures.'],
+    ['Can I photograph a whole web page from the terminal?', 'Yes. Dachshot is also a command for Node. It opens the page in your Chrome, scrolls to the end, even if only a chat inside of the page scrolls, and saves one long picture. It does the same with Android apps, and shows AI agents the whole page. You find it at github.com/cynkai/dachshot.'],
     ['Where does it work?', 'On an iPhone or iPad with iOS 16.4 or newer, on Android phones, and on computers with an up-to-date browser. Add it to your home screen, and it works without internet too. On Android, you can then share screenshots to it right from your gallery.'],
   ],
 };

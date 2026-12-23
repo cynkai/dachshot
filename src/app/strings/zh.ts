@@ -171,6 +171,7 @@ export const zh: Strings = {
   unchecked: (n) => `还有 ${n} 处接缝没有确认。`,
   look: '去看看',
   messengerHint: '很长的图片用聊天软件发送时，常会被缩小而变模糊。PDF 会原样送达。',
+  star: '如果帮到了你，欢迎在 GitHub 上点个星，让更多人找到它。',
 
   unreadable: (n) => `有 ${n} 个文件无法打开。`,
   noFrames: '没有在这段录屏中找到滚动画面。',

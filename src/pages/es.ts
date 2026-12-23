@@ -22,6 +22,7 @@ export const es: PageText = {
     ['¿Sirve para tablas anchas y calendarios?', 'Sí. Desplázate hacia un lado mientras haces las capturas y se unirán de izquierda a derecha. También puedes poner una al lado de otra imágenes que no tengan nada en común.'],
     ['¿Puedo recortar las capturas a mano en el ordenador?', 'Sí. No importa que el recorte sea cada vez un poco más ancho o esté un poco más a la izquierda. Dachshot las alinea y conserva lo que muestran todas. Solo el zoom debe ser siempre el mismo.'],
     ['¿Por qué una imagen larga se ve borrosa en WhatsApp?', 'Muchas apps de mensajería reducen las imágenes altas. Envía un PDF, o guarda el resultado en varias imágenes.'],
+    ['¿Puedo capturar una página web entera desde la terminal?', 'Sí. Dachshot también es un comando para Node. Abre la página en tu Chrome, la recorre hasta el final, aunque solo se desplace un chat dentro de ella, y guarda una sola imagen larga. Hace lo mismo con las apps de Android, y muestra la página entera a los agentes de IA. Está en github.com/cynkai/dachshot.'],
     ['¿Dónde funciona?', 'En iPhone y iPad con iOS 16.4 o posterior, en móviles Android y en ordenadores con un navegador actualizado. Añádela a la pantalla de inicio y funcionará también sin internet. En Android, además, podrás compartir capturas con ella desde la galería.'],
   ],
 };

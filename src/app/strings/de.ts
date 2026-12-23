@@ -173,6 +173,7 @@ export const de: Strings = {
   unchecked: (n) => `${many(n, 'Übergang ist', 'Übergänge sind')} noch nicht geprüft.`,
   look: 'Ansehen',
   messengerHint: 'Viele Messenger verkleinern hohe Bilder, bis man sie kaum lesen kann. Ein PDF kommt unverändert an.',
+  star: 'Wenn Dachshot geholfen hat: Ein Stern auf GitHub hilft anderen, es zu finden.',
 
   unreadable: (n) => `${many(n, 'Datei konnte', 'Dateien konnten')} nicht geöffnet werden.`,
   noFrames: 'In dieser Aufnahme wurde nicht gescrollt.',

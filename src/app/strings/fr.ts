@@ -173,6 +173,7 @@ export const fr: Strings = {
   unchecked: (n) => (n === 1 ? 'Il reste 1 raccord à vérifier.' : `Il reste ${n} raccords à vérifier.`),
   look: 'Voir',
   messengerHint: 'Beaucoup de messageries réduisent les images très hautes au point de les rendre illisibles. Un PDF arrive tel quel.',
+  star: 'Si Dachshot vous a aidé, une étoile sur GitHub aide les autres à le trouver.',
 
   unreadable: (n) => (n === 1 ? '1 fichier n’a pas pu être ouvert.' : `${n} fichiers n’ont pas pu être ouverts.`),
   noFrames: 'Rien ne défile dans cet enregistrement.',

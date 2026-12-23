@@ -171,6 +171,7 @@ export const ko: Strings = {
   unchecked: (n) => `아직 확인하지 않은 이음새가 ${n}곳 있습니다.`,
   look: '보러 가기',
   messengerHint: '메신저로 보내면 긴 사진은 작아져서 흐려질 수 있습니다. PDF는 그대로 갑니다.',
+  star: '도움이 되었다면 GitHub에 별을 남겨 주세요. 다른 사람이 찾는 데 도움이 됩니다.',
 
   unreadable: (n) => `파일 ${n}개를 열 수 없습니다.`,
   noFrames: '이 영상에서 스크롤하는 장면을 찾지 못했습니다.',

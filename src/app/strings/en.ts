@@ -182,6 +182,7 @@ export const en = {
   unchecked: (n: number) => `${many(n, 'join has', 'joins have')} not been checked yet.`,
   look: 'Take a look',
   messengerHint: 'Many messengers shrink tall pictures until they are hard to read. A PDF arrives as it is.',
+  star: 'If Dachshot helped, a star on GitHub helps others to find it.',
 
   unreadable: (n: number) => `${many(n, 'file', 'files')} could not be opened.`,
   noFrames: 'No scrolling was found in this recording.',

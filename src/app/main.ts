@@ -1,4 +1,5 @@
 import './styles.css';
+import { SOURCE } from '../about.ts';
 import { App } from './app.ts';
 import { LOGO } from './dog.ts';
 import { button, h, icon, svg } from './dom.ts';
@@ -6,8 +7,6 @@ import { watchInstall } from './install.ts';
 import { takeShared } from '../offline/shared.ts';
 import { detectLanguage, type Language, language, languageFor, LANGUAGES, rememberLanguage, t, useLanguage } from './language.ts';
 import { toast } from './toast.ts';
-
-const SOURCE = 'https://github.com/cynkai/dachshot';
 
 function isSupported(): boolean {
   return 'CompressionStream' in window && 'OffscreenCanvas' in window && 'throwIfAborted' in AbortSignal.prototype && CSS.supports('selector(:has(a))');

@@ -1,3 +1,4 @@
+import { SOURCE } from '../about.ts';
 import { type Language, LANGUAGES } from '../app/language.ts';
 import { de } from './de.ts';
 import { en } from './en.ts';
@@ -31,6 +32,9 @@ export const folderOf = (code: Language): string => (code === 'en' ? '' : `${cod
 
 const escape = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 
+/** Where a text names the repository, one can go there. */
+const withLink = (text: string): string => text.replace(SOURCE.replace('https://', ''), `<a href="${SOURCE}">$&</a>`);
+
 /** The picture that messengers and other pages show with a link. */
 export const pictureOf = (code: Language): string => (code === 'en' ? 'social.png' : `social-${code}.png`);
 
@@ -57,7 +61,7 @@ export function renderPage(template: string, code: Language): string {
     operatingSystem: 'Any',
     offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
     license: 'https://opensource.org/license/mit',
-    sameAs: 'https://github.com/cynkai/dachshot',
+    sameAs: SOURCE,
   };
   const head = [
     `<title>${escape(title)}</title>`,
@@ -77,7 +81,7 @@ export function renderPage(template: string, code: Language): string {
     `<h2>${escape(how)}</h2>`,
     `<ol class="steps">${steps.map(([name, text]) => `<li><h3>${escape(name)}</h3><p>${escape(text)}</p></li>`).join('')}</ol>`,
     `<h2>${escape(questions)}</h2>`,
-    ...answers.map(([question, answer]) => `<details><summary>${escape(question)}</summary><p>${escape(answer)}</p></details>`),
+    ...answers.map(([question, answer]) => `<details><summary>${escape(question)}</summary><p>${withLink(escape(answer))}</p></details>`),
     `<nav>${CODES.map((other) => `<a href="${root}${folderOf(other)}${other === 'en' ? '?lang=en' : ''}" hreflang="${LANGUAGES[other].tag}" lang="${LANGUAGES[other].tag}">${LANGUAGES[other].name}</a>`).join('')}</nav>`,
     '</section>',
   ];

@@ -1,3 +1,4 @@
+import { SOURCE } from '../about.ts';
 import type { Saved, SaveRequest } from '../worker/protocol.ts';
 import type { App } from './app.ts';
 import { button, h, icon, openDialog } from './dom.ts';
@@ -105,7 +106,7 @@ export function openSaveDialog(app: App): void {
     const canShare = files.length > 0 && navigator.canShare?.({ files });
     const touch = matchMedia('(pointer: coarse)').matches;
     const canCopy = choice.format === 'png' && files.length <= 1 && 'ClipboardItem' in window && Boolean(navigator.clipboard?.write as unknown);
-    const share = canShare && button(t.share, { icon: 'share', class: touch ? 'primary' : '', onclick: () => void navigator.share({ files }).catch(ignoreAbort) });
+    const share = canShare && button(t.share, { icon: 'share', class: touch ? 'primary' : '', onclick: () => void navigator.share({ files }).then(thank, ignoreAbort) });
     const download = button(t.download, { icon: 'save', class: touch && canShare ? '' : 'primary', disabled: !saved, onclick: () => saveFile() });
     const copy = canCopy && button(t.copy, { icon: 'copy', disabled: !saved, onclick: () => void copyImage() });
     actions.replaceChildren(...[copy, touch ? download : share, touch ? share : download].filter((n): n is HTMLButtonElement => Boolean(n)));
@@ -118,6 +119,13 @@ export function openSaveDialog(app: App): void {
     h('a', { href: url, download: name }).click();
     // Safari may still be reading a large file after the dialog has been closed.
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    thank();
+  }
+
+  /** One quiet line, once somebody has what they came for. */
+  function thank(): void {
+    if (state.querySelector('.thanks')) return;
+    state.append(h('p', { class: 'hint thanks' }, h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, icon('star'), h('span', {}, t.star))));
   }
 
   async function copyImage(): Promise<void> {
@@ -125,6 +133,7 @@ export function openSaveDialog(app: App): void {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': saved.files[0].blob })]);
       toast(t.copied);
+      thank();
     } catch {
       toast(t.failed);
     }

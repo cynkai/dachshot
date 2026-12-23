@@ -22,6 +22,7 @@ export const de: PageText = {
     ['Geht das auch mit breiten Tabellen und Kalendern?', 'Ja. Wische zur Seite, während du die Screenshots machst, dann werden sie von links nach rechts verbunden. Auch Bilder, die nichts gemeinsam haben, lassen sich nebeneinanderlegen.'],
     ['Kann ich die Screenshots am Computer von Hand ausschneiden?', 'Ja. Es macht nichts, wenn der Ausschnitt jedes Mal etwas breiter ist oder weiter links liegt. Dachshot richtet die Bilder aneinander aus und behält, was alle zeigen. Nur der Zoom muss gleich bleiben.'],
     ['Warum ist ein langes Bild im Messenger unscharf?', 'Viele Messenger verkleinern hohe Bilder. Schick ein PDF, oder sichere das Ergebnis als mehrere Bilder.'],
+    ['Kann ich eine ganze Webseite vom Terminal aus aufnehmen?', 'Ja. Dachshot ist auch ein Befehl für Node. Er öffnet die Seite in deinem Chrome, scrollt bis zum Ende, auch wenn nur ein Chat in der Seite scrollt, und sichert ein einziges langes Bild. Das geht genauso mit Android-Apps, und KI-Agenten sehen damit die ganze Seite. Du findest ihn unter github.com/cynkai/dachshot.'],
     ['Wo läuft es?', 'Auf iPhone und iPad ab iOS 16.4, auf Android-Handys und auf Computern mit einem aktuellen Browser. Vom Home-Bildschirm aus funktioniert es auch ohne Internet. Auf Android kannst du Screenshots dann direkt aus der Galerie teilen.'],
   ],
 };

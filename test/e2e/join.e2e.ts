@@ -1,6 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { readPng } from '../../bench/png-read.ts';
+import { readPng } from '../../src/node/png.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { blank, checklist, fill, line, numbered, page as makePage, random, screen } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, size, type Upload, useBrowser } from './app.ts';
@@ -34,9 +34,12 @@ describe('joining', () => {
     expect(await page.textContent('.words h1')).toBe('5 screenshots joined');
     expect(await page.textContent('.facts')).toBe('Every join is certain.');
     await openSave(page);
+    expect(await page.locator('.thanks').count()).toBe(0);
     const { name, bytes } = await download(page);
     expect(name).toMatch(/^dachshot-\d{8}-\d{4}\.png$/);
     expect(differs(readPng(bytes), expected(content, 0, 2050))).toBe(0);
+    // Only now does it ask for something, too.
+    expect(await page.locator('.thanks a').getAttribute('href')).toBe('https://github.com/cynkai/dachshot');
   });
 
   it('makes files of every kind, without ever using a large canvas', async () => {

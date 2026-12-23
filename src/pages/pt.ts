@@ -22,6 +22,7 @@ export const pt: PageText = {
     ['Funciona com tabelas largas e calendários?', 'Sim. Role para o lado enquanto faz as capturas, e elas são unidas da esquerda para a direita. Também dá para colocar lado a lado imagens que não têm nada em comum.'],
     ['Posso recortar as capturas à mão no computador?', 'Sim. Não faz mal se o recorte ficar cada vez um pouco mais largo ou mais para o lado. O Dachshot alinha as imagens e mantém o que todas mostram. Só o zoom precisa ser sempre o mesmo.'],
     ['Por que uma imagem longa fica borrada no WhatsApp?', 'Muitos aplicativos de mensagem reduzem imagens altas. Envie um PDF ou salve o resultado em várias imagens.'],
+    ['Dá para capturar uma página web inteira pelo terminal?', 'Sim. O Dachshot também é um comando para Node. Ele abre a página no seu Chrome, rola até o fim, mesmo que só uma conversa dentro da página role, e salva uma única imagem longa. Faz o mesmo com aplicativos Android e mostra a página inteira a agentes de IA. Está em github.com/cynkai/dachshot.'],
     ['Onde funciona?', 'No iPhone e no iPad com iOS 16.4 ou mais recente, em celulares Android e em computadores com um navegador atualizado. Adicione à tela de início e funciona até sem internet. No Android, você também pode compartilhar capturas com ela direto da galeria.'],
   ],
 };
