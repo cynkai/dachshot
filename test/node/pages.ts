@@ -1,0 +1,96 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { rowsPage } from './rows.ts';
+
+/** Pages on which it is easy to miss something. Every one of them has as many rows, unless its name says something else. */
+export const ROWS = 60;
+/** A messenger: a list of chats, a title, messages that scroll by themselves, and a field to write in. */
+const messenger = (rows: string): string => `<nav>Chats</nav><section><h1>Mina</h1><main>${rows}</main><form>Write a message</form></section>`;
+const MESSENGER = 'body{display:flex;height:100vh}nav{width:220px;background:#dde3ea;padding:16px}section{flex:1;display:flex;flex-direction:column}h1{margin:0;font-size:18px;padding:14px;border-bottom:1px solid #ccd}main{flex:1;overflow-y:auto}form{padding:14px;border-top:1px solid #ccd}';
+
+/** Only draws the rows that can be seen, as long lists do. */
+const VIRTUAL = `<script>
+const list = document.querySelector('main');
+const rows = [...list.children];
+const space = document.createElement('div');
+space.style.cssText = 'position:relative;height:' + rows.length * 64 + 'px';
+list.replaceChildren(space);
+const draw = () => space.replaceChildren(...rows.filter((row, k) => {
+  row.style.cssText = 'position:absolute;left:0;right:0;top:' + k * 64 + 'px;background:' + (k % 2 ? '#eef2f7' : '#fff');
+  return k * 64 > list.scrollTop - 64 && k * 64 < list.scrollTop + list.clientHeight;
+}));
+list.addEventListener('scroll', draw);
+draw();
+</script>`;
+
+/** Gets another ten rows whenever somebody comes near the end, until there are sixty. */
+const ENDLESS = `<script>
+const rows = [...document.querySelectorAll('.row')];
+for (const row of rows.slice(20)) row.remove();
+let there = 20;
+addEventListener('scroll', () => {
+  if (there < rows.length && scrollY + innerHeight > document.documentElement.scrollHeight - 100) document.body.append(...rows.slice(there, (there += 10)));
+});
+</script>`;
+
+/** The same, but they come from somewhere else, and that takes a while. */
+const FEED = `<div id="end">Loading</div><script>
+const rows = [...document.querySelectorAll('.row')];
+for (const row of rows.slice(20)) row.remove();
+let there = 20;
+new IntersectionObserver(async ([{ isIntersecting }]) => {
+  if (!isIntersecting || there >= rows.length) return;
+  await fetch('/slow');
+  document.querySelector('#end').before(...rows.slice(there, (there += 20)));
+  if (there >= rows.length) document.querySelector('#end').remove();
+}).observe(document.querySelector('#end'));
+</script>`;
+
+/** A documentation: a header, a menu that stays on one side, and a list of headings on the other one, where the one that is read is marked. */
+const documentation = (rows: string): string => `<header>Docs</header><div class="all"><nav>${'<p>Page</p>'.repeat(40)}</nav><main>${rows}</main><aside>${'<p>Heading</p>'.repeat(12)}</aside></div><footer>The end</footer>
+<script>addEventListener('scroll', () => { for (const [k, p] of [...document.querySelectorAll('aside p')].entries()) p.className = k === Math.floor(scrollY / 300) ? 'here' : ''; });</script>`;
+const DOCUMENTATION = `header{position:fixed;inset:0 0 auto;height:60px;background:rgb(1,2,3);color:#fff}.all{display:flex;padding-top:60px}main{flex:1}
+nav,aside{position:sticky;top:60px;width:200px;height:calc(100vh - 60px);overflow:hidden;background:rgb(200,220,240)}aside{background:rgb(240,220,200)}aside .here{background:#fa0}footer{height:300px;background:#444}`;
+
+export const PAGES: Record<string, string> = {
+  members: rowsPage(20),
+  plain: rowsPage(ROWS),
+  docs: rowsPage(ROWS, 64, documentation, DOCUMENTATION),
+  // It gets lower as soon as somebody scrolls, and so everything else goes up without being scrolled.
+  pinned: rowsPage(ROWS, 64, (rows) => `<header>A header</header>${rows}<script>addEventListener('scroll', () => { document.querySelector('header').className = scrollY > 0 ? 'low' : ''; });</script>`, 'header{position:sticky;top:0;height:120px;background:#246;color:#fff}.low{height:50px}'),
+  feed: rowsPage(ROWS, 64, (rows) => rows + FEED),
+  // One comes to rest at the top, and the next one is further down than the window is high.
+  snap: rowsPage(ROWS, 64, (rows) => rows, 'html{scroll-snap-type:y mandatory}.row:nth-child(13n+1){scroll-snap-align:start}'),
+  fading: rowsPage(ROWS, 64, (rows) => `${rows}<script>const seen = new IntersectionObserver((all) => { for (const { target, isIntersecting } of all) target.classList.toggle('in', isIntersecting); }); for (const row of document.querySelectorAll('.row')) seen.observe(row);</script>`, '.row{opacity:0;transition:opacity 1s .3s}.row.in{opacity:1}'),
+  never: rowsPage(ROWS, 64, (rows) => `<img src="/silence" alt="">${rows}<script>fetch('/silence'); addEventListener('scroll', () => { fetch('/silence'); });</script>`),
+  overlaid: rowsPage(ROWS, 64, (rows) => `${messenger(rows + '<div style="height:360px"></div>')}<aside>We use cookies</aside>`, `${MESSENGER}aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px}`),
+  sticky: rowsPage(ROWS, 64, (rows) => `<header>A header that stays</header>${rows}<footer>And a footer</footer>`, 'header,footer{position:sticky;top:0;background:#246;color:#fff;padding:18px}footer{top:auto;bottom:0;background:#642}'),
+  messenger: rowsPage(ROWS, 64, messenger, MESSENGER),
+  virtual: rowsPage(ROWS, 64, (rows) => messenger(rows) + VIRTUAL, MESSENGER),
+  endless: rowsPage(ROWS, 64, (rows) => rows + ENDLESS),
+  late: rowsPage(ROWS, 64, (rows) => `<img src="/picture.svg" alt="" style="display:block">${rows}`),
+  banner: rowsPage(ROWS, 64, (rows) => `${rows}<aside>We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px;transition:all 1s}'),
+  short: rowsPage(3),
+  // Without this, a phone shows it as small as a computer would.
+  wide: rowsPage(ROWS).replace(/<meta name="viewport"[^>]*>/, ''),
+};
+
+/** Serves them, each at an address of its own. */
+export async function servePages(): Promise<{ address: (name: string) => string; stop: () => void }> {
+  const server = createServer((request, answer) => {
+    const name = request.url!.slice(1);
+    if (name === 'silence') return;
+    // Only somebody who is signed in gets to see it.
+    if (name === 'members' && request.headers.cookie !== 'session=a=b') return answer.writeHead(403).end('Sign in');
+    if (name === 'slow') setTimeout(() => answer.end('There'), 500);
+    else if (name === 'picture.svg') setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), 700);
+    else answer.setHeader('content-type', 'text/html').writeHead(PAGES[name] ? 200 : 404).end(PAGES[name]);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const stop = (): void => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { address: (name) => `http://127.0.0.1:${port}/${name}`, stop };
+}

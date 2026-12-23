@@ -1,0 +1,127 @@
+import type { CaptureOptions } from './capture.ts';
+import { Chrome } from './chrome.ts';
+import { type Inside, inside, type Place, type Settled } from './inside.ts';
+import { type LongImage, type Shot, stitchShots } from './stitch.ts';
+import { sleep, Traffic } from './traffic.ts';
+
+/** A page that is already open, such as one of Playwright or Puppeteer. */
+export interface OpenPage {
+  evaluate(script: string): Promise<unknown>;
+  screenshot(): Promise<Uint8Array>;
+  /** Tells about requests. With that, it is known what is still on its way. */
+  on?(event: string, listener: (request: any) => void): unknown;
+  off?(event: string, listener: (request: any) => void): unknown;
+}
+
+export interface OpenPageOptions extends Omit<CaptureOptions, 'direction' | 'fromTop' | 'patience'> {
+  /** A CSS selector for what scrolls. Without it, that is the page, or else the largest part of it that does. */
+  scroller?: string;
+  /** A CSS selector for what should not be in the picture, such as a banner about cookies. */
+  hide?: string;
+  /** Milliseconds to wait before the first screenshot. */
+  wait?: number;
+}
+
+export interface PageOptions extends OpenPageOptions {
+  /** Size of the window, in pixels of the page. 1280 x 800 unless you say otherwise. */
+  width?: number;
+  height?: number;
+  /** Pixels of the picture for one of the page. */
+  scale?: number;
+  /** Shows the page as a phone does. */
+  phone?: boolean;
+  dark?: boolean;
+  /** Only the site itself gets them. */
+  cookies?: Record<string, string>;
+}
+
+const COMPUTER = { width: 1280, height: 800, scale: 1 };
+const PHONE = { width: 390, height: 844, scale: 3 };
+/** How far the page goes on from one screenshot to the next, as a part of what can be seen of it. */
+const STEP = 0.7;
+
+/**
+ * Takes a screenshot of a whole web page. For an address, that is done with the Chrome that is installed on this
+ * computer. It scrolls like a person does. So it also gets what scrolls inside of a page, such as a chat, and
+ * lists that only draw the lines that can be seen.
+ */
+export function capturePage(page: OpenPage, options?: OpenPageOptions): Promise<LongImage>;
+export function capturePage(address: string | URL, options?: PageOptions): Promise<LongImage>;
+export async function capturePage(page: string | URL | OpenPage, options: PageOptions = {}): Promise<LongImage> {
+  const { width, height, scale, phone = false, dark = false, cookies = {}, ...rest } = options;
+  if (typeof page !== 'string' && !(page instanceof URL)) {
+    const [given] = (['width', 'height', 'scale', 'phone', 'dark', 'cookies'] as const).filter((name) => options[name] !== undefined);
+    if (given) throw new TypeError(`${given} is for an address. This page is already open`);
+    return watched(page, rest);
+  }
+  const usual = phone ? PHONE : COMPUTER;
+  const chrome = new Chrome();
+  try {
+    const tab = await chrome.open({ width: width ?? usual.width, height: height ?? usual.height, scale: scale ?? usual.scale, phone, dark });
+    await tab.go(String(page), cookies);
+    return await photograph(tab, tab.traffic, rest);
+  } finally {
+    await chrome.stop();
+  }
+}
+
+async function watched(page: OpenPage, options: OpenPageOptions): Promise<LongImage> {
+  const traffic = new Traffic();
+  const begin = (request: { resourceType(): string }): void => traffic.begin(request, request.resourceType());
+  const end = (request: unknown): void => traffic.end(request);
+  const events = [['request', begin], ['requestfinished', end], ['requestfailed', end]] as const;
+  for (const [event, listener] of events) page.on?.(event, listener);
+  try {
+    return await photograph(page, traffic, options);
+  } finally {
+    for (const [event, listener] of events) page.off?.(event, listener);
+  }
+}
+
+/** Where a page keeps what it is asked for here. */
+const TOOLS = `globalThis[Symbol.for('dachshot')]`;
+
+async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOptions): Promise<LongImage> {
+  const { most = 50, wait = 0, onScreenshot = () => {}, onProgress = () => {}, scroller = null, hide = null, signal, ...rest } = options;
+  await sleep(wait);
+  const isFound = await page.evaluate(`(${TOOLS} = (${inside})(${JSON.stringify(scroller)}, ${JSON.stringify(hide)})) !== null`);
+  if (!isFound) throw new Error(`Nothing on the page fits ${scroller}`);
+  const ask = (what: keyof Inside, ...values: (number | boolean)[]): Promise<any> => page.evaluate(`${TOOLS}.${what}(${values.join()})`);
+  const move = (y: number): Promise<Place> => ask('move', y);
+  const settle = (isFirst: boolean, isEnough: boolean): Promise<Settled> => ask('settle', isFirst, isEnough);
+  const shots: Shot[] = [];
+  try {
+    // Pictures further down are only loaded on the way there, and would push everything along later on.
+    let place = await move(0);
+    for (let k = 1; k < most; k++) {
+      signal?.throwIfAborted();
+      await traffic.rest();
+      const { isLast, share } = await settle(true, true);
+      if (isLast) break;
+      onProgress(Math.max(share, k / most) * 0.2);
+      place = await move(place.y + place.view * STEP);
+    }
+    place = await move(0);
+    await traffic.rest(200, true);
+    // How far it is to the first screenshot. Wherever that is not certain, a new stretch begins.
+    let [stretch, far] = [0, 0];
+    for (;;) {
+      signal?.throwIfAborted();
+      await traffic.rest();
+      const { isLast, below, share, pixels } = await settle(shots.length === 0, shots.length === most - 1);
+      shots.push({ screenshot: await page.screenshot(), landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, ...(below !== null && { below: below * pixels }) });
+      onScreenshot(shots.length);
+      onProgress(0.2 + 0.4 * Math.max(share, shots.length / most));
+      if (isLast || shots.length >= most) break;
+      const before = place.y;
+      place = await move(place.y + place.view * STEP);
+      if (place.y <= before) break;
+      if (place.moved === null) stretch++;
+      far += place.moved ?? place.y - before;
+    }
+  } finally {
+    // If the page is gone, there is nothing to put back.
+    await page.evaluate(`${TOOLS}.restore(), delete ${TOOLS}`).catch(() => {});
+  }
+  return stitchShots(shots, { ...rest, signal, direction: 'down', onProgress: (share) => onProgress(0.6 + share * 0.4) });
+}

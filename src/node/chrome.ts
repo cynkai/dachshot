@@ -1,0 +1,205 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import type { Readable, Writable } from 'node:stream';
+import type { OpenPage } from './page.ts';
+import { sleep, Traffic } from './traffic.ts';
+
+/** Milliseconds that a page gets to load. If nothing has come for the shorter time, the rest of it will not come either. */
+const LOAD = 30_000;
+const STUCK = 3000;
+/** Milliseconds in which nothing may come in any more before a page counts as loaded. */
+const QUIET = 400;
+
+/** Finds Chrome, or another browser of its kind. Those that belong to tests come last. */
+export function findChrome(env = process.env): string {
+  if (env.CHROME_PATH) {
+    if (existsSync(env.CHROME_PATH)) return env.CHROME_PATH;
+    throw new Error(`There is nothing at CHROME_PATH: ${env.CHROME_PATH}`);
+  }
+  const found = places(env).find((file) => existsSync(file)) ?? downloaded(env);
+  if (!found) throw new Error('No Chrome, Chromium, Edge or Brave was found. If there is one, say where: CHROME_PATH=/path/to/chrome');
+  return found;
+}
+
+function places(env: NodeJS.ProcessEnv): string[] {
+  if (process.platform === 'darwin') {
+    const folders = ['/Applications', join(homedir(), 'Applications')];
+    return ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser'].flatMap((name) => folders.map((folder) => join(folder, `${name}.app`, 'Contents/MacOS', name)));
+  }
+  if (process.platform === 'win32') {
+    const folders = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter((folder) => folder !== undefined);
+    return ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe', 'BraveSoftware/Brave-Browser/Application/brave.exe'].flatMap((name) => folders.map((folder) => join(folder, name)));
+  }
+  const folders = (env.PATH ?? '').split(delimiter).filter((folder) => folder);
+  return ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser'].flatMap((name) => folders.map((folder) => join(folder, name)));
+}
+
+/** The newest browser that Playwright or Puppeteer has downloaded. */
+export function downloaded(env: NodeJS.ProcessEnv): string | undefined {
+  const home = homedir();
+  const caches = process.platform === 'darwin' ? join(home, 'Library/Caches') : process.platform === 'win32' ? (env.LOCALAPPDATA ?? home) : join(home, '.cache');
+  const inside = (folder: string, fits: RegExp): string[] => {
+    const names = existsSync(folder) ? readdirSync(folder).filter((name) => fits.test(name)) : [];
+    return names.sort(new Intl.Collator('en', { numeric: true }).compare).reverse().map((name) => join(folder, name));
+  };
+  const versions = [
+    ...inside(env.PLAYWRIGHT_BROWSERS_PATH || join(caches, 'ms-playwright'), /^chromium(_headless_shell)?-\d/),
+    ...inside(env.PUPPETEER_CACHE_DIR || join(home, '.cache/puppeteer'), /^chrome/).flatMap((folder) => inside(folder, /\d/)),
+  ];
+  for (const folder of versions.flatMap((version) => inside(version, /^chrome-/))) {
+    const [app] = inside(folder, /\.app$/).flatMap((name) => inside(join(name, 'Contents/MacOS'), /^\w/));
+    const [program] = inside(folder, /^(chrome|chrome-headless-shell|headless_shell)(\.exe)?$/);
+    if (app ?? program) return app ?? program;
+  }
+}
+
+export type Answer = Record<string, any>;
+
+/** What a page looks like: its size, how many pixels of the picture each of its own has, and who seems to look at it. */
+export interface Look {
+  width: number;
+  height: number;
+  scale: number;
+  phone: boolean;
+  dark: boolean;
+}
+
+/** A Chrome without a window, and with nothing that belongs to anybody: no cookies, no history. It is talked to through a pipe, so no other program can. */
+export class Chrome {
+  private readonly process: ChildProcess;
+  private readonly folder: string;
+  private readonly waiting = new Map<number, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>();
+  private readonly listeners = new Set<(method: string, params: Answer) => void>();
+  private last = 0;
+  private said = '';
+  private hasQuit = false;
+
+  constructor(program = findChrome()) {
+    this.folder = mkdtempSync(join(tmpdir(), 'dachshot-'));
+    const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${this.folder}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--hide-scrollbars', '--mute-audio', '--password-store=basic', '--use-mock-keychain', 'about:blank'];
+    // As root, as in most containers, it does not start with its sandbox.
+    if (process.getuid?.() === 0 || process.env.DACHSHOT_NO_SANDBOX) args.unshift('--no-sandbox');
+    this.process = spawn(program, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true });
+    this.process.stderr!.on('data', (text: Buffer) => {
+      this.said = (this.said + text.toString()).slice(-2000);
+    });
+    this.process.once('error', (error) => this.quit(error.message));
+    this.process.once('exit', () => this.quit(/No usable sandbox/.test(this.said) ? 'It cannot lock pages in here. If you trust the page: DACHSHOT_NO_SANDBOX=1' : (this.said.trim().split('\n').at(-1) ?? '')));
+    (this.process.stdio[3] as Writable).on('error', () => {});
+    let rest = '';
+    const decoder = new TextDecoder();
+    (this.process.stdio[4] as Readable).on('data', (chunk: Buffer) => {
+      const messages = (rest + decoder.decode(chunk, { stream: true })).split('\0');
+      rest = messages.pop()!;
+      for (const message of messages) this.take(JSON.parse(message));
+    });
+  }
+
+  private take({ id, result, error, method, params }: Answer): void {
+    if (id === undefined) for (const listener of this.listeners) listener(method, params);
+    else if (error) this.waiting.get(id)?.reject(new Error(error.message));
+    else this.waiting.get(id)?.resolve(result);
+    this.waiting.delete(id);
+  }
+
+  private quit(why: string): void {
+    this.hasQuit = true;
+    for (const { reject } of this.waiting.values()) reject(new Error(`Chrome has quit. ${why}`.trim()));
+    this.waiting.clear();
+  }
+
+  send(method: string, params: Answer = {}, session?: string): Promise<Answer> {
+    if (this.hasQuit) return Promise.reject(new Error('Chrome has quit'));
+    const id = ++this.last;
+    (this.process.stdio[3] as Writable).write(`${JSON.stringify({ id, method, params, ...(session && { sessionId: session }) })}\0`);
+    return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
+  }
+
+  listen(listener: (method: string, params: Answer) => void): void {
+    this.listeners.add(listener);
+  }
+
+  async open(look: Look): Promise<Tab> {
+    const { targetId } = await this.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
+    const { userAgent } = await this.send('Browser.getVersion');
+    const tab = new Tab(this, sessionId, targetId);
+    await tab.dress(look, userAgent);
+    return tab;
+  }
+
+  async stop(): Promise<void> {
+    if (!this.hasQuit) {
+      const gone = new Promise((resolve) => this.process.once('exit', resolve));
+      this.send('Browser.close').catch(() => {});
+      const timer = setTimeout(() => this.process.kill('SIGKILL'), 3000);
+      await gone;
+      clearTimeout(timer);
+    }
+    // For a moment, some of its files can still be in use.
+    rmSync(this.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+
+/** One page in it. */
+export class Tab implements OpenPage {
+  readonly traffic = new Traffic();
+  private readonly chrome: Chrome;
+  private readonly session: string;
+  private isRead = false;
+  private isLoaded = false;
+
+  constructor(chrome: Chrome, session: string, frame: string) {
+    this.chrome = chrome;
+    this.session = session;
+    chrome.listen((method, params) => {
+      if (method === 'Page.domContentEventFired') this.isRead = true;
+      if (method === 'Page.loadEventFired') this.isLoaded = true;
+      // Nobody says here when something has come for a worker, or a page inside of the page.
+      const isMissed = !params.loaderId || (params.type === 'Document' && params.frameId !== frame);
+      if (method === 'Network.requestWillBeSent' && !isMissed) this.traffic.begin(params.requestId, params.type ?? '');
+      if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') this.traffic.end(params.requestId);
+    });
+  }
+
+  private send(method: string, params: Answer = {}): Promise<Answer> {
+    return this.chrome.send(method, params, this.session);
+  }
+
+  async dress({ width, height, scale, phone, dark }: Look, agent: string): Promise<void> {
+    await Promise.all([this.send('Page.enable'), this.send('Network.enable')]);
+    await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: phone });
+    // What moves by itself is different on every screenshot.
+    const features = [{ name: 'prefers-reduced-motion', value: 'reduce' }, ...(dark ? [{ name: 'prefers-color-scheme', value: 'dark' }] : [])];
+    await this.send('Emulation.setEmulatedMedia', { features });
+    if (!phone) return;
+    await this.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await this.send('Emulation.setUserAgentOverride', { userAgent: agent.replace(/\([^)]*\)/, '(Linux; Android 10; K)').replace('HeadlessChrome', 'Chrome').replace(/ Safari/, ' Mobile Safari') });
+  }
+
+  async go(address: string, cookies: Record<string, string> = {}): Promise<void> {
+    const own = Object.entries(cookies).map(([name, value]) => ({ name, value, url: address }));
+    if (own.length > 0) await this.send('Network.setCookies', { cookies: own });
+    this.isRead = this.isLoaded = false;
+    const { errorText } = await this.send('Page.navigate', { url: address });
+    if (errorText) throw new Error(`${address} could not be opened: ${errorText}`);
+    const start = Date.now();
+    while (!this.isLoaded && !(this.isRead && Date.now() - this.traffic.last > STUCK) && Date.now() - start < LOAD) await sleep(50);
+    // As long as anything is missing, this says that fonts are, too.
+    await this.evaluate('Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 2000))]).then(() => {})');
+    await this.traffic.rest(QUIET);
+  }
+
+  async evaluate(script: string): Promise<unknown> {
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression: script, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description?.split('\n')[0] ?? exceptionDetails.text);
+    return result.value;
+  }
+
+  async screenshot(): Promise<Uint8Array> {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    return new Uint8Array(Buffer.from(data, 'base64'));
+  }
+}
