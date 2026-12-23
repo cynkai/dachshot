@@ -52,6 +52,8 @@ const hide = (page: Page, isHidden: boolean): Promise<unknown> => page.evaluate(
 async function capture(page: Page, other: Page, wait = 0): Promise<{ end: number; seen: number }> {
   await page.getByRole('button', { name: 'Capture a window' }).click();
   await page.waitForFunction(() => document.querySelector<HTMLVideoElement>('.watch video')?.videoWidth);
+  // The dialog in which somebody has chosen a window takes a moment to go away, and nobody can leave this page before that.
+  await page.waitForTimeout(1000);
   const isBehind = page.context() === other.context();
   if (isBehind) await hide(page, true);
   await page.waitForTimeout(wait);
