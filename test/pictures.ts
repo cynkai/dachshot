@@ -74,6 +74,19 @@ export function numbered(width: number, entries: number): Pixels {
   return image;
 }
 
+/** A list in which every line says the same. All that tells one from another is whether it is ticked. */
+export function checklist(seed: number, width: number, entries: number, high = 44): Pixels {
+  const rand = random(seed);
+  const image = blank(width, entries * high);
+  for (let k = 0; k < entries; k++) {
+    fill(image, 20, k * high + 12, 16, 16, [120, 124, 130]);
+    fill(image, 22, k * high + 14, 12, 12, rand() < 0.5 ? [30, 110, 220] : [255, 255, 255]);
+    line(image, random(9), 52, k * high + 13, 240);
+    fill(image, 0, (k + 1) * high - 1, width, 1, [215, 218, 222]);
+  }
+  return image;
+}
+
 export interface Chrome {
   top?: number;
   bottom?: number;

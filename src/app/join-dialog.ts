@@ -1,6 +1,6 @@
 import type { App } from './app.ts';
 import { button, h, openDialog } from './dom.ts';
-import { words } from './language.ts';
+import { language, words } from './language.ts';
 import { joinKey, openJoins, spanOf } from './model.ts';
 
 /** Shows where two screenshots meet and lets the user move the lower one. */
@@ -67,12 +67,18 @@ export function openJoinDialog(app: App, position: number): void {
     view.classList.toggle('apart', isApart);
 
     const approved = doc.approved.includes(joinKey(join));
-    state.textContent = join.confidence === 'exact' ? t.joinExact : join.confidence === 'none' ? t.joinNone : approved ? t.joinApproved : t.joinCheck;
+    state.textContent = join.confidence === 'exact' ? t.joinExact : join.confidence === 'none' ? whatIsMissing() : approved ? t.joinApproved : t.joinCheck;
     state.className = `join-state state-${join.confidence === 'check' && approved ? 'approved' : join.confidence}`;
     another.disabled = offsets.filter((o) => o !== join.offset || join.confidence === 'none').length === 0;
     apart.disabled = isApart;
     accept.lastElementChild!.textContent = isApart ? t.nothingMissing : t.looksRight;
     void showAgreement(offset, isApart);
+  }
+
+  /** How much is missing can only be said if a scroll bar can be seen. */
+  function whatIsMissing(): string {
+    const screens = (join.missing ?? 0) / (doc.rows[upper] - doc.bars[upper].top - doc.bars[upper].bottom);
+    return screens < 0.1 ? t.joinNone : t.joinMissing(new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(screens));
   }
 
   async function showAgreement(offset: number, isApart: boolean): Promise<void> {

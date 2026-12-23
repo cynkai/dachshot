@@ -3,7 +3,7 @@ import { Aligner, grade } from '../../src/core/layout.ts';
 import type { Prepared } from '../../src/core/signature.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Match, Pixels } from '../../src/core/types.ts';
-import { blank, fill, glass, line, numbered, page, random, screen, withNoise } from '../pictures.ts';
+import { blank, checklist, fill, glass, line, numbered, page, random, screen, withNoise } from '../pictures.ts';
 
 const content = page(31, 320, 6000);
 const chrome = { top: 60, bottom: 50 };
@@ -271,6 +271,122 @@ describe('arranging screenshots', () => {
     // Two lines of a table can be nearly the same by chance.
     expect(sure(0.9, 0.6, 56)).toBe(false);
     expect(sure(0.99, 0.6, 56)).toBe(true);
+  });
+
+  describe('with a scroll bar', () => {
+    const [WIDTH, HEIGHT] = [480, 700];
+    const VISIBLE = HEIGHT - 110;
+    /** What a computer shows of a page. The thumb is as tall as it would be for a page of `length` rows. */
+    const scrolled = (show: Pixels, y: number, length = show.height): Pixels => {
+      const image = blank(WIDTH, HEIGHT);
+      const inside = screen(show, y, HEIGHT, chrome);
+      for (let row = 0; row < HEIGHT; row++) image.data.set(inside.data.subarray(row * show.width * 4, (row + 1) * show.width * 4), row * WIDTH * 4);
+      fill(image, WIDTH - 16, chrome.top, 16, VISIBLE, [241, 241, 241]);
+      const tall = Math.max(30, Math.round((VISIBLE * VISIBLE) / length));
+      fill(image, WIDTH - 13, chrome.top + Math.round((y / (length - VISIBLE)) * (VISIBLE - tall)), 10, tall, [170, 172, 176]);
+      return image;
+    };
+    const offsetsOf = ({ joins }: { joins: { confidence: string; offset: number }[] }) => joins.map(({ confidence, offset }) => (confidence === 'none' ? 'gap' : offset));
+
+    test('puts a list in which every line says the same in order, with a gap where something is missing', () => {
+      const list = checklist(3, WIDTH - 16, 260);
+      const scrolls = [6100, 900, 1290, 6480, 520];
+      const layout = align(scrolls.map((y) => scrolled(list, y))).arrange();
+      expect(layout.order.map((i) => scrolls[i])).toEqual([520, 900, 1290, 6100, 6480]);
+      expect(offsetsOf(layout)).toEqual([380, 390, 'gap', 380]);
+      const lost = 6100 - 1290 - VISIBLE;
+      expect(Math.abs(layout.joins[2].missing! - lost)).toBeLessThan(lost * 0.05);
+      expect(layout.joins[1].missing).toBeUndefined();
+      // Without the scroll bar, nobody could tell.
+      const plain = align(scrolls.map((y) => screen(list, y, HEIGHT, chrome))).arrange();
+      expect(offsetsOf(plain)).not.toEqual([380, 390, 'gap', 380]);
+    });
+
+    test('knows the order of screenshots that have nothing in common', () => {
+      const text = page(44, WIDTH - 16, 9000);
+      const scrolls = [5200, 300, 7900, 2500];
+      const layout = align(scrolls.map((y) => scrolled(text, y))).arrange();
+      expect(layout.order.map((i) => scrolls[i])).toEqual([300, 2500, 5200, 7900]);
+      expect(layout.joins.map((j) => [j.confidence, j.missing])).toEqual([['none', undefined], ['none', undefined], ['none', undefined]]);
+    });
+
+    test('makes a good guess if nothing is certain, and asks for a look', () => {
+      const list = checklist(3, WIDTH - 16, 260);
+      // Only two lines are on both of the last two.
+      const scrolls = [2000, 1600, 2000 + VISIBLE - 88];
+      const layout = align(scrolls.map((y) => scrolled(list, y))).arrange();
+      expect(layout.order).toEqual([1, 0, 2]);
+      expect(offsetsOf(layout)).toEqual([400, VISIBLE - 88]);
+      expect(layout.joins.map((j) => j.confidence)).toEqual(['check', 'check']);
+    });
+
+    test('is as certain as ever on a very long page, where the thumb hardly moves', () => {
+      const text = page(44, WIDTH - 16, 6000);
+      const scrolls = [1900, 0, 1140, 380, 1520, 760, 4200, 3820];
+      const layout = align(scrolls.map((y) => scrolled(text, y, 150_000))).arrange();
+      expect(layout.order.map((i) => scrolls[i])).toEqual([0, 380, 760, 1140, 1520, 1900, 3820, 4200]);
+      expect(layout.joins.map((j) => j.confidence)).toEqual(['exact', 'exact', 'exact', 'exact', 'exact', 'none', 'exact']);
+    });
+
+    test('leaves nothing out between two that seem to continue each other', () => {
+      const text = page(71, WIDTH - 16, 6000);
+      // The first one ends with the same two lines with which the last one begins.
+      text.data.set(text.data.slice((600 + VISIBLE - 44) * text.width * 4, (600 + VISIBLE) * text.width * 4), 5000 * text.width * 4);
+      const scrolls = [600, 5000, 2500];
+      const layout = align(scrolls.map((y) => scrolled(text, y, 150_000))).arrange();
+      expect(layout.order.map((i) => scrolls[i])).toEqual([600, 2500, 5000]);
+      expect(layout.joins.map((j) => j.confidence)).toEqual(['none', 'none']);
+      // Without the scroll bar, they do belong together.
+      expect(align(scrolls.map((y) => screen(text, y, HEIGHT, chrome))).arrange().joins.map((j) => j.confidence)).toContain('check');
+    });
+
+    test('does not mind several screenshots of the same place', () => {
+      const text = page(44, WIDTH - 16, 5000);
+      const scrolls = [4410, 1000, 4410, 2600, 600, 4410];
+      const layout = align(scrolls.map((y) => scrolled(text, y))).arrange();
+      expect(layout.order.map((i) => scrolls[i])).toEqual([600, 1000, 2600, 4410]);
+      expect(offsetsOf(layout)).toEqual([400, 'gap', 'gap']);
+      expect(layout.duplicates).toHaveLength(2);
+    });
+
+    test('is not certain of anything that it cannot measure', () => {
+      const list = checklist(3, WIDTH - 16, 260);
+      const layout = align([4000, 1000].map((y) => scrolled(list, y))).arrange();
+      expect(layout.order).toEqual([1, 0]);
+      expect(layout.joins.map((j) => j.confidence)).not.toContain('exact');
+    });
+
+    test('does not mix two pages that are just as long', () => {
+      const [one, two] = [page(51, WIDTH - 16, 7000), page(52, WIDTH - 16, 7000)];
+      const shots = [[two, 1500], [two, 1100], [one, 1700], [one, 1300], [one, 900]] as [Pixels, number][];
+      const layout = align(shots.map(([show, y]) => scrolled(show, y))).arrange();
+      expect(layout.order).toEqual([1, 0, 4, 3, 2]);
+      expect(offsetsOf(layout)).toEqual([400, 'gap', 400, 400]);
+    });
+
+    test('asks for a look where the scroll bar says something else than the page', () => {
+      // The same long passage is there a second time, much further down. On its own, it would be a proof.
+      const text = page(61, WIDTH - 16, 9000);
+      text.data.set(text.data.slice(2000 * text.width * 4, 2700 * text.width * 4), 4600 * text.width * 4);
+      const scrolls = [4600, 1040, 1800, 1420];
+      const layout = align(scrolls.map((y) => scrolled(text, y))).arrange();
+      expect(layout.order.map((i) => scrolls[i])).toEqual([1040, 1420, 1800, 4600]);
+      expect(layout.joins.map((j) => j.confidence)).toEqual(['exact', 'exact', 'check']);
+      expect(align([1800, 4600].map((y) => screen(text, y, HEIGHT, chrome))).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
+    });
+
+    test('does not believe a scroll bar that says something else than the page', () => {
+      // Something goes down while the page is scrolled up.
+      const scrolls = [900, 520, 140];
+      const shots = scrolls.map((y, k) => {
+        const image = screen(content, y, 640, chrome);
+        fill(image, 314, 100 + k * 90, 6, 60, [120, 120, 122]);
+        return image;
+      });
+      const layout = align(shots).arrange();
+      expect(layout.order).toEqual([2, 1, 0]);
+      expect(layout.joins.map((j) => j.confidence)).toEqual(['exact', 'exact']);
+    });
   });
 
   test('handles nothing at all and a single screenshot', () => {

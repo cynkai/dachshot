@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { blank, line, numbered, page as makePage, random, screen } from '../pictures.ts';
+import { blank, checklist, fill, line, numbered, page as makePage, random, screen } from '../pictures.ts';
 import { add, clickPicture, download, openSave, png, press, size, type Upload, useBrowser } from './app.ts';
 
 const { open, problems } = useBrowser();
@@ -125,6 +125,32 @@ describe('joining', () => {
     await page.locator('.save-dialog label', { hasText: 'Mark where parts are missing' }).click();
     expect(await page.locator('.strip .mark').count()).toBe(0);
     expect(await page.locator('.fact-gap').count()).toBe(1);
+  });
+
+  it('reads the order and the size of a gap off the scroll bar', async () => {
+    const page = await open();
+    const list = checklist(3, WIDTH, 200);
+    // Mixed up, and every line says the same. Only the scroll bar tells what is further down.
+    const scrolls = [6100, 1290, 900, 6480];
+    const [most, tall] = [list.height - VISIBLE, Math.round((VISIBLE * VISIBLE) / list.height)];
+    const shots = scrolls.map((y, k) => {
+      const image = screen(list, y, HEIGHT, chrome);
+      fill(image, WIDTH - 14, chrome.top, 14, VISIBLE, [241, 241, 241]);
+      fill(image, WIDTH - 12, chrome.top + Math.round((y / most) * (VISIBLE - tall)), 10, tall, [170, 172, 176]);
+      return png(image, `list-${k}.png`);
+    });
+    await add(page, await Promise.all(shots));
+    await page.locator('.fact-gap').click();
+    await page.waitForSelector('.join-dialog');
+    expect(await page.textContent('.join-dialog h2')).toBe('Between 2 and 3');
+    const [, screens] = /about ([\d.]+) times what fits on the screen/.exec((await page.textContent('.join-state'))!)!;
+    expect(Math.abs(Number(screens) - (6100 - 1290 - VISIBLE) / VISIBLE)).toBeLessThan(0.3);
+    await page.keyboard.press('Escape');
+    await openSave(page);
+    await page.locator('.save-dialog label', { hasText: 'Mark where parts are missing' }).click();
+    // Both parts have the right length: from 900 to 1290, and from 6100 to 6480.
+    const [, high] = await size(page);
+    expect(Math.abs(high - (chrome.top + 390 + VISIBLE + 380 + VISIBLE + chrome.bottom))).toBeLessThanOrEqual(2);
   });
 
   it('lets a join be moved by hand', async () => {

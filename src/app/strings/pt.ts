@@ -99,6 +99,7 @@ export const pt: Strings = {
   joinExact: 'Estas duas se encaixam perfeitamente.',
   joinCheck: 'Esta emenda não é certa. Dê uma olhada.',
   joinNone: 'Nenhuma parte em comum encontrada. Pode faltar algo entre estas duas.',
+  joinMissing: (screens) => `Pela barra de rolagem, falta entre estas duas cerca de ${screens} vezes o que cabe na tela.`,
   joinApproved: 'Você já conferiu esta emenda.',
   joinDrag: 'Se o texto parecer duplicado, arraste a imagem de baixo até ficar nítido.',
   joinView: 'O ponto em que as duas capturas se encontram. As setas movem a de baixo.',

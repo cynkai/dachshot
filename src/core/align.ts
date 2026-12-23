@@ -286,12 +286,17 @@ export function measureRepetition(p: Prepared, bars: Bars = NO_BARS): number {
   return Math.max(0, ...p.periods.map((d) => verify(p, p, d, bars, 3).purity));
 }
 
-/** Lists the offsets that fit two screenshots, best first. */
-export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose = false): PairResult {
+/** Offsets that are all looked at if it is known between which two the right one is. More than that would take too long. */
+const NARROW = 160;
+
+/** Lists the offsets that fit two screenshots, best first. If `range` is given, the right one is known to be in between. */
+export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose = false, range: [number, number] = [-Infinity, Infinity]): PairResult {
   const even = breakEven(a, b);
   const look = (offset: number, step = 1): Match => verify(a, b, offset, bars, step, loose);
   const best = (list: Match[]): Match[] => list.sort((p, q) => plausibility(q, even) - plausibility(p, even));
-  const offsets = candidates(a, b);
+  const [from, to] = [Math.ceil(range[0]), Math.floor(range[1])];
+  const isNarrow = to - from <= NARROW;
+  const offsets = isNarrow ? Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k) : candidates(a, b).filter((offset) => offset >= from && offset <= to);
   const rough = best(offsets.map((d) => look(d, 5))).slice(0, 6);
   const exact: Match[] = [];
   for (const r of rough) {
@@ -305,8 +310,10 @@ export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose 
   best(exact);
   const [first] = exact;
   const result: PairResult = { best: first ?? null, others: exact.slice(1), loose };
-  if (first && isConvincing(first, even, a.strip.rows)) Object.assign(result, weigh(a, b, first, bars, loose), { repeated: isRepeated(a, b, first, offsets) });
-  return result;
+  if (!first || !isConvincing(first, even, a.strip.rows)) return result;
+  const { isPicture, worth } = weigh(a, b, first, bars, loose);
+  // The same picture cannot be there a second time right beside itself.
+  return { ...result, worth, isPicture: isPicture && !isNarrow, repeated: isRepeated(a, b, first, isNarrow ? exact.map(({ offset }) => offset) : offsets) };
 }
 
 /** Whether two screenshots agree so well at one offset that only a coincidence could explain it otherwise. `even` is the agreement that proves nothing. */
@@ -331,7 +338,7 @@ const DIFFERENT = 50;
  * What the stretch is worth in which two screenshots agree. The same photo or sticker can be there
  * twice, with something else below it each time. It has so much detail that this would hardly count.
  */
-function weigh(a: Prepared, b: Prepared, { offset, from, to }: Match, bars: Bars, loose: boolean): Pick<PairResult, 'isPicture' | 'worth'> {
+export function weigh(a: Prepared, b: Prepared, { offset, from, to }: Match, bars: Bars, loose = false): Pick<PairResult, 'isPicture' | 'worth'> {
   // This leaves behind what every row says.
   verify(a, b, offset, bars, 1, loose);
   const start = Math.max(0, offset) + bars.top;

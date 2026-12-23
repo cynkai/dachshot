@@ -97,6 +97,7 @@ export const zhHant: Strings = {
   joinExact: '這兩張完全吻合。',
   joinCheck: '這處接縫不太確定，請看一下。',
   joinNone: '找不到重疊的部分。兩張之間可能少了內容。',
+  joinMissing: (screens) => `從捲軸來看，兩張之間少了約 ${screens} 個畫面的內容。`,
   joinApproved: '你已經確認過這處接縫。',
   joinDrag: '如果文字看起來有兩層，請拖曳下面的圖片，直到看得清楚。',
   joinView: '兩張截圖相接的地方。可以用方向鍵移動下面那張。',

@@ -99,6 +99,7 @@ export const fr: Strings = {
   joinExact: 'Ces deux captures s’assemblent parfaitement.',
   joinCheck: 'Ce raccord n’est pas sûr. Jetez-y un œil.',
   joinNone: 'Aucun chevauchement trouvé. Il manque peut-être quelque chose entre les deux.',
+  joinMissing: (screens) => `D’après la barre de défilement, il manque entre les deux environ ${screens} fois ce qui tient à l’écran.`,
   joinApproved: 'Vous avez vérifié ce raccord.',
   joinDrag: 'Si le texte paraît double, déplacez l’image du bas jusqu’à ce qu’il soit net.',
   joinView: 'L’endroit où les deux captures se rejoignent. Les flèches déplacent celle du bas.',

@@ -1,4 +1,7 @@
-import { affinity, breakEven, isConvincing, matchPair, measureRepetition, repeats, verify } from './align.ts';
+import { affinity, breakEven, isConvincing, matchPair, measureRepetition, repeats, verify, weigh } from './align.ts';
+import { EMPTY, type Fit, fitTogether, type Neighbours, Ruler } from './ruler.ts';
+import { type Lines, linesOf, type Same, sameAt } from './same.ts';
+import { findHandles, type Handles } from './scrollbar.ts';
 import { columnsInPlace, hasRoomForColumns, NO_COLUMNS, type Still, stillSides } from './sides.ts';
 import { type Bars, comparedColumns, fixedMasks, hasWallpaper, isSameScreen, measureBars, ownBars, type Prepared, prepare, type Range } from './signature.ts';
 import { type Confidence, type Match, NO_MARGINS, type PairResult, type Strip } from './types.ts';
@@ -16,6 +19,8 @@ export interface Join {
   alternatives: number[];
   /** What is beside the content and does not scroll, so that the lower image shows it once more. */
   still: Still;
+  /** Rows of the page between two images that do not overlap, if the scroll bar tells how many there are. */
+  missing?: number;
 }
 
 export interface Layout {
@@ -58,6 +63,24 @@ const NEWS = 0.19;
 const LOWEST_BAR = 0.025;
 /** Rows by which a distance may be off that comes from watching a page. */
 const ASTRAY = 6;
+/**
+ * A stretch that is the same to the last pixel is a proof if it takes this part of the screen, and if it is so
+ * many times longer than any other one. It takes less if the scroll bar says the same, or for a guess.
+ */
+const PROOF = { stretch: 0.05, longer: 2.5 };
+const CONFIRMED = { stretch: 0.012, longer: 1.6 };
+const GUESS = { stretch: 0.03, longer: 1.6 };
+/**
+ * How long it has to be, compared with the longest one that is on a screenshot twice, if the scroll bar says the same.
+ * Two lines of a list can be alike by chance. It takes less if nothing else fits, and they overlap for certain.
+ */
+const AGAIN = { only: 0.6, other: 1.25 };
+/** Agreement of a screenshot with itself further down from which on every line looks like the next one. */
+const ALIKE = 0.9;
+/** How much of everything that two screenshots show at the same distance has to be the same then. */
+const PRISTINE = 0.9;
+/** Rows by which something on the page can seem to be somewhere else than the page itself says. */
+const AWAY = 2;
 /** Another distance that fits so well, compared with the best one, is as likely as that. */
 const RIVAL = 0.5;
 /**
@@ -84,7 +107,14 @@ export class Aligner {
   private readonly mayHaveColumns: boolean;
   private readonly turned: boolean;
   private readonly landmarks: (Landmark | null)[];
+  /** Columns at the right end that do not scroll. */
+  private readonly right: number;
+  /** The columns that are compared. A scroll bar is not among them. */
+  private content: Range;
+  private readonly lines = new Map<number, { lines: Lines; twice: number }>();
   private readonly cache = new Map<string, PairResult>();
+  /** What the scroll bar says about the page, if there is one on all of them. */
+  private ruler: Ruler | null = null;
 
   /**
    * With `turned`, the columns beside the content are the bars above and below it, which every screen can
@@ -97,7 +127,9 @@ export class Aligner {
     this.turned = turned;
     this.landmarks = landmarks;
     this.mayHaveColumns = columns.length > 0 && !hasWallpaper(strips, [...strips.keys()], masks, between);
+    this.right = this.mayHaveColumns ? Math.max(...columns.map((own) => own.right)) : 0;
     const content = this.mayHaveColumns ? between : comparedColumns(strips[0]?.cols ?? 0);
+    this.content = content;
     if (this.mayHaveColumns) markColumns(columns, strips, masks);
     this.shared = measureBars(strips, masks, content);
     const { own, odd } = ownBars(strips, masks, this.shared, content);
@@ -117,19 +149,104 @@ export class Aligner {
   match(a: number, b: number): PairResult {
     if (a > b) return flip(this.match(b, a));
     const key = keyOf(a, b);
-    let result = this.cache.get(key) ?? this.confirm(a, b);
-    if (!result) {
-      const [p, q] = [this.images[a], this.images[b]];
-      result = matchPair(p, q, this.shared);
-      if (grade(result, p, q, true) === 'none' && [p, q].some(({ odd }) => odd.top || odd.bottom)) {
-        const second = matchPair(p, q, this.shared, true);
-        if (grade(second, p, q, true) !== 'none') result = second;
-      }
-      // Of a row of cards, there is often nothing but one picture on two screenshots.
-      if (this.turned) result = { ...result, isPicture: false };
-    }
+    const result = this.cache.get(key) ?? this.confirm(a, b) ?? this.compare(a, b);
     this.cache.set(key, result);
     return result;
+  }
+
+  private compare(a: number, b: number): PairResult {
+    const range = this.ruler?.between(a, b);
+    if (!range) return this.search(a, b);
+    const [p, q] = [this.images[a], this.images[b]];
+    const [, most] = this.visible(a);
+    if (range[0] >= most || range[1] <= -most) return { best: null, others: [] };
+    if (this.ruler!.isMeasured) return this.search(a, b, range);
+    // Without a scale, the scroll bar makes nothing certain. But what is certain without it remains so.
+    const free = this.search(a, b);
+    const isSure = grade(free, p, q, false) === 'exact' && free.best!.offset >= range[0] && free.best!.offset <= range[1];
+    return isSure ? free : { ...this.search(a, b, range), isDoubted: true };
+  }
+
+  /** The bars, with everything that may belong to them where it is not clear where they end. */
+  private get covered(): Bars {
+    const { top, bottom, softTop, softBottom } = this.shared;
+    return { top: top || softTop, bottom: bottom || softBottom, softTop, softBottom };
+  }
+
+  /** Rows of the page that can be seen at a time, at least and at most. */
+  private visible(image: number): Range {
+    const { top, bottom, softTop, softBottom } = this.shared;
+    const { rows } = this.images[image].strip;
+    return [rows - softTop - softBottom, rows - top - bottom];
+  }
+
+  /** Looks for the distance of two images, within `range` if the scroll bar says so. */
+  private search(a: number, b: number, range?: Range): PairResult {
+    const [p, q] = [this.images[a], this.images[b]];
+    let result = matchPair(p, q, this.shared, false, range);
+    if (grade(result, p, q, true) === 'none' && [p, q].some(({ odd }) => odd.top || odd.bottom)) {
+      const second = matchPair(p, q, this.shared, true, range);
+      if (grade(second, p, q, true) !== 'none') result = second;
+    }
+    // Of a row of cards, there is often nothing but one picture on two screenshots.
+    if (this.turned) result.isPicture = false;
+    // Of the few distances that the scroll bar leaves open, a wrong one can fit by chance if one line is like the other.
+    const isAlike = range !== undefined && Math.max(p.repetition, q.repetition) >= ALIKE;
+    if (!isAlike && grade(result, p, q, false) === 'exact') return result;
+    const own = this.identical(a, b, range);
+    if (!own) return { ...result, isDoubted: isAlike };
+    // All the others can still be tried by hand.
+    const others = [result.best, ...result.others].filter((other) => other !== null && Math.abs(other.offset - own.best.offset) > AWAY) as Match[];
+    return { ...own, others };
+  }
+
+  /**
+   * In a table or a log, many distances fit nearly as well as the right one. But only there, everything is
+   * the same to the last pixel. That is a proof if there is no other stretch like it, also not on one of
+   * the two alone. Between the distances that the scroll bar leaves open, there is less to mistake it for.
+   */
+  private identical(a: number, b: number, range?: Range): Identical | null {
+    const { shared, covered } = this;
+    const own = this.identicalBetween(shared, a, b, range);
+    if (own?.same === 'exact' || (covered.top === shared.top && covered.bottom === shared.bottom)) return own;
+    const other = this.identicalBetween(covered, a, b, range);
+    return other?.same === 'exact' ? other : (own ?? other);
+  }
+
+  private identicalBetween(bars: Bars, a: number, b: number, range?: Range): Identical | null {
+    const { rows } = this.images[a].strip;
+    const [p, q] = [this.linesOn(a), this.linesOn(b)];
+    const found = sameAt(p.lines, q.lines, bars.top, bars.bottom, range);
+    if (found.length === 0) return null;
+    /** How long the best one is that is somewhere else. */
+    const rival = (list: Same[]): number => list.find(({ offset }) => Math.abs(offset - list[0].offset) > AWAY)?.long ?? 0;
+    const at = ({ offset }: Same): Match => verify(this.images[a], this.images[b], offset, bars);
+    const whole = found.filter(({ isWhole }) => isWhole);
+    const twice = Math.max(p.twice, q.twice);
+    if (range && this.ruler!.isMeasured) {
+      // If they overlap for certain, there has to be a distance at which they show nothing different.
+      const isOnly = range[1] < this.visible(a)[0] - EMPTY && whole[0] === found[0] && rival(whole) === 0;
+      const isLong = found[0].long >= Math.max(rows * CONFIRMED.stretch, twice * (isOnly ? AGAIN.only : AGAIN.other));
+      if (isOnly) return { best: at(found[0]), same: isLong ? 'exact' : 'check' };
+      const match = at(found[0]);
+      if (isLong && found[0].long >= rival(found) * CONFIRMED.longer && isPristine(match)) return { best: match, same: 'exact' };
+    } else if (found[0].long >= Math.max(rows * PROOF.stretch, Math.max(rival(found), twice) * PROOF.longer)) {
+      const match = at(found[0]);
+      // Somebody can have posted the same picture twice.
+      if (isPristine(match) && !weigh(this.images[a], this.images[b], match, bars).isPicture) return { best: match, same: 'exact' };
+    }
+    // The best guess is where most is the same, and nothing is different.
+    return whole.length > 0 && whole[0].long >= Math.max(rows * GUESS.stretch, rival(whole) * GUESS.longer) ? { best: at(whole[0]), same: 'check' } : null;
+  }
+
+  private linesOn(image: number): { lines: Lines; twice: number } {
+    let known = this.lines.get(image);
+    if (!known) {
+      const lines = linesOf(this.images[image].strip, this.content);
+      const { top, bottom } = this.shared;
+      this.lines.set(image, (known = { lines, twice: sameAt(lines, lines, top, bottom, [0, Infinity])[0]?.long ?? 0 }));
+    }
+    return known;
   }
 
   /** What two images have in common if their distance is known. Only the last few rows are still open. */
@@ -164,22 +281,27 @@ export class Aligner {
   arrange(progress: (share: number) => void = () => {}): Layout {
     const n = this.images.length;
     if (n === 0) return { order: [], joins: [], bars: this.bars, duplicates: [] };
+    let done = 0;
+    this.ruler = this.measure((share) => progress((done = share * 0.2)));
+    /** The images as they probably follow each other. */
+    const line = this.ruler?.order ?? [...this.images.keys()];
     const links: Link[] = [];
     const followed = this.followed();
     for (const [a, b] of followed) this.link(links, a, b);
     for (let i = 0; i + 1 < n; i++) {
-      if (!followed.some(([a, b]) => a === i && b === i + 1)) this.link(links, i, i + 1);
-      progress(((i + 1) / n) * 0.4);
+      const [upper, lower] = [line[i], line[i + 1]];
+      if (!followed.some(([a, b]) => a === Math.min(upper, lower) && b === Math.max(upper, lower))) this.link(links, upper, lower, true);
+      progress(done + ((i + 1) / n) * (0.4 - done));
     }
     const all = n <= COMPARE_ALL_UP_TO;
     if (links.length < n - 1 || links.some((l) => l.confidence !== 'exact')) {
       for (let i = 0; i < n; i++) {
-        for (let j = i + 2; j < n && (all || j - i <= WINDOW); j++) this.link(links, i, j);
+        for (let j = i + 2; j < n && (all || j - i <= WINDOW); j++) this.link(links, line[i], line[j]);
         progress(0.4 + ((i + 1) / n) * 0.3);
       }
     }
     let sections = this.connect(links);
-    if (sections.length > 1 && !all) {
+    if (sections.length > 1 && !all && !this.ruler) {
       this.linkLooseEnds(links, sections, (share) => progress(0.7 + share * 0.3));
       sections = this.connect(links);
     }
@@ -200,6 +322,60 @@ export class Aligner {
     return { order, joins: this.stitch(order, offsets), bars: this.bars, duplicates };
   }
 
+  /** Looks for a scroll bar, and finds out how far the page moves with it. */
+  private measure(progress: (share: number) => void): Ruler | null {
+    this.ruler = null;
+    // If somebody has watched all of it, there is nothing left to find out.
+    const [first] = this.landmarks;
+    if (first && this.images.every((_, i) => this.landmarks[i]?.stretch === first.stretch)) return null;
+    const handles = findHandles(this.images.map(({ strip }) => strip), this.bars, this.right);
+    if (!handles) return null;
+    // Below a page that is scrolled to the side, there can be a bar. But nothing else moves along with it there.
+    if (this.turned) handles.isAtEnd = true;
+    const { content } = this;
+    this.lookAt([content[0], Math.min(content[1], handles.from - 1)]);
+    const line = [...this.images.keys()].sort((a, b) => handles.at[a] - handles.at[b] || a - b);
+    const neighbours = line.slice(1).flatMap((b, k) => {
+      const a = line[k];
+      const result = this.match(a, b);
+      progress((k + 1) / line.length);
+      const confidence = grade(result, this.images[a], this.images[b], true);
+      return confidence === 'none' ? [] : [{ a, b, result, best: result.best!, confidence }];
+    });
+    // What goes up as far as the page does is a part of the page.
+    const isOnPage = neighbours.some(({ a, b, result, best }) => best.offset < -AWAY && Math.abs(handles.at[b] - handles.at[a] + best.offset) <= AWAY && result.others.every(({ runScore }) => runScore < best.runScore * RIVAL));
+    const known = neighbours.filter(({ confidence }) => confidence === 'exact').map(({ a, b, best }) => ({ a, b, offset: best.offset }));
+    const ruler = isOnPage ? null : Ruler.from(handles, known.length > 0 ? { known, isCertain: true } : this.fitTogether(handles, line), this.visible(0)[0]);
+    // From now on, only what fits the scroll bar counts.
+    this.lookAt(ruler ? this.content : content);
+    if (!ruler) return null;
+    for (const { a, b, result, best, confidence } of neighbours) {
+      const [least, most] = ruler.between(a, b);
+      // One of the two is wrong, and there is no telling which.
+      if (confidence === 'exact' && (best.offset < least || best.offset > most)) this.cache.set(keyOf(Math.min(a, b), Math.max(a, b)), { ...(a < b ? result : flip(result)), isDoubted: true });
+    }
+    return ruler;
+  }
+
+  /** The columns that are compared from now on. */
+  private lookAt(content: Range): void {
+    this.content = content;
+    this.lines.clear();
+    this.cache.clear();
+  }
+
+  /** Distances at which all neighbours fit, if none of them is certain by itself. */
+  private fitTogether(handles: Handles, line: number[]): Fit {
+    const { top, bottom } = this.covered;
+    let elsewhere = Math.max(...line.map((image) => this.linesOn(image).twice));
+    const neighbours = line.slice(1).map((b, k): Neighbours => {
+      const all = sameAt(this.linesOn(line[k]).lines, this.linesOn(b).lines, top, bottom);
+      elsewhere = Math.max(elsewhere, all.find(({ isWhole }) => !isWhole)?.long ?? 0);
+      return { a: line[k], b, same: all.filter(({ isWhole, offset }) => isWhole && offset > 0) };
+    });
+    return fitTogether(handles, neighbours, this.visible(0)[0], elsewhere);
+  }
+
   /** Images that follow each other on a page that was watched. */
   private followed(): [number, number][] {
     const stretches = new Map<string, number[]>();
@@ -210,17 +386,18 @@ export class Aligner {
     });
   }
 
-  /** Compares two images, and notes it if they belong together. */
-  private link(links: Link[], a: number, b: number): boolean {
+  /** Compares two images, and notes it if they belong together. `isNext` says that they probably follow each other. */
+  private link(links: Link[], a: number, b: number, isNext = false): boolean {
     const result = this.match(a, b);
-    const confidence = grade(result, this.images[a], this.images[b], b - a === 1);
+    const confidence = grade(result, this.images[a], this.images[b], isNext);
     if (!result.best || confidence === 'none') return false;
     links.push({ a, b, match: result.best, confidence, isKnown: result.isKnown });
     return true;
   }
 
   private connect(links: Link[]): Place[][] {
-    return connect(this.images.length, links, (a, b, offset, isCertain) => this.contradicts(a, b, offset, isCertain));
+    const line = this.ruler?.order ?? [...this.images.keys()];
+    return connect(this.images.length, links, (a, b, offset, isCertain) => this.contradicts(a, b, offset, isCertain), (image) => line.indexOf(image));
   }
 
   /** What the rows of an image are counted from when a part of it is compared. */
@@ -279,12 +456,13 @@ export class Aligner {
   /**
    * Sections that probably continue each other, although the overlap is too small to be certain. Only
    * taken when no other section fits either end nearly as well. A person is asked to look at them.
+   * If the scroll bar says in which order they are, each one can only continue the one before it.
    */
   private weakLinks(sections: Place[][]): Link[] {
     const found: Link[] = [];
-    for (const above of sections) {
-      for (const below of sections) {
-        if (above === below) continue;
+    for (const [k, above] of sections.entries()) {
+      for (const [n, below] of sections.entries()) {
+        if (this.ruler ? n !== k + 1 : n === k) continue;
         const [a, b] = [above[above.length - 1].image, below[0].image];
         if (!this.cache.has(a < b ? keyOf(a, b) : keyOf(b, a))) continue;
         const result = this.match(a, b);
@@ -358,6 +536,7 @@ export class Aligner {
     const result = this.match(upper, lower);
     const rows = this.rows(upper);
     const all = (result.best ? [result.best, ...result.others] : []).map((m) => m.offset + this.shift(upper, lower));
+    const missing = this.missing(upper, lower);
     return {
       upper,
       lower,
@@ -366,7 +545,15 @@ export class Aligner {
       confidence: 'none',
       alternatives: all.filter((o) => o > 0).slice(0, 4),
       still,
+      ...(missing > 0 && { missing }),
     };
+  }
+
+  private missing(upper: number, lower: number): number {
+    if (!this.ruler?.isMeasured) return 0;
+    const [least, most] = this.ruler.between(upper, lower);
+    const [low, high] = this.visible(upper);
+    return Math.round((least + most - low - high) / 2);
   }
 
   /**
@@ -474,6 +661,8 @@ export class Aligner {
   }
 }
 
+const isPristine = ({ identical, purity }: Match): boolean => identical >= PRISTINE && purity >= PRISTINE;
+
 /** The bars of an image, when they were measured in a part of it. A bar goes on to the edge. */
 function around({ top, bottom, softTop, softBottom }: Bars, { margins = NO_MARGINS }: Strip): Bars {
   const reach = (rows: number, margin: number): number => (rows > 0 ? rows + margin : 0);
@@ -524,6 +713,12 @@ interface Place {
   y: number;
 }
 
+/** A distance at which two images are the same to the last pixel. */
+interface Identical {
+  best: Match;
+  same: 'exact' | 'check';
+}
+
 /**
  * Turns match statistics into a promise. Neighbours in the given order probably overlap, so a weak
  * match between them is worth showing. Between any two other images only certainty counts.
@@ -532,6 +727,7 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   const m = result.best;
   // Where the page is empty, nothing speaks for a distance that is known, but nothing speaks against it.
   if (m && result.isKnown) return m.score >= 0 ? 'exact' : 'check';
+  if (m && result.same) return result.same === 'exact' && !result.isDoubted ? 'exact' : neighbours ? 'check' : 'none';
   if (!m || m.score <= 0) return 'none';
   const even = breakEven(a, b);
   const convincing = even + (1 - even) * 0.6;
@@ -542,15 +738,15 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   // Below a keyboard that only one of them shows, anything could be. So this is never called certain.
   if (result.loose) return neighbours && certain && rival < m.runScore * RIVAL ? 'check' : 'none';
   const isClear = 1 - m.runPurity <= (1 - Math.max(a.repetition, b.repetition)) * Math.min(CLEAR.most, CLEAR.least + (m.to - m.from) / a.strip.rows);
-  if (certain && isClear && tall && rival < m.runScore * RIVAL && !result.repeated && !result.isPicture) return 'exact';
+  if (certain && isClear && tall && rival < m.runScore * RIVAL && !result.repeated && !result.isPicture && !result.isDoubted) return 'exact';
   if (!neighbours) return 'none';
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
   // A playing GIF can spoil most of the shared area. What is left still has to beat pure repetition.
   return m.evidence > 300 && m.purity > Math.max(0.35, repeats(a, b) + 0.15) ? 'check' : 'none';
 }
 
-/** Joins images along the most reliable links and sorts each connected group from top to bottom. */
-function connect(n: number, links: Link[], contradicts: (a: number, b: number, offset: number, isCertain: boolean) => boolean): Place[][] {
+/** Joins images along the most reliable links and sorts each connected group from top to bottom. `placeOf` says where an image probably is. */
+function connect(n: number, links: Link[], contradicts: (a: number, b: number, offset: number, isCertain: boolean) => boolean, placeOf: (image: number) => number): Place[][] {
   const parent = Array.from({ length: n }, (_, i) => i);
   const shift = new Array<number>(n).fill(0);
   const find = (i: number): number => {
@@ -580,13 +776,28 @@ function connect(n: number, links: Link[], contradicts: (a: number, b: number, o
     group.push({ image: i, y: shift[i] });
     groups.set(root, group);
   }
-  return [...groups.values()]
-    .map((group) => group.sort((p, q) => p.y - q.y || p.image - q.image))
-    .sort((p, q) => mean(p) - mean(q));
+  return inOrder([...groups.values()].map((group) => group.sort((p, q) => p.y - q.y || p.image - q.image)), placeOf);
 }
 
-function mean(group: Place[]): number {
-  return group.reduce((s, p) => s + p.image, 0) / group.length;
+/**
+ * Sections from the top of the page to its bottom. If there is no telling them apart by their places,
+ * they are probably on different pages, and stay in the order in which they were given.
+ */
+function inOrder(sections: Place[][], placeOf: (image: number) => number): Place[][] {
+  let [page, end] = [0, -1];
+  return sections
+    .map((section) => {
+      const places = section.map(({ image }) => placeOf(image));
+      return { section, from: Math.min(...places), to: Math.max(...places), given: section.reduce((sum, { image }) => sum + image, 0) / section.length };
+    })
+    .sort((p, q) => p.from - q.from)
+    .map((one) => {
+      if (one.from > end) page++;
+      end = Math.max(end, one.to);
+      return { ...one, page };
+    })
+    .sort((p, q) => p.page - q.page || p.given - q.given)
+    .map(({ section }) => section);
 }
 
 /** Name of a pair in the cache. The smaller index comes first. */

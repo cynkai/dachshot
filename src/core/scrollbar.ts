@@ -119,6 +119,91 @@ export function findMarks(strips: Strip[], bars: Bars[], joins: Join[]): ByImage
   return Object.fromEntries(ways.flatMap((list, i) => (list.length > 0 ? [[i, list]] : [])));
 }
 
+/** Where the thumb is on every one of a number of screenshots. */
+export interface Handles {
+  /** Row of its middle. It is as far down its way as the screenshot is down the page. */
+  at: number[];
+  height: number;
+  /** Its first column. */
+  from: number;
+  /** Whether it is at the very end of the page. There is hardly anything else that is. */
+  isAtEnd: boolean;
+}
+
+/** Rows that the thumb takes at least if it is on all screenshots, and the same as a part of the screen. */
+const SMALL = 10;
+const SMALLEST = 0.008;
+/** Rows by which the thumb can be taller on one screenshot than on another one of the same page. */
+const TALLER = 3;
+/** Columns that a track takes at least if there is something else to the right of it. The mark in a table of contents is only a line. */
+const BROAD = 2;
+/** Pixels that can be between the thumb and the end of the page. */
+const INSET = 8;
+
+/**
+ * Finds the thumb without knowing how the screenshots belong together. That takes more: it has to be on
+ * all of them, in the same columns and just as tall, and it has to look like a thumb and nothing else.
+ * `right` are the columns at the right end that do not scroll.
+ */
+export function findHandles(strips: Strip[], bars: Bars[], right: number): Handles | null {
+  const [first] = strips;
+  if (strips.length < 2 || strips.some(({ cols, rows }) => cols !== first.cols || rows !== first.rows)) return null;
+  const changing = changingRows(strips);
+  const ends = [...new Set([first.cols - right, first.cols])];
+  /** What looks the same on all screenshots so far. */
+  let groups: Mark[][] = [];
+  for (const [i, strip] of strips.entries()) {
+    const marks = marksOn(strip, changing, ends, bars[i], Math.max(SMALL, strip.rows * SMALLEST)).filter((mark) => standsAlone(mark, strip));
+    if (i === 0) groups = marks.filter((mark) => isAtEnd(mark, ends) || (mark.kind === 'track' && mark.to - mark.from >= BROAD)).map((mark) => [mark]);
+    else {
+      groups = groups.flatMap((group) => {
+        const alike = marks.filter((mark) => isTwin(group[0], mark));
+        const own = alike.find(({ kind }) => kind === group[0].kind) ?? alike[0];
+        return own ? [[...group, own]] : [];
+      });
+    }
+    if (groups.length === 0) return null;
+  }
+  const moves = (group: Mark[]): boolean => Math.max(...group.map(({ top }) => top)) - Math.min(...group.map(({ top }) => top)) >= MOVES;
+  groups = groups.filter((group) => moves(group) && !group.every((mark, i) => isEdge(mark, strips[i])));
+  // At both ends of the page, the rest of the track is all in one piece, and moves as well.
+  groups = groups.filter((group) => !group.every((mark, i) => isRest(mark, strips[i], bars[i])));
+  const [best] = groups.filter((group) => groups.every((other) => !isBeside(group, other) || isGreyer(group[0], other[0]))).sort((p, q) => sizeOf(q) - sizeOf(p));
+  if (!best) return null;
+  const inset = Math.max(INSET / first.group, first.cols * EDGE);
+  return {
+    at: best.map(({ top, bottom }) => (top + bottom) / 2),
+    height: best.reduce((sum, { top, bottom }) => sum + bottom - top, 0) / best.length,
+    from: Math.min(...best.map(({ from }) => from)),
+    isAtEnd: best.every(({ to }) => ends.some((end) => to - end <= 1 && end - to <= inset)),
+  };
+}
+
+/** Whether there is more like it further up or down in the same columns, as at both ends of a track. A thumb is there only once. */
+function isRest({ from, to, top, bottom, light }: Mark, { cols, rows, data }: Strip, bars: Bars): boolean {
+  let count = 0;
+  for (let y = bars.top; y < rows - bars.bottom; y++) {
+    if (y >= top - 1 && y <= bottom) continue;
+    let same = 0;
+    for (let x = from; x < to; x++) if (Math.abs(data[y * cols + x] - light) <= SAME) same++;
+    if (same === to - from) count++;
+  }
+  return count >= 2;
+}
+
+/** Tracks are nearly white or nearly black, and thumbs are something in between. */
+const isGreyer = (thumb: Mark, track: Mark): boolean => Math.abs(track.light - 128) - Math.abs(thumb.light - 128) >= CLEAR;
+
+/** Whether one of two marks always begins where the other one ends, so one of them is the thumb, and the other one is the rest of the track. */
+const isBeside = (group: Mark[], other: Mark[]): boolean =>
+  group !== other && Math.abs(group[0].from - other[0].from) <= 1 && group.every((mark, i) => Math.min(Math.abs(mark.bottom - other[i].top), Math.abs(mark.top - other[i].bottom)) <= ROUND);
+
+/** Whether two marks are the same thumb if hardly anything but its place on the screen can change. Some fade away when nobody scrolls. */
+const isTwin = (a: Mark, b: Mark): boolean =>
+  Math.abs(a.from - b.from) <= 1 && Math.abs(a.to - b.to) <= 1 && Math.abs(a.bottom - a.top - b.bottom + b.top) <= TALLER && (a.step > 0 === b.step > 0 || Math.abs(a.light - b.light) <= SAME);
+
+const sizeOf = (marks: Mark[]): number => marks.reduce((sum, { from, to, top, bottom }) => sum + (to - from) * (bottom - top), 0);
+
 /**
  * Of several things that move like a thumb, the largest one is it. A table of contents can have a small
  * mark that goes down with the page as well. What is on one screenshot only was never seen moving.
@@ -126,7 +211,7 @@ export function findMarks(strips: Strip[], bars: Bars[], joins: Join[]): ByImage
 function isBetter(group: (Mark | null)[], best: (Mark | null)[]): boolean {
   const [[moves, size], [others, other]] = [group, best].map((list) => {
     const marks = list.filter((mark) => mark !== null);
-    return [marks.length > 1, marks.reduce((sum, { from, to, top, bottom }) => sum + (to - from) * (bottom - top), 0)] as const;
+    return [marks.length > 1, sizeOf(marks)] as const;
   });
   return moves === others ? size > other : moves;
 }
@@ -197,27 +282,42 @@ function isThumb(marks: (Mark | null)[], strips: Strip[], bars: Bars[], joins: J
     if (isProven || steps.length > 1) return true;
   } else if (!isProven) return false;
   // This is not much to go by, so it also has to look like a thumb and nothing else.
-  return marks.every((mark, i) => !mark || (ends.some((end) => mark.to <= end && end - mark.to <= end * EDGE) && isLikely(mark, strips[i], bars[i], steps.length > 0 ? speed : null)));
+  return marks.every((mark, i) => !mark || (isAtEnd(mark, ends) && isLikely(mark, strips[i], bars[i], steps.length > 0 ? speed : null)));
 }
+
+const isAtEnd = ({ to }: Mark, ends: number[]): boolean => ends.some((end) => to <= end && end - to <= end * EDGE);
 
 /**
  * Whether a mark can be a thumb by the looks of it. It is as tall, compared with the screen, as the screen
- * is compared with the page, unless it would be too small to be hit. And it stands alone: at the end of a
- * bubble, there is a margin that looks like a thumb as well, but the bubble goes on beside it.
+ * is compared with the page, unless it would be too small to be hit.
  */
-function isLikely({ from, top, bottom, light, changes }: Mark, { cols, rows, data }: Strip, bars: Bars, speed: number | null): boolean {
-  const tall = bottom - top;
-  if (speed === null && changes < tall * SOLID) return false;
+function isLikely(mark: Mark, strip: Strip, bars: Bars, speed: number | null): boolean {
+  const { rows } = strip;
+  const tall = mark.bottom - mark.top;
+  if (speed === null && mark.changes < tall * SOLID) return false;
   if (speed !== null && (tall < speed * (rows - bars.top - bars.bottom) * 0.8 || tall > Math.max(rows * 0.08, speed * rows * 1.25))) return false;
-  return [from - 2, from - 3].every((x) => {
+  return standsAlone(mark, strip);
+}
+
+/** Whether there is nothing like it right beside it. At the end of a bubble, there is a margin that looks like a thumb as well, but the bubble goes on. */
+const standsAlone = ({ from, top, bottom, light }: Mark, { cols, data }: Strip): boolean =>
+  [from - 2, from - 3].every((x) => {
+    if (x < 0) return true;
     let same = 0;
     for (let y = top; y < bottom; y++) if (Math.abs(data[y * cols + x] - light) <= SAME) same++;
-    return same < tall / 2;
+    return same < (bottom - top) / 2;
   });
+
+/** Whether what is beside it begins and ends in the same rows, as it does at the edge of a picture. */
+function isEdge({ from, top, bottom }: Mark, { cols, rows, data }: Strip): boolean {
+  const typical = (x: number, start: number): number => middleOf(Int16Array.from({ length: AROUND }, (_, k) => data[Math.max(0, Math.min(rows - 1, start + k)) * cols + x]));
+  const changesAt = (x: number, y: number): boolean => Math.abs(typical(x, y - 2 - AROUND) - typical(x, y + 2)) > CLEAR;
+  const beside = [2, 3, 4, 6, 8].map((k) => from - k).filter((x) => x >= 0);
+  return beside.filter((x) => changesAt(x, top) && changesAt(x, bottom)).length > beside.length / 2;
 }
 
 /** Everything on a screenshot that could be a thumb: in a track anywhere on the right half, or floating at the right end of the page. */
-function marksOn(strip: Strip, changing: Uint8Array, ends: number[], bars: Bars): Mark[] {
+function marksOn(strip: Strip, changing: Uint8Array, ends: number[], bars: Bars, shortest = Math.max(LEAST, strip.rows * SHORTEST)): Mark[] {
   const { cols, group, data } = strip;
   const widest = Math.ceil(Math.min(WIDE / group, cols * WIDEST)) + 1;
   const narrowest = Math.ceil(THIN / group);
@@ -233,7 +333,7 @@ function marksOn(strip: Strip, changing: Uint8Array, ends: number[], bars: Bars)
     [0, 1, 2].flatMap((rank) => {
       const columnAt = (x: number): Column | null => {
         const level = levelOf(x, rank);
-        const run = level === undefined ? null : runIn(strip, changing, x, bars, { level }, PLAIN[kind]);
+        const run = level === undefined ? null : runIn(strip, changing, x, bars, { level }, PLAIN[kind], shortest);
         return run && { ...run, kind, ground: { level: level! } };
       };
       return runs(start, end, columnAt).filter(isWide);
@@ -264,7 +364,7 @@ function marksOn(strip: Strip, changing: Uint8Array, ends: number[], bars: Bars)
     // The page beside the thumb can be any of these columns. On some of them there is a part of the thumb.
     for (let column = end - 2; column >= start(end); column--) {
       const beside = runs(column + 1, Math.min(end, column + widest + 2), (x) => {
-        const run = runIn(strip, changing, x, bars, { column }, PLAIN.page);
+        const run = runIn(strip, changing, x, bars, { column }, PLAIN.page, shortest);
         return run && { ...run, kind: 'page', ground: { column } };
       });
       for (const mark of beside) {
@@ -347,7 +447,7 @@ export function isEven(steps: Int16Array, own: Int16Array, least: number): boole
  * such as a clock. The thumb itself can be beside a bar, though: the header of a page often stays where it
  * is, and the scroll bar begins above it.
  */
-function runIn({ cols, rows, data }: Strip, changing: Uint8Array, x: number, bars: Bars, ground: Mark['ground'], plain: number): Run | null {
+function runIn({ cols, rows, data }: Strip, changing: Uint8Array, x: number, bars: Bars, ground: Mark['ground'], plain: number, shortest: number): Run | null {
   const [level, beside] = 'level' in ground ? [ground.level, 0] : [0, ground.column - x];
   /** Stretches that differ. A line of the page that shines through may interrupt them for a few rows. */
   const list: { top: number; bottom: number; differs: number; changes: number }[] = [];
@@ -401,7 +501,7 @@ function runIn({ cols, rows, data }: Strip, changing: Uint8Array, x: number, bar
     if (!isEnd && changing[(start + k) * cols + x]) others++;
   }
   const length = bottom - top;
-  if (length < Math.max(LEAST, rows * SHORTEST) || length > rows * TALLEST || even < (length - 2 * ROUND) * SOLID) return null;
+  if (length < shortest || length > rows * TALLEST || even < (length - 2 * Math.min(ROUND, length / 4)) * SOLID) return null;
   // With something else on both sides of it, there is no telling what is below it.
   if (others > (rows - length) * (1 - plain) || (top - start > ROUND && end - bottom > ROUND)) return null;
   // The thumb can touch a bar. Its end can be soft there, but the edge of the bar does not belong to it.

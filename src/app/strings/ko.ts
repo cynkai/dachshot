@@ -97,6 +97,7 @@ export const ko: Strings = {
   joinExact: '두 사진이 정확히 맞습니다.',
   joinCheck: '확실하지 않은 이음새입니다. 한번 봐 주세요.',
   joinNone: '겹치는 부분을 찾지 못했습니다. 두 사진 사이에 빠진 내용이 있을 수 있습니다.',
+  joinMissing: (screens) => `스크롤 막대를 보면 두 사진 사이에 화면 약 ${screens}개만큼의 내용이 빠져 있습니다.`,
   joinApproved: '직접 확인한 이음새입니다.',
   joinDrag: '글자가 두 겹으로 보이면, 또렷해질 때까지 아래 사진을 끌어 주세요.',
   joinView: '두 스크린샷이 만나는 곳입니다. 화살표 키로 아래 사진을 움직일 수 있습니다.',

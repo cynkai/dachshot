@@ -99,6 +99,7 @@ export const de: Strings = {
   joinExact: 'Diese beiden passen genau.',
   joinCheck: 'Dieser Übergang ist nicht sicher. Bitte sieh ihn dir an.',
   joinNone: 'Keine Überlappung gefunden. Zwischen diesen beiden könnte etwas fehlen.',
+  joinMissing: (screens) => `Wie die Bildlaufleiste zeigt, fehlt zwischen diesen beiden etwa das ${screens}-Fache dessen, was auf den Bildschirm passt.`,
   joinApproved: 'Diesen Übergang hast du geprüft.',
   joinDrag: 'Wenn der Text doppelt aussieht, ziehe das untere Bild, bis er klar ist.',
   joinView: 'Die Stelle, an der sich beide treffen. Die Pfeiltasten bewegen das untere Bild.',

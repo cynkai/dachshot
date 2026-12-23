@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Aligner, type Join } from '../../src/core/layout.ts';
-import { findMarks } from '../../src/core/scrollbar.ts';
+import { findHandles, findMarks } from '../../src/core/scrollbar.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import { chooseThumbs, measureThumb, type Thumb } from '../../src/core/thumb.ts';
 import type { Pixels } from '../../src/core/types.ts';
@@ -279,5 +279,73 @@ describe('finding the scroll bar', () => {
     expect(find(shots(bar, content, [500]))).toEqual([null]);
     // Two of the same place prove nothing either.
     expect(findMarks([], [], [])).toEqual({});
+  });
+});
+
+describe('finding the handle before it is known how the screenshots belong together', () => {
+  const MIXED = [1090, 200, 4100, 640, 2900];
+  const bar: Bar = { x: 705, w: 11, h: 90, thumb: [150, 152, 155], track: [241, 241, 241] };
+  const handles = (images: Pixels[]) => {
+    const strips = images.map((image) => toStrip(image));
+    return findHandles(strips, new Aligner(strips).bars, 0);
+  };
+  const middles = (rows: number[], h: number): number[] => rows.map((row) => topOf(row) + h / 2);
+
+  it('finds it in any order, and far apart from each other', () => {
+    for (const [show, look] of [[content, bar], [lines(), { ...bar, track: undefined }], [lines([215, 225, 250]), { x: 708, w: 8, h: 90, thumb: [120, 120, 122] }]] as [Pixels, Bar][]) {
+      const found = handles(shots(look, show, MIXED));
+      expect(found?.isAtEnd).toBe(true);
+      expect(found?.height).toBeCloseTo(90, 0);
+      found!.at.forEach((at, k) => expect(Math.abs(at - middles(MIXED, 90)[k])).toBeLessThanOrEqual(1));
+    }
+  });
+
+  it('finds a small one of a very long page', () => {
+    expect(handles(shots({ ...bar, h: 12 }, content, MIXED))?.at).toEqual(middles(MIXED, 12));
+  });
+
+  it('finds one that is about to fade away', () => {
+    // On a Mac, it gets lighter and lighter as soon as nobody scrolls.
+    const images = shots(null, lines(), MIXED);
+    images.forEach((image, k) => fill(image, 708, topOf(MIXED[k]), 8, 90, [120 + k * 28, 120 + k * 28, 122 + k * 28]));
+    const found = handles(images);
+    found!.at.forEach((at, k) => expect(Math.abs(at - middles(MIXED, 90)[k])).toBeLessThanOrEqual(1));
+  });
+
+  it('finds it between the page and something else', () => {
+    const images = shots({ ...bar, x: 560 }, content, MIXED);
+    for (const image of images) {
+      fill(image, 573, chrome.top, WIDTH - 573, HEIGHT - chrome.top - chrome.bottom, [250, 250, 251]);
+      for (let k = 0; k < 12; k++) line(image, random(400 + k), 590, chrome.top + 24 + k * 50, 110);
+    }
+    expect(handles(images)?.at).toEqual(middles(MIXED, 90));
+  });
+
+  it('wants to see it on all of them, and just as tall', () => {
+    const [one, two, ...others] = shots(bar, content, MIXED);
+    expect(handles([one, two, ...others, ...shots(null, content, [900])])).toBeNull();
+    // Another page is not as long, so its thumb is taller.
+    expect(handles([one, two, ...shots({ ...bar, h: 120 }, content, [2900])])).toBeNull();
+    expect(handles([one])).toBeNull();
+  });
+
+  it('finds nothing where there is none', () => {
+    expect(handles(shots(null, content, MIXED))).toBeNull();
+    // It stays where it is.
+    const images = shots(null, content, MIXED);
+    for (const image of images) fill(image, 700, 300, 12, 90, [40, 90, 200]);
+    expect(handles(images)).toBeNull();
+  });
+
+  it('is not misled by the end of a bubble, or of a picture', () => {
+    const post = (y: number, picture: boolean): Pixels => {
+      const image = shots(null, content, [y * 7])[0];
+      fill(image, 400, y - 20, WIDTH - 400, 180, [255, 255, 255]);
+      if (picture) for (let x = 420; x < WIDTH - 4; x += 12) fill(image, x, y, 12, 90, [(x * 7) % 200, (x * 13) % 200, (x * 29) % 200]);
+      else fill(image, 420, y, WIDTH - 424, 90, [47, 124, 246]);
+      if (!picture) line(image, random(y), 432, y + 30, 250, 14, [255, 255, 255]);
+      return image;
+    };
+    for (const picture of [false, true]) expect(handles([post(200, picture), post(500, picture)])).toBeNull();
   });
 });
