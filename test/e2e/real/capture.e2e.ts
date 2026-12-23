@@ -45,12 +45,16 @@ async function start(browser: Browser): Promise<Page> {
 /** Makes the page know whether it can be seen. Here, every tab believes that it is in front. */
 const hide = (page: Page, isHidden: boolean): Promise<unknown> => page.evaluate((value) => Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }), isHidden);
 
-/** Captures the other page. `seen` is how much of it can be seen at a time: Chrome puts a bar above a tab that is being shared. */
-async function capture(page: Page, other: Page): Promise<{ end: number; seen: number }> {
+/**
+ * Captures the other page. `seen` is how much of it can be seen at a time: Chrome puts a bar above a tab that is
+ * being shared. `wait` is how many milliseconds a tab takes until it is there after somebody has gone to it.
+ */
+async function capture(page: Page, other: Page, wait = 0): Promise<{ end: number; seen: number }> {
   await page.getByRole('button', { name: 'Capture a window' }).click();
   await page.waitForFunction(() => document.querySelector<HTMLVideoElement>('.watch video')?.videoWidth);
   const isBehind = page.context() === other.context();
   if (isBehind) await hide(page, true);
+  await page.waitForTimeout(wait);
   const end = await scroll(other);
   if (isBehind) await hide(page, false);
   await page.bringToFront();
@@ -116,13 +120,16 @@ describe('capturing', () => {
     expect(seen).toBeGreaterThan(HEIGHT);
   });
 
-  it.skipIf(!process.env.WINDOWS)('makes one long image of another tab when somebody chooses the window that both are in', async () => {
+  it.skipIf(!process.env.WINDOWS).each([
+    ['is there at once', 0],
+    ['takes its time', 1200],
+  ])('makes one long image of another tab that %s when somebody chooses the window that both are in', async (_, wait) => {
     const browser = await launch('--auto-select-window-capture-source-by-title=Dachshot');
     const page = await start(browser);
     const other = await page.context().newPage();
     await other.setContent(LONG);
     await page.bringToFront();
-    const { end, seen } = await capture(page, other);
+    const { end, seen } = await capture(page, other, wait);
     expectHeight((await size(page))[1], end + seen);
     expect(seen).toBeGreaterThan(HEIGHT);
   });

@@ -1,5 +1,6 @@
 import { markedRows } from './motion.ts';
 import { type Area, stepBetween } from './step.ts';
+import { wearsStripes } from './stripes.ts';
 import type { Strip } from './types.ts';
 
 /** Columns of the small copy of a screen on which movement is followed. It keeps every row. */
@@ -62,6 +63,8 @@ interface Scene {
   rest: number;
   /** Seconds for which it was there while nobody could see the page that watches. */
   alone: number;
+  /** Whether it is the page that watches. */
+  isOwn: boolean;
 }
 
 export interface Followed {
@@ -89,8 +92,17 @@ export class Follower {
     this.count = first;
   }
 
-  /** Looks at the next screen, and returns its number. `time` is in seconds. `isAlone` says that nobody can see the page that watches. */
-  look(strip: Strip, time: number, isAlone = false): number {
+  /**
+   * Looks at the next screen, and returns its number. `time` is in seconds. `isAlone` says that nobody can see
+   * the page that watches, and `isOwn` that this is what the screen shows.
+   */
+  look(strip: Strip, time: number, isAlone = false, isOwn = false): number {
+    const frame = this.place(strip, time, isAlone);
+    if (isOwn) this.scene!.isOwn = true;
+    return frame;
+  }
+
+  private place(strip: Strip, time: number, isAlone: boolean): number {
     this.pass(time, isAlone);
     const frame = this.count++;
     const { latest, scene } = this;
@@ -151,15 +163,17 @@ export class Follower {
     return { looks: used.flatMap(({ chosen }) => [...chosen].sort((a, b) => a.y - b.y).map(({ frame, y, stretch }) => ({ frame, y, stretch }))), breaks: Math.max(0, used.length - 1) };
   }
 
-  /** The scenes that count. What only flashed by is a transition between two windows. */
+  /** The scenes that count. */
   private get used(): Scene[] {
-    const moved = this.scenes.filter((scene) => scene.hasMoved || scene.isPart);
-    // If nothing was scrolled at all, any screen will do.
-    if (moved.length === 0) return this.scenes.filter((scene) => scene.rest >= LOOKED_AT || scene === this.scenes[this.scenes.length - 1]);
-    // Whoever scrolls in another tab of the same window comes from the page that watches, and goes back to it. Nobody wants a picture of that.
-    const isElsewhere = moved.some(({ alone }) => alone >= LOOKED_AT);
-    const isOwn = (scene: Scene): boolean => isElsewhere && scene.alone < LOOKED_AT && scene.to - scene.from < heightOf(scene) * (1 + PUSHED);
-    return this.scenes.filter((scene) => (scene.hasMoved || scene.isPart || scene.rest >= LOOKED_AT) && !isOwn(scene));
+    // Whoever scrolls in another tab of the same window comes from the page that watches, and goes back to it. Nobody
+    // wants a picture of that, or of what was there before anybody could look at something else.
+    const isBeside = this.scenes.some(({ isOwn }) => isOwn);
+    const others = this.scenes.filter((scene) => !scene.isOwn && !(isBeside && scene.alone < LOOKED_AT && scene.to - scene.from < heightOf(scene) * (1 + PUSHED)));
+    const scenes = others.length > 0 ? others : this.scenes;
+    const moved = scenes.filter((scene) => scene.hasMoved || scene.isPart);
+    // If nothing was scrolled at all, any screen will do. Otherwise, what only flashed by is a transition between two windows.
+    if (moved.length === 0) return scenes.filter((scene) => scene.rest >= LOOKED_AT || scene === scenes[scenes.length - 1]);
+    return scenes.filter((scene) => scene.hasMoved || scene.isPart || scene.rest >= LOOKED_AT);
   }
 
   /** The latest screen was there until now. */
@@ -172,7 +186,7 @@ export class Follower {
     const before = this.scene;
     const seen: Seen = { frame, y: 0, stretch: ++this.stretch, since: time, strip };
     const none = (): Side => ({ far: null, rest: null });
-    const next: Scene = { chosen: [seen], from: 0, to: strip.rows, area: null, above: none(), below: none(), heading: before?.heading ?? 1, hasMoved: false, isPart, rest: 0, alone: 0 };
+    const next: Scene = { chosen: [seen], from: 0, to: strip.rows, area: null, above: none(), below: none(), heading: before?.heading ?? 1, hasMoved: false, isPart, rest: 0, alone: 0, isOwn: false };
     // Whoever scrolls up and loses the thread comes out further up.
     if (before) this.scenes.splice(this.scenes.indexOf(before) + (before.heading < 0 ? 0 : 1), 0, next);
     else this.scenes.push(next);
@@ -281,10 +295,11 @@ export class Scout {
   /** Whether the page goes on to the side, or `null` as long as nothing has moved. */
   turned: boolean | null = null;
   private follower = new Follower();
-  private last: { upright: Strip; turned: Strip; frame: number; time: number; isAlone: boolean } | null = null;
+  private last: { upright: Strip; turned: Strip; frame: number; time: number; isAlone: boolean; isOwn: boolean } | null = null;
 
   /** Looks at the next screen, and returns its number. `turn` makes the turned copy of it. */
   look(upright: Strip, turn: () => Strip, time: number, isAlone = false): number {
+    const isOwn = wearsStripes(upright);
     if (this.turned === null) {
       const turned = turn();
       const { last } = this;
@@ -295,16 +310,16 @@ export class Scout {
         if (beside?.isSure && beside.by !== 0) {
           this.turned = true;
           this.follower = new Follower(last.frame);
-          this.follower.look(last.turned, last.time, last.isAlone);
-          return this.follower.look(turned, time, isAlone);
+          this.follower.look(last.turned, last.time, last.isAlone, last.isOwn);
+          return this.follower.look(turned, time, isAlone, isOwn);
         }
       }
-      const frame = this.follower.look(upright, time, isAlone);
+      const frame = this.follower.look(upright, time, isAlone, isOwn);
       // The time at which the page came to rest does not matter here, only that it did.
-      this.last = { upright, turned, frame, time, isAlone };
+      this.last = { upright, turned, frame, time, isAlone, isOwn };
       return frame;
     }
-    return this.follower.look(this.turned ? turn() : upright, time, isAlone);
+    return this.follower.look(this.turned ? turn() : upright, time, isAlone, isOwn);
   }
 
   get wanted(): Set<number> {

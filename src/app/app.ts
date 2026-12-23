@@ -2,6 +2,7 @@ import type { Cover } from '../core/cover.ts';
 import { withoutImage } from '../core/cover.ts';
 import type { Landmark, Offset } from '../core/layout.ts';
 import { type Cut, type Edge, endsOf, isShown, locate, type Place, sliceAt, startsOf, UNCUT, withCut } from '../core/plan.ts';
+import { STRIPES } from '../core/stripes.ts';
 import type { Found } from '../worker/protocol.ts';
 import type { Watching } from '../worker/watch.ts';
 import { Client } from './client.ts';
@@ -20,6 +21,9 @@ import { drawSample } from './sample.ts';
 import { clearToast, toast, type ToastAction } from './toast.ts';
 import { framesOf } from './video.ts';
 import { canWatch, chooseWindow, isScreen, Watch } from './watch.ts';
+
+/** Height of the lowest stripe that the page wears while it watches a window. */
+const STRIPE = 2;
 
 interface Work {
   text: string;
@@ -238,6 +242,8 @@ export class App {
     const { signal } = work.controller;
     const watch = new Watch(stream, (state) => this.reportWatch(state));
     const { title } = document;
+    const band = stripes();
+    document.body.prepend(band);
     signal.addEventListener('abort', () => watch.stop());
     this.watch = watch;
     this.render();
@@ -251,6 +257,7 @@ export class App {
       else if (pictures.length < 2) toast(t.stoodStill);
     } finally {
       watch.close();
+      band.remove();
       this.watch = null;
       document.title = title;
     }
@@ -885,4 +892,18 @@ export class App {
       ),
     );
   }
+}
+
+/** The band that this page wears while it watches a window, so that it knows itself in the picture. */
+function stripes(): HTMLElement {
+  const band = h('div', { class: 'stripes', 'aria-hidden': 'true' });
+  let end = 0;
+  const parts = STRIPES.map((tall, k) => {
+    const start = end;
+    end += tall * STRIPE;
+    return `${k % 2 === 0 ? 'var(--line)' : 'var(--ground)'} ${start}px ${end}px`;
+  });
+  band.style.height = `${end}px`;
+  band.style.background = `linear-gradient(${parts.join()})`;
+  return band;
 }

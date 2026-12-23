@@ -1,6 +1,7 @@
 import type { Page } from 'playwright-core';
 import { describe, expect, it } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
+import { STRIPES } from '../../src/core/stripes.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { page as makePage, screen, sheet } from '../pictures.ts';
 import { download, openSave, png, press, size, useBrowser } from './app.ts';
@@ -18,13 +19,14 @@ const PACE = process.env.BROWSER === 'webkit' ? 2 : 1;
 
 /**
  * Makes the browser believe that somebody chooses a window. What is in that window is drawn here, and scrolled as told.
- * With `isOwn`, it is the window of the page itself: there is something else in it at first and at last, and in between the page is hidden.
+ * With `isOwn`, it is the window of the page itself: that is in it at first and at last, and in between the page is hidden.
+ * The other tab takes a while until it is there.
  */
 async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
   const long: Pixels = { width: WIDTH, height: chrome.top + content.height + chrome.bottom, data: screen(content, 0, chrome.top + content.height + chrome.bottom, chrome).data };
   const source = `data:image/png;base64,${(await png(long, '')).buffer.toString('base64')}`;
   await page.evaluate(
-    async ({ source, way, size: [width, height], bars, isOwn, pace }) => {
+    async ({ source, way, size: [width, height], bars, isOwn, pace, stripes }) => {
       const image = new Image();
       image.src = source;
       await image.decode();
@@ -36,6 +38,10 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         pen.fillRect(0, 0, width, height);
         pen.fillStyle = '#1c2630';
         pen.font = '20px sans-serif';
+        // It wears its stripes, as the real one does by now.
+        pen.fillStyle = '#bfcedb';
+        if (document.querySelector('.stripes')) stripes.reduce((y, tall, k) => (k % 2 === 0 && pen.fillRect(0, y, width, tall * 2), y + tall * 2), 0);
+        pen.fillStyle = '#1c2630';
         for (let k = 0; k < 12; k++) pen.fillText(`Dachshot ${'is watching '.repeat(1 + (k % 3))}`, 30 + (k % 4) * 9, 60 + k * 47);
         // The page shows what it sees. So it sees itself, and in there itself once more.
         const mirror = document.querySelector<HTMLVideoElement>('.watch video');
@@ -61,7 +67,8 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         const step = (): void => {
           const time = (performance.now() - started) / 1000 / pace - (isOwn ? 1 : 0);
           const isAway = time > 0 && time < way[way.length - 1][0] + 1.2;
-          if (isOwn) Object.defineProperty(document, 'hidden', { configurable: true, get: () => isAway });
+          const isHidden = isAway || (time > -0.7 && time <= 0);
+          if (isOwn) Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden });
           if (isOwn && !isAway) drawOwn();
           else draw(at(time));
           scene.scrolled = time > way[way.length - 1][0] + (isOwn ? 2 : 0.8);
@@ -71,7 +78,7 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         return scene.stream;
       };
     },
-    { source, way, size: [WIDTH, HEIGHT], bars: chrome, isOwn, pace: PACE },
+    { source, way, size: [WIDTH, HEIGHT], bars: chrome, isOwn, pace: PACE, stripes: STRIPES },
   );
 }
 

@@ -30,7 +30,7 @@ interface Outcome extends Followed {
 }
 
 /** Shows a page while it is scrolled, some twenty times a second. A browser only says something when the screen has changed. */
-function watch(way: Way, show: (row: number, time: number) => Pixels = at, isAlone: (time: number) => boolean = () => false): Outcome {
+function watch(way: Way, show: (row: number, time: number) => Pixels = at, isAlone: (time: number) => boolean = () => false, isOwn: (time: number) => boolean = () => false): Outcome {
   const follower = new Follower();
   const seen: number[] = [];
   const kept = new Set<number>();
@@ -42,7 +42,7 @@ function watch(way: Way, show: (row: number, time: number) => Pixels = at, isAlo
     const now = Buffer.from(image.data).toString('latin1');
     if (now === last) continue;
     last = now;
-    const frame = follower.look(strip(image), time, isAlone(time));
+    const frame = follower.look(strip(image), time, isAlone(time), isOwn(time));
     seen[frame] = rowAt(way, time);
     kept.add(frame);
     const { wanted } = follower;
@@ -144,18 +144,35 @@ describe('following a page', () => {
     expect(breaks).toBe(0);
   });
 
-  it('leaves out the page that watches when both are in the same window', () => {
+  it.each([
+    ['at once', 1.1],
+    ['later, because the other page takes its time', 2.4],
+  ])('leaves out the page that watches when both are in the same window, and it is gone %s', (_, gone) => {
     const own = page(99, WIDTH, HEIGHT * 2);
-    const way: Way = [[2, 0], [3, 900], [4, 900], [6, 900]];
+    const way: Way = [[3, 0], [4, 900], [5, 900], [7, 900]];
     // The first screens that nobody can see come from before, because a browser takes a moment to send them.
     // In the end, something grows on the page that watches, and pushes the rest of it down.
-    const show = (row: number, time: number): Pixels => (time < 1.1 || time > 4.1 ? screen(own, Math.round(Math.max(0, 5 - Math.max(4, time)) * 150), HEIGHT) : at(row));
-    const { rows, breaks } = watch(way, show, (time) => time > 1 && time < 4);
+    const isOwn = (time: number): boolean => time < gone || time > 5.1;
+    const show = (row: number, time: number): Pixels => (isOwn(time) ? screen(own, Math.round(Math.max(0, 6 - Math.max(5, time)) * 150), HEIGHT) : at(row));
+    const isAlone = (time: number): boolean => time > 1 && time < 5;
+    // It wears its stripes as soon as it has been drawn once.
+    const { rows, breaks } = watch(way, show, isAlone, (time) => time > 0.1 && isOwn(time));
     expect([rows[0], rows.at(-1)]).toEqual([0, 900]);
     expect(rows.length).toBeLessThanOrEqual(4);
     expect(breaks).toBe(0);
-    // If the page could be seen all the time, it was in another window. What did not move there may be needed.
-    expect(watch(way, show).breaks).toBe(2);
+    // Without them, it is something in another window, and may be needed.
+    expect(watch(way, show, isAlone).breaks).toBe(2);
+  });
+
+  it('keeps the top of a page that somebody leaves quickly', () => {
+    // Nobody could see this page any more when somebody jumped to the end of the other one, half a second later.
+    const { rows, breaks } = watch([[1.4, 0], [1.41, 4000], [3, 4400], [4, 4400]], at, (time) => time > 1);
+    expect(rows[0]).toBe(0);
+    expect(breaks).toBe(1);
+  });
+
+  it('has something to show if nobody has left the page that watches', () => {
+    expect(watch([[0, 500], [2, 500]], at, () => false, () => true).rows).toEqual([500]);
   });
 
   it('has one screen to show if nothing was scrolled', () => {
