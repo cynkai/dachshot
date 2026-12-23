@@ -1,3 +1,4 @@
+import { packCanvas } from '../encode/canvas.ts';
 import { h } from './dom.ts';
 import { language, t } from './language.ts';
 import type { Script } from './strings/en.ts';
@@ -34,9 +35,8 @@ export async function drawSample(): Promise<File[]> {
   for (let k = 0; k < count; k++) {
     const g = blankScreen();
     draw(g, script, bubbles, Math.round(((height - visible) * k) / (count - 1)), k);
-    const blob = await new Promise<Blob | null>((resolve) => g.canvas.toBlob(resolve, 'image/png'));
+    files.push(new File([await packCanvas(g.canvas)], `sample-${shuffled[k]}.png`, { type: 'image/png' }));
     g.canvas.width = 0;
-    if (blob) files.push(new File([blob], `sample-${shuffled[k]}.png`, { type: 'image/png' }));
   }
   return files;
 }

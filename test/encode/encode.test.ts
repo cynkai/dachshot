@@ -2,6 +2,7 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { readPng } from '../../bench/png-read.ts';
 import { concat, crc32, type RowWriter } from '../../src/encode/bytes.ts';
+import { packCanvas } from '../../src/encode/canvas.ts';
 import { JpegWriter } from '../../src/encode/jpeg.ts';
 import { a4Pages, columnRows, longPage, PdfWriter } from '../../src/encode/pdf.ts';
 import { PngWriter } from '../../src/encode/png.ts';
@@ -52,6 +53,32 @@ describe('PNG', () => {
     expect(types[0]).toBe('IHDR');
     expect(types.at(-1)).toBe('IEND');
     expect(at).toBe(file.length);
+  });
+});
+
+describe('a canvas', () => {
+  const image = mixed(101, 603);
+  /** Behaves like the canvas of a browser that hands out this. */
+  const canvas = (file: () => Promise<Blob | null>): OffscreenCanvas => {
+    const getImageData = (_: number, y: number, width: number, height: number): { data: Uint8ClampedArray } => ({ data: (image.data as Uint8ClampedArray).slice(y * width * 4, (y + height) * width * 4) });
+    return { width: image.width, height: image.height, convertToBlob: file, getContext: () => ({ getImageData }) } as unknown as OffscreenCanvas;
+  };
+
+  test('is packed by the browser', async () => {
+    const file = new Blob(['something']);
+    expect(await packCanvas(canvas(() => Promise.resolve(file)))).toBe(file);
+  });
+
+  test.each([
+    ['nothing', () => Promise.resolve(null)],
+    ['an empty file', () => Promise.resolve(new Blob())],
+    ['an error', () => Promise.reject(new Error('EncodingError'))],
+  ])('is packed here when the browser hands out %s', async (_, file) => {
+    const packed = await packCanvas(canvas(file));
+    expect(packed.type).toBe('image/png');
+    const back = readPng(new Uint8Array(await packed.arrayBuffer()));
+    expect([back.width, back.height]).toEqual([image.width, image.height]);
+    expect(Buffer.compare(Buffer.from(back.data), Buffer.from(image.data))).toBe(0);
   });
 });
 

@@ -1,6 +1,7 @@
 import { chooseMoments, type Frame } from '../core/moments.ts';
 import { toStrip } from '../core/strip.ts';
 import type { Strip } from '../core/types.ts';
+import { packCanvas } from '../encode/canvas.ts';
 import { h } from './dom.ts';
 
 export interface Frames {
@@ -165,9 +166,7 @@ class Film {
   async picture(): Promise<{ blob: Blob; strip: Strip }> {
     this.large.getContext('2d')!.drawImage(this.video, 0, 0);
     const strip = this.copy(this.large);
-    const blob = await new Promise<Blob | null>((resolve) => this.large.toBlob(resolve, 'image/jpeg', 0.95));
-    if (!blob) throw new Error('The browser could not keep a picture');
-    return { blob, strip };
+    return { blob: await packCanvas(this.large, 'image/jpeg'), strip };
   }
 
   /** Plays on from a given time and hands out frames until the end, or until nothing moves on any more. */
