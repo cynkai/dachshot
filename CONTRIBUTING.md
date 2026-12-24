@@ -66,6 +66,6 @@ node bench/order.ts 1 1     # shuffled screenshots with a scroll bar, some of th
 node bench/whole.ts         # what an ordinary full-page screenshot misses, and what we do
 ```
 
-"Wrong without warning" has to stay at 0, and so does "astray", the distances that are wrong although the page was followed. Only on pages that look the same again and again, some of those are noticed later, when the letters are compared. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.
+"Wrong without warning" has to stay at 0, and so does "astray", the distances that are wrong although the page was followed. Pages that look the same again and again are counted apart, as `repeating`. There, a wrong distance is often only noticed when the letters are compared, and where two parts of a page are the same to the last letter, nobody can tell. In seeds 1 to 8, that leaves 8 wrong joins of 915, and there should not be more. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.
 
 `bench/discussions.ts` takes screenshots of what real people have written. They stay in `bench/.data`, which is not part of the repository. Please do not share them, and delete them when you are done.
