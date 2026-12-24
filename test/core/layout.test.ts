@@ -241,6 +241,26 @@ describe('arranging screenshots', () => {
     expect(align([shot(1000, [4]), shot(2000, [0])]).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
   });
 
+  test('is never certain because of two short answers that are given more than once', () => {
+    const chat = blank(320, 6000, [186, 206, 222]);
+    const say = (y: number, x: number, wide: number, seed: number): void => {
+      fill(chat, x, y, wide, 36, [255, 255, 255]);
+      line(chat, random(seed), x + 12, y + 11, wide - 24);
+    };
+    // Every time, one of them says "lol" and the other one "ok". But then, somebody else goes on.
+    const [first, second] = [20, 91];
+    for (let k = 0; k < 130; k++) {
+      const answer = [first, second].includes(k) ? 0 : [first + 1, second + 1].includes(k) ? 1 : -1;
+      if (answer >= 0) say(k * 46, [20, 170][answer], [110, 130][answer], 900 + answer);
+      else say(k * 46, k % 3 ? 20 : 110, 190, k);
+    }
+    // They are at the end of one screenshot, and at the start of the other one. Of what comes next, `more` rows can be seen.
+    const visible = 640 - chrome.top - chrome.bottom;
+    const joinsWith = (more: number): Join[] => align([(first + 2) * 46 + more - visible, second * 46 - 4, 3321].map((y) => screen(chat, y, 640, chrome))).arrange().joins;
+    expect(joinsWith(0).map((j) => j.confidence)).toContain('exact');
+    for (const more of [12, 24, 30]) expect(joinsWith(more).map((j) => j.confidence)).not.toContain('exact');
+  });
+
   test('is never certain because two messages begin with the same picture and name', () => {
     // At the end of the first screenshot and at the start of the second one, Mina begins to write something. She does so once more further down.
     const chat = (own: number, starts: number[], said = 0): Pixels => {

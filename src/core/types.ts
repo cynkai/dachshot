@@ -51,7 +51,7 @@ export interface Match {
 }
 
 export interface PairResult {
-  /** What the two have in common is somewhere else on one of them as well, so it does not prove that this is the right place. */
+  /** What the two have in common is somewhere else as well, or could be, so it does not prove that this is the right place. */
   repeated?: boolean;
   /** There is hardly anything that agrees but one picture. Somebody can have posted it twice. */
   isPicture?: boolean;

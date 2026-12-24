@@ -1,4 +1,4 @@
-import { affinity, breakEven, isConvincing, matchPair, measureRepetition, repeats, verify, weigh } from './align.ts';
+import { affinity, breakEven, isConvincing, isCutOff, matchPair, measureRepetition, repeats, verify, weigh } from './align.ts';
 import { isMixedUp } from './mixup.ts';
 import { pullBetween, speaksAgainst } from './pull.ts';
 import { EMPTY, type Fit, fitTogether, type Neighbours, Ruler } from './ruler.ts';
@@ -213,7 +213,7 @@ export class Aligner {
     if (isExact && !isMixed && !isAlike) return result;
     const own = this.identical(a, b, range);
     if (!own) return { ...result, isDoubted: isAlike || isMixed };
-    if (own.same === 'exact' && this.isElsewhere(a, b, own.best)) own.same = 'check';
+    if (own.same === 'exact' && (isCutOff(p, q, own.best, this.shared) || this.isElsewhere(a, b, own.best))) own.same = 'check';
     // All the others can still be tried by hand.
     const others = [result.best, ...result.others].filter((other) => other !== null && Math.abs(other.offset - own.best.offset) > AWAY) as Match[];
     return { ...own, others };

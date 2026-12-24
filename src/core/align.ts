@@ -313,7 +313,7 @@ export function matchPair(a: Prepared, b: Prepared, bars: Bars = NO_BARS, loose 
   if (!first || !isConvincing(first, even, a.strip.rows)) return result;
   const { isPicture, worth } = weigh(a, b, first, bars, loose);
   // The same picture cannot be there a second time right beside itself.
-  return { ...result, worth, isPicture: isPicture && !isNarrow, repeated: isRepeated(a, b, first, isNarrow ? exact.map(({ offset }) => offset) : offsets) };
+  return { ...result, worth, isPicture: isPicture && !isNarrow, repeated: isCutOff(a, b, first, bars) || isRepeated(a, b, first, isNarrow ? exact.map(({ offset }) => offset) : offsets) };
 }
 
 /** Whether two screenshots agree so well at one offset that only a coincidence could explain it otherwise. `even` is the agreement that proves nothing. */
@@ -358,6 +358,39 @@ export function weigh(a: Prepared, b: Prepared, { offset, from, to }: Match, bar
   const others = blocks.filter((block) => block.score < -DIFFERENT).length;
   const isPicture = largest.to - largest.from > a.strip.rows * PICTURE && (rest < LITTLE || others >= WRITTEN);
   return { isPicture, worth: rest + Math.min(largest.score, WORTH) };
+}
+
+/** What two screenshots have in common has to agree from one bar to the other if it is no more than this part of the screen. */
+const BRIEF = 0.2;
+/** Part of the screen, or rows, on which something else can be seen there after all. Many bars end with a line or a shadow. */
+const RIM = 0.004;
+const RIM_ROWS = 3;
+/** Part of the width that something else takes at least, and by how many brightness steps it differs. */
+const WIDE = 0.05;
+const OTHER = 16;
+
+/**
+ * Whether two screenshots that have little in common show something else right before or after it. In a chat, somebody
+ * says "ok" and "lol" more than once. But what comes next is not the same every time.
+ */
+export function isCutOff(a: Prepared, b: Prepared, { offset, from, to }: Match, bars: Bars): boolean {
+  const { cols, rows, data } = a.strip;
+  const [first, last] = [Math.max(0, offset) + bars.top, Math.min(rows, b.strip.rows + offset) - bars.bottom];
+  if (last - first > rows * BRIEF) return false;
+  const [x0, x1] = comparedColumns(cols);
+  const isOther = (y: number): boolean => {
+    let count = 0;
+    for (let x = x0, i = y * cols + x0, j = (y - offset) * cols + x0; x < x1; x++, i++, j++) {
+      if (Math.abs(data[i] - b.strip.data[j]) > OTHER && !a.ignored[i] && !b.ignored[j]) count++;
+    }
+    return count >= (x1 - x0) * WIDE;
+  };
+  const countOthers = (start: number, end: number): number => {
+    let count = 0;
+    for (let y = start; y < end; y++) if (isOther(y)) count++;
+    return count;
+  };
+  return Math.max(countOthers(first, from), countOthers(to, last)) > Math.max(RIM_ROWS, rows * RIM);
 }
 
 /** Longer stretches than this, as a part of the screen, are never there twice by accident. */
