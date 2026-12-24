@@ -63,6 +63,25 @@ describe('how far a scroll bar has moved', () => {
     expect(speaksAgainst({ by: 30, long: null }, -200, area)).toBe(true);
   });
 
+  it('is not taken from the end of a label', () => {
+    // The column at the right has only gone up a little, and then stays where it is.
+    const labelled = (y: number, top: number): Strip => {
+      const image = screen(content, y, HEIGHT, chrome);
+      fill(image, WIDTH - 90, chrome.top, 90, VISIBLE, [250, 250, 250]);
+      fill(image, WIDTH - 60, top, 42, 22, [220, 38, 38]);
+      for (let k = 0; k < 4; k++) fill(image, WIDTH - 54 + k * 8, top + 5, 6, 12, [255, 255, 255]);
+      return strip(image);
+    };
+    expect(pullBetween(labelled(0, 480), labelled(200, 330), 200, area)).toBeNull();
+    // The line at the edge of a track says nothing.
+    const tracked = (y: number): Strip => {
+      const image = scrolled(content, y, HEIGHT, chrome, { of: LONG });
+      fill(image, WIDTH - 14, chrome.top, 1, VISIBLE, [170, 172, 176]);
+      return strip(image);
+    };
+    expect(pullBetween(tracked(0), tracked(2000), 2000, area)?.by).toBeCloseTo(2000 * PACE, 0);
+  });
+
   it('is not taken from a wide box', () => {
     const boxed = (y: number): Strip => {
       const image = screen(content, y, HEIGHT, chrome);

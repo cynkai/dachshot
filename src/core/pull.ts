@@ -35,6 +35,11 @@ const BESIDE = 0.015;
 const WRITTEN = 0.02;
 /** Rows by which something can be off that goes along with the page. */
 const ALONG = 2;
+/** Columns and rows around the end of a thumb that are looked at for something that goes along with it, and how much of that there has to be. */
+const NEXT = 12;
+const AROUND = 10;
+const SOME = 12;
+const SAME = 0.8;
 /** How many times further than expected it has to move to say something else than the page, with how many rows more of its length and how many rows on top. */
 const FARTHER = 1.6;
 const LONGER = 6;
@@ -116,7 +121,24 @@ function moved(a: Strip, b: Strip, column: number, range: Area): Moved | null {
   if (!isCut[0] && !isCut[1] && Math.abs(was - is) > UNEQUAL) return null;
   const by = isCut[0] ? now.to - old.to : isCut[1] ? now.from - old.from : (now.from + now.to - old.from - old.to) / 2;
   const isWhole = !isPart || [old, now].some(({ from, to }) => from > top + 1 && to < bottom - 1);
-  return by === 0 ? null : { by, long: isWhole ? Math.max(was, is) : null, step: Math.abs(old.step), right: p[1] };
+  if (by === 0 || hasCompany(a, b, p[0], old, now)) return null;
+  return { by, long: isWhole ? Math.max(was, is) : null, step: Math.abs(old.step), right: p[1] };
+}
+
+/** Whether what is written to the left of it has moved by as much. Then it is a part of the page, as the end of a label is. */
+function hasCompany({ cols, rows, data: a }: Strip, { data: b }: Strip, column: number, old: Mark, now: Mark): boolean {
+  const by = now.from - old.from;
+  let [count, same] = [0, 0];
+  for (let y = Math.max(1, old.from - AROUND, 1 - by); y < Math.min(rows, old.to + AROUND, rows - by); y++) {
+    for (let c = Math.max(0, column - NEXT), i = y * cols + c, j = (y + by) * cols + c; c < column - 1; c++, i++, j++) {
+      // The line at the edge of a track is the same on every row.
+      const [s, t] = [a[i] - a[i - cols], b[j] - b[j - cols]];
+      if (Math.max(Math.abs(s), Math.abs(t)) < CLEAR) continue;
+      count++;
+      if (Math.abs(s - t) <= SHADE) same++;
+    }
+  }
+  return count >= SOME && same >= count * SAME;
 }
 
 /** The columns on both sides at which it ends. */
