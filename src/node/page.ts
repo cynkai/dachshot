@@ -39,6 +39,8 @@ const COMPUTER = { width: 1280, height: 800, scale: 1 };
 const PHONE = { width: 390, height: 844, scale: 3 };
 /** How far the page goes on from one screenshot to the next, as a part of what can be seen of it. */
 const STEP = 0.7;
+/** Milliseconds after which there may be more to a page that seemed to end on the first screen. */
+const LATE = 400;
 
 /**
  * Takes a screenshot of a whole web page. For an address, that is done with the Chrome that is installed on this
@@ -86,14 +88,15 @@ const TOOLS = `globalThis[Symbol.for('dachshot')]`;
 async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOptions): Promise<LongImage> {
   const { most = 50, wait = 0, onScreenshot = () => {}, onProgress = () => {}, scroller = null, hide = null, signal, ...rest } = options;
   await sleep(wait);
-  const isFound = await page.evaluate(`(${TOOLS} = (${inside})(${JSON.stringify(scroller)}, ${JSON.stringify(hide)})) !== null`);
-  if (!isFound) throw new Error(`Nothing on the page fits ${scroller}`);
+  const begin = async (): Promise<void> => {
+    const isFound = await page.evaluate(`(${TOOLS} = (${inside})(${JSON.stringify(scroller)}, ${JSON.stringify(hide)})) !== null`);
+    if (!isFound) throw new Error(`Nothing on the page fits ${scroller}`);
+  };
   const ask = (what: keyof Inside, ...values: (number | boolean)[]): Promise<any> => page.evaluate(`${TOOLS}.${what}(${values.join()})`);
   const move = (y: number): Promise<Place> => ask('move', y);
   const settle = (isFirst: boolean, isEnough: boolean): Promise<Settled> => ask('settle', isFirst, isEnough);
-  const shots: Shot[] = [];
-  try {
-    // Pictures further down are only loaded on the way there, and would push everything along later on.
+  /** Goes to the end once. Pictures further down are only loaded on the way there, and would push everything along later on. */
+  const explore = async (): Promise<Place> => {
     let place = await move(0);
     for (let k = 1; k < most; k++) {
       signal?.throwIfAborted();
@@ -103,15 +106,29 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       onProgress(Math.max(share, k / most) * 0.2);
       place = await move(place.y + place.view * STEP);
     }
+    if (place.y === 0) await sleep(LATE);
     place = await move(0);
     await traffic.rest(200, true);
+    return place;
+  };
+  const shots: Shot[] = [];
+  let frame: string | null = null;
+  await begin();
+  try {
+    let place = await explore();
+    // An app may only be there by now, and then something else scrolls than before.
+    if (!(await ask('isCurrent'))) {
+      await ask('restore');
+      await begin();
+      place = await explore();
+    }
     // How far it is to the first screenshot. Wherever that is not certain, a new stretch begins.
     let [stretch, far] = [0, 0];
     for (;;) {
       signal?.throwIfAborted();
       await traffic.rest();
       const { isLast, below, share, pixels } = await settle(shots.length === 0, shots.length === most - 1);
-      shots.push({ screenshot: await page.screenshot(), landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, ...(below !== null && { below: below * pixels }) });
+      shots.push({ screenshot: await page.screenshot(), landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, below: below * pixels });
       onScreenshot(shots.length);
       onProgress(0.2 + 0.4 * Math.max(share, shots.length / most));
       if (isLast || shots.length >= most) break;
@@ -121,9 +138,12 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       if (place.moved === null) stretch++;
       far += place.moved ?? place.y - before;
     }
+    frame = await ask('elsewhere');
   } finally {
     // If the page is gone, there is nothing to put back.
     await page.evaluate(`${TOOLS}.restore(), delete ${TOOLS}`).catch(() => {});
   }
-  return stitchShots(shots, { ...rest, signal, direction: 'down', onProgress: (share) => onProgress(0.6 + share * 0.4) });
+  const long = await stitchShots(shots, { ...rest, signal, direction: 'down', onProgress: (share) => onProgress(0.6 + share * 0.4) });
+  if (frame) long.frame = frame;
+  return long;
 }

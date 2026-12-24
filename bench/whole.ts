@@ -13,8 +13,15 @@ const count = (png: Uint8Array): string => {
   const rows = rowsOn(readPng(png)).map(({ row }) => row);
   return `${new Set(rows).size} of ${ROWS}${rows.length > new Set(rows).size ? `, ${rows.length - new Set(rows).size} of them twice` : ''}`;
 };
-const names = Object.keys(PAGES).filter((name) => !['short', 'members', 'wide', 'never'].includes(name));
-await Promise.all(names.map(async (name) => {
+const others = ['short', 'members', 'gate', 'wide', 'never', 'menus', 'foreign', 'list'];
+const names = Object.keys(PAGES).filter((name) => !others.includes(name));
+await Promise.all([1, 2, 3, 4, 5, 6].map(async () => {
+  for (let name = names.shift(); name; name = names.shift()) await compare(name);
+}));
+await browser.close();
+stop();
+
+async function compare(name: string): Promise<void> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.goto(address(name), { waitUntil: 'networkidle' });
   // Whatever moves at the beginning has come to rest.
@@ -22,6 +29,4 @@ await Promise.all(names.map(async (name) => {
   const usual = count(await page.screenshot({ fullPage: true }));
   await page.close();
   console.log(name.padEnd(12), usual.padEnd(28), count(await (await capturePage(address(name))).png()));
-}));
-await browser.close();
-stop();
+}

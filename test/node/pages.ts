@@ -70,6 +70,36 @@ export const PAGES: Record<string, string> = {
   endless: rowsPage(ROWS, 64, (rows) => rows + ENDLESS),
   late: rowsPage(ROWS, 64, (rows) => `<img src="/picture.svg" alt="" style="display:block">${rows}`),
   banner: rowsPage(ROWS, 64, (rows) => `${rows}<aside>We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px;transition:all 1s}'),
+  // The same from somewhere else: it is in a document of its own, and fades in anew whenever it was hidden.
+  consent: rowsPage(ROWS, 64, (rows) => `${rows}<div id="consent"></div><script>
+document.querySelector('#consent').attachShadow({ mode: 'open' }).innerHTML = '<style>@keyframes in{from{opacity:0}}aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;animation:in 1s}</style><aside>We use cookies</aside>';
+</script>`),
+  // It lies over everything, although only a part of it can be seen. The rest lets every click through.
+  layer: rowsPage(ROWS, 64, (rows) => `${rows}<div class="layer"><aside>We use cookies</aside></div>`, '.layer{position:fixed;inset:0;pointer-events:none}aside{position:absolute;inset:auto 10% 20px;height:300px;background:#fd8;pointer-events:auto}'),
+  // Fades something in and out by its own styles whenever somebody scrolls, as many buttons that lead to the top.
+  button: rowsPage(ROWS, 64, (rows) => `${rows}<aside>To the top</aside><script>
+const button = document.querySelector('aside');
+let seen = 0;
+const fade = () => { const by = Math.sign((scrollY > 0) - seen) * 0.05; if (by) { button.style.opacity = seen = Math.max(0, Math.min(1, seen + by)); } requestAnimationFrame(fade); };
+fade();
+</script>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;opacity:0}'),
+  // An empty corner of the screen, and something that hangs out of it.
+  corner: rowsPage(ROWS, 64, (rows) => `${rows}<div class="corner"><aside>We use cookies</aside></div>`, '.corner{position:fixed;left:10%;bottom:20px;width:0;height:0}aside{position:absolute;left:0;bottom:0;width:80vw;height:300px;background:#fd8}'),
+  // The page is little longer than the window. Two menus are longer, but nobody has opened them.
+  menus: rowsPage(16, 64, (rows) => `${rows}<nav class="faded">${'<p>Menu</p>'.repeat(99)}</nav><nav class="beside">${'<p>Menu</p>'.repeat(99)}</nav>`, 'nav{position:fixed;inset:0;overflow-y:auto;background:#fff}.faded{opacity:0;pointer-events:none}.beside{translate:-100%}'),
+  // As in a component of its own, whose inside is nobody's business.
+  component: `<!doctype html><title>Rows</title><style>body{margin:0}</style><my-app></my-app><script>document.querySelector('my-app').attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(rowsPage(ROWS, 64, messenger, MESSENGER.replaceAll('body', '.app')).replace(/^.*?<style>/s, '<style>').replace('<body>', '<div class="app">'))};</script>`,
+  // A list of rooms beside the messages, a name in the lower corner, and a field to write in that lies over the end of the messages.
+  rooms: rowsPage(ROWS, 64, (rows) => `<div class="left"><nav>${'<p>Room</p>'.repeat(40)}</nav><footer>Mina</footer></div><section><header>Room</header><main>${rows}<div style="height:90px"></div></main><div class="over"><form>Write</form></div></section>`, `body{display:flex;height:100vh}.left{width:220px;display:flex;flex-direction:column}nav{flex:1;overflow:hidden;background:rgb(200,220,240)}footer{height:50px;background:rgb(240,220,200)}
+section{flex:1;position:relative;display:flex;flex-direction:column}header{height:60px;background:rgb(1,2,3)}main{flex:1;overflow-y:auto}.over{position:absolute;inset:60px 0 0;pointer-events:none}form{position:absolute;inset:auto 0 0;height:80px;background:rgb(250,200,60)}`),
+  // An app that takes its time, although nothing is on its way to it any more.
+  tardy: rowsPage(ROWS, 64, (rows) => `${messenger(rows)}<script>const app = [...document.body.children]; document.body.replaceChildren('Loading'); setTimeout(() => document.body.replaceChildren(...app), 700);</script>`, MESSENGER),
+  // One page in another one, as blogs have it, and as documentations used to be.
+  framed: '<!doctype html><title>Rows</title><style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:100%;height:100vh}</style><iframe src="/docs"></iframe>',
+  frames: '<!doctype html><title>Rows</title><frameset cols="240,*"><frame src="/list"><frameset rows="80,*"><frame src="/nothing"><frame src="/plain"></frameset></frameset>',
+  list: `<!doctype html><title>List</title><style>p{margin:0;height:30px}body{margin:0;background:rgb(200,220,240)}</style>${'<p>Something</p>'.repeat(99)}`,
+  // Nobody can look into it, as if it was from another site.
+  foreign: '<!doctype html><title>Rows</title><style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:100%;height:100vh}</style><iframe sandbox src="/plain"></iframe>',
   short: rowsPage(3),
   gate: rowsPage(3),
   // Without this, a phone shows it as small as a computer would.

@@ -56,6 +56,11 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     ['that fades in', 'fading', {}],
     ['with requests that are never answered', 'never', {}],
     ['with a banner over an app', 'overlaid', {}],
+    ['that is an app inside of a component', 'component', {}],
+    ['that is an app and takes a while', 'tardy', {}],
+    ['that is an app with a menu beside it', 'rooms', {}],
+    ['in a frame', 'framed', {}],
+    ['in one of several frames', 'frames', {}],
   ])('%s', async (_, name, options) => {
     const long = await capturePage(address(name), options);
     const rows = rowsOn(readPng(await long.png()));
@@ -67,22 +72,44 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
   });
 
   it('shows what goes along with the reader once', async () => {
-    const { width, height, data } = readPng(await (await capturePage(address('docs'))).png());
+    const [docs, rooms, frames] = await Promise.all(['docs', 'rooms', 'frames'].map(async (name) => readPng(await (await capturePage(address(name))).png())));
     /** On which rows a column of the picture has that colour: the first one, and how many. */
-    const where = (x: number, colour: number[]): number[] => {
+    const where = ({ width, height, data }: Pixels, x: number, colour: number[]): number[] => {
       const rows = [...Array(height).keys()].filter((y) => colour.every((value, c) => data[(y * width + x) * 4 + c] === value));
       return [rows[0], rows.length];
     };
-    expect(height).toBe(60 + ROWS * 64 + 300);
-    expect(where(1000, [1, 2, 3])).toEqual([0, 60]);
-    expect(where(190, [200, 220, 240])).toEqual([60, 740]);
+    expect(docs.height).toBe(60 + ROWS * 64 + 300);
+    expect(where(docs, 1000, [1, 2, 3])).toEqual([0, 60]);
+    expect(where(docs, 190, [200, 220, 240])).toEqual([60, 740]);
     // One line of it is marked, and that is 22 pixels high.
-    expect(where(width - 5, [240, 220, 200])).toEqual([60, 740 - 22]);
+    expect(where(docs, docs.width - 5, [240, 220, 200])).toEqual([60, 740 - 22]);
+    // Beside an app, it is the same.
+    expect(rooms.height).toBe(60 + ROWS * 64 + 90);
+    expect(where(rooms, 1000, [1, 2, 3])).toEqual([0, 60]);
+    expect(where(rooms, 190, [200, 220, 240])).toEqual([0, 750]);
+    expect(where(rooms, 190, [240, 220, 200])).toEqual([750, 50]);
+    expect(where(rooms, 1000, [250, 200, 60])).toEqual([rooms.height - 80, 80]);
+    expect(where(frames, 200, [200, 220, 240])).toEqual([0, 800]);
     // In front of the page, and only at its end.
-    const banner = readPng(await (await capturePage(address('banner'))).png());
-    expect(banner.height).toBe(ROWS * 64);
-    const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => banner.data[(y * banner.width + 900) * 4 + c] === value);
-    expect([...Array(banner.height).keys()].filter(isBanner)).toEqual([...Array(300).keys()].map((y) => banner.height - 320 + y));
+    for (const name of ['banner', 'consent', 'layer', 'corner', 'button']) {
+      const banner = readPng(await (await capturePage(address(name))).png());
+      expect(banner.height).toBe(ROWS * 64);
+      const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => banner.data[(y * banner.width + 900) * 4 + c] === value);
+      expect([...Array(banner.height).keys()].filter(isBanner), name).toEqual([...Array(300).keys()].map((y) => banner.height - 320 + y));
+    }
+  });
+
+  it('is the same in a frame', async () => {
+    const [framed, docs] = await Promise.all(['framed', 'docs'].map(async (name) => readPng(await (await capturePage(address(name))).png())));
+    expect(difference(framed, docs)).toBe('none');
+    // Of several ones, somebody can choose another one than the largest.
+    expect((await capturePage(address('frames'), { scroller: 'frame' })).height).toBe(99 * 30);
+  });
+
+  it('is not mixed up with a menu that nobody has opened', async () => {
+    const long = await capturePage(address('menus'));
+    expect(rowsOn(readPng(await long.png()))).toHaveLength(16);
+    expect(long.isCertain).toBe(true);
   });
 
   it('is the same as in one very high window', async () => {
@@ -134,12 +161,15 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
         execFile(process.execPath, ['src/node/cli.ts', address(name), '-o', join(folder, `${name}.png`), ...options], (error, out) => done({ code: error ? Number(error.code) : 0, out }));
       });
     try {
-      const [members, nothing, short] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('short', '--json', '--strict')]);
+      const [members, nothing, short, foreign, frame] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('short', '--json', '--strict'), dachshot('foreign', '--strict'), dachshot('foreign', '--json')]);
       expect(members.code).toBe(2);
       expect(members.out).toMatch(/from 1 screenshot\nThe site answered with 403, so this may be something else than the page\. .*https:\/\/cynkai\.github\.io\/dachshot\/\n$/);
       expect([nothing.code, JSON.parse(nothing.out)]).toEqual([0, expect.objectContaining({ status: 404, certain: false })]);
       expect(short.code).toBe(0);
-      expect(JSON.parse(short.out)).not.toHaveProperty('status');
+      expect(Object.keys(JSON.parse(short.out))).toEqual(['files', 'width', 'height', 'direction', 'certain', 'order', 'joins']);
+      expect(foreign.code).toBe(2);
+      expect(foreign.out).toContain(`This gets all of it: dachshot ${address('plain')}`);
+      expect(JSON.parse(frame.out)).toMatchObject({ certain: false, frame: address('plain') });
     } finally {
       rmSync(folder, { recursive: true });
     }
@@ -159,21 +189,32 @@ describe.concurrent('a page of Playwright', () => {
   /** A page is told that it was scrolled right before it is drawn anew. If a machine is busy, that takes a while. */
   const drawn = (page: Page): Promise<unknown> => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
-  it.each(['docs', 'messenger', 'virtual', 'overlaid', 'snap'])('is photographed, and is as before afterwards: %s', async (name) => {
+  /** What can be seen, as soon as it stays the same. On a busy machine, letters can be drawn anew right after the first picture. */
+  const look = async (page: Page): Promise<Pixels> => {
+    for (let last = await page.screenshot(); ; ) {
+      const next = await page.screenshot();
+      if (next.equals(last)) return readPng(next);
+      last = next;
+    }
+  };
+
+  it.each(['docs', 'messenger', 'virtual', 'overlaid', 'snap', 'component', 'framed'])('is photographed, and is as before afterwards: %s', async (name) => {
     await withPage(async (page) => {
       await page.goto(address(name));
       // Somebody has already read a part of it.
-      await page.evaluate(() => (document.querySelector('main') ?? document.documentElement).scrollTo(0, 832));
-      await page.evaluate(() => document.documentElement.scrollTo(0, 832));
+      const inner = page.frames().at(-1)!;
+      await inner.evaluate(() => (document.querySelector('main') ?? document.documentElement).scrollTo(0, 832));
+      await inner.evaluate(() => document.documentElement.scrollTo(0, 832));
       await drawn(page);
-      const [content, picture] = [await page.content(), readPng(await page.screenshot())];
+      const contents = (): Promise<string[]> => Promise.all(page.frames().map((frame) => frame.content()));
+      const [content, picture] = [await contents(), await look(page)];
       const long = await capturePage(page);
       const rows = rowsOn(readPng(await long.png()));
       expect(rows.map(({ row }) => row)).toEqual(all);
       expect(long).toMatchObject({ width: 1800, isCertain: true });
       await drawn(page);
-      expect(await page.content()).toBe(content);
-      expect(difference(readPng(await page.screenshot()), picture)).toBe('none');
+      expect(await contents()).toEqual(content);
+      expect(difference(await look(page), picture)).toBe('none');
     }, { deviceScaleFactor: 2 });
   });
 

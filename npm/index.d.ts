@@ -52,6 +52,8 @@ export interface LongImage {
    * shows a check for robots instead. Some sites do that to every browser without a window.
    */
   readonly status?: number;
+  /** For a web page: the address of one from another site that takes up most of it. That could not be scrolled. Capture it by itself to get all of it. */
+  readonly frame?: string;
   png(): Promise<Uint8Array>;
   /** Smaller than a PNG if there are photos in it. The format ends at 65,535 rows. */
   jpeg(): Promise<Uint8Array>;
@@ -109,7 +111,7 @@ export interface OpenPage {
 }
 
 export interface OpenPageOptions extends Omit<CaptureOptions, 'direction' | 'fromTop' | 'patience'> {
-  /** A CSS selector for what scrolls. Without it, that is the page, or else the largest part of it that does. */
+  /** A CSS selector for what scrolls, which can also be in a frame. Without it, that is the page, or else the largest part of it that does. */
   scroller?: string;
   /** A CSS selector for what should not be in the picture, such as a banner about cookies. */
   hide?: string;
