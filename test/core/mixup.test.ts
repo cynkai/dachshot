@@ -99,6 +99,15 @@ describe('two places that look alike', () => {
     expect(judge([noisy[0], noisy[2]], 170)).toBe(false);
   });
 
+  it('are not mistaken for pale letters in a lossy copy', () => {
+    const content = page(23, WIDTH, 3000);
+    for (let k = 0; k < 40; k++) line(content, random(700 + k), 20, k * 75 + 40, 300, 14, [228, 228, 232]);
+    for (const [k, by] of [90, 130, 170, 210].entries()) {
+      const noisy = [0, by].map((y, n) => withNoise(screen(content, y, HEIGHT, chrome), 10 * k + n, 12));
+      expect(judge(noisy, by)).toBe(false);
+    }
+  });
+
   it('are not mistaken for something that floats above the page', () => {
     const content = page(23, WIDTH, 3000);
     const floating = (y: number): Pixels => {
@@ -126,6 +135,15 @@ describe('two places that look alike', () => {
       return shot;
     };
     for (const y of [0, 20, 40]) expect(judge([browsing(y, true), browsing(y + 90, false)], 90)).toBe(false);
+    // Above a colored page, most of the picture can be as white as the bar above the keys.
+    const colored = blank(WIDTH, 3000, [185, 205, 221]);
+    for (let k = 0; k < 110; k++) line(colored, random(800 + k), 20, k * 27, 200 + (k % 5) * 20);
+    const writing = (y: number, isOpen: boolean): Pixels => {
+      const shot = screen(colored, y, HEIGHT, isOpen ? { ...chrome, bottom: 340 } : chrome);
+      if (isOpen) fill(shot, 0, 252, WIDTH, 48, [250, 250, 250]);
+      return shot;
+    };
+    for (const y of [0, 6, 12, 18, 24]) expect(judge([writing(y, true), writing(y + 90, false), writing(700, true), writing(1100, false)], 90)).toBe(false);
   });
 
   it('are only looked for where the page scrolls', () => {
@@ -165,5 +183,7 @@ describe('two places that look alike', () => {
     const shots = [0, 250, 510, 790, 1100].map(shown);
     expect(judge(shots, 250)).toBe(false);
     expect(judge(shots.slice(1), 260)).toBe(false);
+    // Of only two, one can hide with a bubble what the other one shows.
+    for (const [y, by] of [[0, 250], [250, 260], [510, 280], [790, 310], [40, 200], [900, 170], [1300, 230], [1700, 290]]) expect(judge([shown(y), shown(y + by)], by)).toBe(false);
   });
 });

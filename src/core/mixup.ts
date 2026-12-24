@@ -23,6 +23,8 @@ const INK = 160;
 /** How much more of a letter has to differ than usual for it to be another one, and how many times as much. */
 const OTHER = 0.25;
 const UNUSUAL = 3;
+/** The same for the difference itself. Of a pale letter, noise alone can be a large part. */
+const LOUDER = 2;
 /** The usual letter is the one here, if all of them are sorted by how much they differ. Up to the second value, it is the same. */
 const USUAL = 0.6;
 const CLEAN = 0.05;
@@ -34,9 +36,11 @@ const ALIGNED = 0.15;
 const SOME = 3;
 /** Something plain floats above the page if so many of these screenshots show it in the same place, and what part of all of them. */
 const FLOATING = { count: 2, part: 0.6 };
-/** Another letter has at least this part of what was there before. Otherwise, something came or went away. */
+/** Another letter or line has at least this part of what was there before. Otherwise, something came or went away. */
 const REPLACED = 0.4;
-/** Lines on which something has to have come or gone away, and what part of all lines that has to be, if the usual letter differs a little. */
+/** Something only came or went away. That says nothing if more than this part of all that differs stays in its place. */
+const RESTING = 0.01;
+/** Lines on which it has to have come or gone away, and what part of all lines that has to be, if the usual letter differs a little. */
 const LINES = 2;
 const MANY = 0.4;
 
@@ -73,10 +77,12 @@ interface Letter {
   from: number;
   to: number;
   column: number;
-  /** How much of it differs, 0..1. */
+  /** How much of it differs, 0..1, and how much that is on every row. */
   share: number;
-  /** Whether there is something on both screenshots. */
-  isOnBoth: boolean;
+  apart: number;
+  /** How much there is on each of the two screenshots. */
+  before: number;
+  after: number;
   /** Whether it can be judged at all, because nothing lies above it that stays in its place. */
   isFree: boolean;
 }
@@ -97,26 +103,36 @@ export function isMixedUp(a: Prepared, b: Prepared, match: Match, known: Known):
   const letters = lettersOn(pairOf(a, b, match, known), tally);
   if (letters.length === 0 || tally.still > (tally.still + tally.moved) * WALLPAPER) return false;
   // What is on one of them only says nothing about how well the others fit.
-  const both = letters.filter(({ isOnBoth }) => isOnBoth);
-  const shares = (both.length > 0 ? both : letters).map(({ share }) => share).sort((p, q) => p - q);
-  const usual = shares[Math.floor(shares.length * USUAL)];
+  const both = letters.filter(({ before, after }) => isOnBoth(before, after));
+  const usualOf = (valueOf: (letter: Letter) => number): number => {
+    const values = (both.length > 0 ? both : letters).map(valueOf).sort((p, q) => p - q);
+    return values[Math.floor(values.length * USUAL)];
+  };
+  const usual = usualOf(({ share }) => share);
   const least = Math.max(usual + OTHER, usual * UNUSUAL);
-  const isOther = ({ isFree, share }: Letter): boolean => isFree && share > least;
+  const noise = usualOf(({ apart }) => apart) * LOUDER;
+  const isOther = ({ isFree, share, apart }: Letter): boolean => isFree && share > least && apart > noise;
   const isBeside = (one: Letter, other: Letter | undefined): boolean => other?.from === one.from && Math.abs(other.column - one.column) === 1 && isOther(other);
   // A single column can differ by chance. A letter is wider.
-  const others = letters.filter((one, k) => isOther(one) && (isBeside(one, letters[k - 1]) || isBeside(one, letters[k + 1])));
-  // Where something only came or went away, it can have been above the page. If not all of the rest is the same, that takes more to believe.
-  const count = countLines(others);
-  return others.some(({ isOnBoth }) => isOnBoth) || count >= (usual <= CLEAN ? 1 : Math.max(LINES, countLines(letters) * MANY));
+  const lines = byLine(letters.filter((one, k) => isOther(one) && (isBeside(one, letters[k - 1]) || isBeside(one, letters[k + 1]))));
+  const sum = (line: Letter[], valueOf: (letter: Letter) => number): number => line.reduce((total, letter) => total + valueOf(letter), 0);
+  const replaced = lines.filter((line) => isOnBoth(sum(line, ({ before }) => before), sum(line, ({ after }) => after)));
+  if (replaced.length > lines.length / 2) return true;
+  // What only came or went away can have been above the page, as a button is, or a wallpaper behind it. Then other things stay in their place, too.
+  if (tally.still > (tally.still + tally.moved) * RESTING) return false;
+  // If not all of the rest is the same, it takes more to believe it.
+  return lines.length >= (usual <= CLEAN ? 1 : Math.max(LINES, byLine(letters).length * MANY));
 }
 
 function pairOf(one: Prepared, other: Prepared, { offset, from, to }: Match, { bars, content = comparedColumns(one.strip.cols), all = [one, other] }: Known): Pair {
   const { cols, rows, data: a } = one.strip;
   const { rows: high, data: b } = other.strip;
   const same = all.map(({ strip: { data } }) => data).filter(({ length }) => length === a.length);
+  // Where the two agree, there is the page and nothing else.
+  const ground: [number, number] = [mostOf(a.subarray(from * cols, to * cols)), mostOf(b.subarray((from - offset) * cols, (to - offset) * cols))];
   // A keyboard can be open on one of them. But where they agree, there is none.
-  const top = Math.min(from, Math.max(covered(one, false, same), covered(other, false, same) + offset));
-  const bottom = Math.max(to, Math.min(rows - covered(one, true, same), high - covered(other, true, same) + offset));
+  const top = Math.min(from, Math.max(covered(one, false, same, ground[0]), covered(other, false, same, ground[1]) + offset));
+  const bottom = Math.max(to, Math.min(rows - covered(one, true, same, ground[0]), high - covered(other, true, same, ground[1]) + offset));
   const pair: Pair = {
     a,
     b,
@@ -130,7 +146,7 @@ function pairOf(one: Prepared, other: Prepared, { offset, from, to }: Match, { b
     content: [Math.max(2, content[0]), content[1] - 1],
     witnesses: [[], []],
     ignored: [null, null],
-    ground: [mostOf(a), mostOf(b)],
+    ground,
   };
   pair.witnesses = [witnesses(pair, a, 0, same), witnesses(pair, b, offset, same)];
   // What is known comes from all of them. So it is of no use if one of them is not.
@@ -140,13 +156,12 @@ function pairOf(one: Prepared, other: Prepared, { offset, from, to }: Match, { b
 }
 
 /** Rows at one end of a screenshot of which it is known that they do not scroll, although they are not the same on all of them. */
-function covered({ strip: { cols, rows, data }, fixed }: Prepared, isBelow: boolean, all: Uint8Array[]): number {
+function covered({ strip: { cols, rows, data }, fixed }: Prepared, isBelow: boolean, all: Uint8Array[], ground: number): number {
   const startOf = (count: number): number => (isBelow ? rows - 1 - count : count) * cols;
   let count = 0;
   while (count < rows && !fixed.subarray(startOf(count), startOf(count) + cols).includes(0)) count++;
   if (count === 0) return 0;
   // Above the keys, there is often a stretch with nothing on it. But then it has another color than the page.
-  const ground = mostOf(data);
   const isLike = (start: number, valueOf: (i: number) => number): boolean => data.subarray(start, start + cols).every((value, k) => Math.abs(value - valueOf(start + k)) <= NOISE);
   while (count < rows && !isLike(startOf(count), () => ground) && all.some((other) => other !== data && isLike(startOf(count), (i) => other[i]))) count++;
   return count;
@@ -183,7 +198,7 @@ function lettersOn(pair: Pair, tally: Tally): Letter[] {
       for (let k = 0; k + LETTER <= x1 - x0; k++) {
         const [d, p, q, other] = [apart, before, after, fixed].map((sums) => sums[k] + sums[k + 1] + sums[k + 2]);
         if (Math.max(p, q) < INK) continue;
-        letters.push({ from, to, column: x0 + k, share: (2 * d) / (p + q), isOnBoth: Math.min(p, q) > Math.max(p, q) * REPLACED, isFree: other <= (p + q) * STILL });
+        letters.push({ from, to, column: x0 + k, share: (2 * d) / (p + q), apart: d / (to - from), before: p, after: q, isFree: other <= (p + q) * STILL });
       }
     }
   }
@@ -263,20 +278,24 @@ function isSame(a: Uint8Array, b: Uint8Array, i: number): boolean {
   return Math.abs(a[i] - b[i]) <= NOISE && Math.abs(a[i + 1] - a[i] - b[i + 1] + b[i]) <= NOISE;
 }
 
-/** The brightness that most of a screenshot has. */
+/** The brightness that most of a picture has. */
 function mostOf(data: Uint8Array): number {
   const counts = new Uint32Array(256);
   for (let i = 0; i < data.length; i += SOME) counts[data[i]]++;
   return counts.indexOf(Math.max(...counts));
 }
 
-/** How many of these lines lie below each other. */
-function countLines(letters: Letter[]): number {
-  let [count, end] = [0, 0];
-  for (const { from, to } of [...letters].sort((p, q) => p.to - q.to)) {
-    if (count > 0 && from < end) continue;
-    count++;
-    end = to;
+/** Whether there is about as much on one screenshot as on the other. */
+const isOnBoth = (before: number, after: number): boolean => Math.min(before, after) > Math.max(before, after) * REPLACED;
+
+/** The letters of every line, from top to bottom. */
+function byLine(letters: Letter[]): Letter[][] {
+  const lines: Letter[][] = [];
+  let end = 0;
+  for (const letter of [...letters].sort((p, q) => p.to - q.to)) {
+    if (letter.from < end) lines[lines.length - 1].push(letter);
+    else lines.push([letter]);
+    end = letter.to;
   }
-  return count;
+  return lines;
 }
