@@ -121,7 +121,7 @@ export async function servePages(): Promise<{ address: (name: string) => string;
     if (name === 'members' && request.headers.cookie !== 'session=a=b') return answer.writeHead(403).end('Sign in');
     // Looks at everybody first, and shows the page after that.
     if (name === 'gate' && !request.headers.cookie) return answer.writeHead(403, { 'content-type': 'text/html' }).end('One moment<script>document.cookie = "seen=yes"; location.reload();</script>');
-    if (name === 'locked') return answer.writeHead(401, { 'content-type': 'text/html', 'www-authenticate': 'Basic realm="Rows"' }).end(PAGES.locked);
+    if (name === 'locked' && request.headers.authorization !== `Basic ${btoa('dog:bone')}`) return answer.writeHead(401, { 'content-type': 'text/html', 'www-authenticate': 'Basic realm="Rows"' }).end(PAGES.locked);
     if (name === 'file') return answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end('Something');
     if (name === 'slow') setTimeout(() => answer.end('There'), 500);
     else if (name === 'picture.svg') setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), 700);

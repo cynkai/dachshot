@@ -218,6 +218,7 @@ export class Tab implements OpenPage {
     if (own.length > 0) await this.send('Network.setCookies', { cookies: own });
     const { errorText } = await this.send('Page.navigate', { url: address }, `${address} has not answered for a minute`);
     if (errorText === 'net::ERR_ABORTED') throw new Error(`There is no page at ${address}. It may be a file to download`);
+    if (errorText === 'net::ERR_INVALID_AUTH_CREDENTIALS') throw new Error(`${address} asks for a name and a password. They can be a part of the address: https://name:password@…`);
     if (errorText) throw new Error(`${address} could not be opened: ${errorText}`);
   }
 

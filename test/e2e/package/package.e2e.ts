@@ -56,10 +56,15 @@ function somewhere(name: string): { path: string; run: (command: string) => Prom
 const rowsIn = (path: string, files: string[]): number[] => files.flatMap((file) => rowsOn(readPng(readFileSync(join(path, file)))).map(({ row }) => row));
 
 // All other tests have a Chrome that was made for tests. This one can open something in a window that waits for somebody.
-it.each<[string, number]>([['prints', ROWS], ['locked', 3], ['leaves', 3]])('the Chrome of this computer does not wait for anybody: %s', async (name, count) => {
-  const { path, run } = somewhere(name);
-  await run(`node ${join(process.cwd(), 'dist-npm/cli.js')} ${address(name)} -o page.png`);
-  expect(rowsIn(path, ['page.png'])).toHaveLength(count);
+it('the Chrome of this computer does not wait for anybody', async () => {
+  const { path, run } = somewhere('chrome');
+  const dachshot = `node ${join(process.cwd(), 'dist-npm/cli.js')}`;
+  for (const [name, count] of [['prints', ROWS], ['leaves', 3], ['locked', 3]] as const) {
+    await run(`${dachshot} ${address(name).replace('//', '//dog:bone@')} -o ${name}.png`);
+    expect(rowsIn(path, [`${name}.png`]), name).toHaveLength(count);
+  }
+  // A Chrome that was made for tests shows what the site says to somebody without a password.
+  expect(await run(`${dachshot} ${address('locked')}`).catch((error: Error) => error.message)).toMatch(/asks for a name and a password|answered with 401/);
 });
 
 describe.concurrent('what we say about installing it is true', () => {
