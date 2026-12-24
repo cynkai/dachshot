@@ -56,8 +56,8 @@ async function record(page: Page, swipes: typeof SWIPES, seconds: number, busy =
           const time = (performance.now() - started) / 1000;
           if (time < busy || time >= seconds) draw(time);
           if (time < seconds) requestAnimationFrame(step);
-          // Until the last picture has arrived. The recording ends with it, however long that takes.
-          else setTimeout(resolve, 250);
+          // Until the last picture has arrived, also on a busy machine. The recording ends with it, however long that takes.
+          else setTimeout(resolve, 1000);
         };
         step();
       });
@@ -93,8 +93,9 @@ describe.skipIf(process.env.BROWSER === 'webkit')('a screen recording', () => {
     expect(wrong).toBeLessThan(content.height * 0.02);
   });
 
-  it('loses nothing that is only on its last picture', async () => {
+  it.each([['', 0], [', also if that is shown late', 250]])('loses nothing that is only on its last picture%s', async (_, late) => {
     const page = await open();
+    await page.evaluate(showLastLate, late);
     await record(page, SWIPES, 3.6, 2.6);
     await page.waitForSelector('body[data-stage=ready]');
     expect(await page.textContent('.facts')).toBe('Every join is certain.');
@@ -110,6 +111,35 @@ describe.skipIf(process.env.BROWSER === 'webkit')('a screen recording', () => {
     expect(await page.locator('.drop').count()).toBe(1);
   });
 });
+
+/** As on a busy device: whoever goes to the end of a recording still sees the picture before for a while, although the browser says that it is there. */
+function showLastLate(late: number): void {
+  if (late === 0) return;
+  let [until, before]: [number, HTMLCanvasElement | null] = [0, null];
+  const { get, set } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+  const { drawImage } = CanvasRenderingContext2D.prototype;
+  const { requestVideoFrameCallback } = HTMLVideoElement.prototype;
+  const wait = (then: () => void): unknown => (performance.now() < until ? setTimeout(() => wait(then), 10) : then());
+  Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+    get,
+    set(this: HTMLVideoElement, time: number) {
+      if (time === this.duration) {
+        before = document.createElement('canvas');
+        [before.width, before.height] = [this.videoWidth, this.videoHeight];
+        Reflect.apply(drawImage, before.getContext('2d'), [this, 0, 0]);
+        until = Infinity;
+        this.addEventListener('seeked', () => (until = performance.now() + late), { once: true });
+      }
+      set!.call(this, time);
+    },
+  });
+  CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, source: CanvasImageSource, ...rest: number[]) {
+    Reflect.apply(drawImage, this, [source instanceof HTMLVideoElement && performance.now() < until ? before : source, ...rest]);
+  } as typeof drawImage;
+  HTMLVideoElement.prototype.requestVideoFrameCallback = function (then) {
+    return requestVideoFrameCallback.call(this, (...about) => wait(() => then(...about)));
+  };
+}
 
 /** Mean difference between two rows of pixels. */
 function rowDistance(a: Pixels, ya: number, b: Pixels, yb: number): number {

@@ -16,6 +16,8 @@ const PLAY = 0.12;
 /** Milliseconds for one jump, above which it is quicker to let the recording play. */
 const SLOW = 40;
 const FASTEST = 10;
+/** Milliseconds that the last picture may take until it is shown. */
+const LAST = 500;
 /** Width of the small copies on which movement is measured, and how many of their columns are joined into one. */
 const SMALL = 360;
 const GROUP = 2;
@@ -81,7 +83,7 @@ async function* watch(film: Film, mayPlay: boolean, progress: (share: number) =>
     yield { time, strip };
     progress(time / film.end);
   }
-  // A busy phone records few pictures. What moved last may be on the very last one only.
+  // A busy phone records few pictures. What moved last may be on the very last one only, and that can come late as well.
   yield { time: film.last, strip: await film.at(film.last) };
 }
 
@@ -136,8 +138,8 @@ class Film {
 
   /**
    * Jumps to a time and returns a small copy of what is there. Safari ends a jump before it shows the
-   * new frame, and says nothing when the frame stays the same. So this waits, but not for long again
-   * and again while nothing changes.
+   * new frame, and says nothing when the frame stays the same. A busy Chrome does the same. So this
+   * waits, but not for long again and again while nothing changes.
    */
   async at(time: number): Promise<Strip> {
     const { video, signal } = this;
@@ -157,7 +159,7 @@ class Film {
     video.currentTime = time;
     await arrived;
     this.took = performance.now() - started;
-    if (!drawn) await Promise.race([frame, wait(this.lively ? 100 : 25)]);
+    if (!drawn) await Promise.race([frame, wait(time === this.last ? LAST : this.lively ? 100 : 25)]);
     this.lively = drawn;
     return this.copy();
   }
