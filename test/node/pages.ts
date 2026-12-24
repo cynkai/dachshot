@@ -8,6 +8,13 @@ export const ROWS = 60;
 const messenger = (rows: string): string => `<nav>Chats</nav><section><h1>Mina</h1><main>${rows}</main><form>Write a message</form></section>`;
 const MESSENGER = 'body{display:flex;height:100vh}nav{width:220px;background:#dde3ea;padding:16px}section{flex:1;display:flex;flex-direction:column}h1{margin:0;font-size:18px;padding:14px;border-bottom:1px solid #ccd}main{flex:1;overflow-y:auto}form{padding:14px;border-top:1px solid #ccd}';
 
+const QUESTION = `<div class="shade"></div><div class="question"><h2>We use cookies</h2><div>${'<p>Many words that nobody reads.</p>'.repeat(40)}</div></div>`;
+const ASKING = '.shade{position:fixed;inset:0;background:rgba(0,0,0,.1)}.question{position:fixed;inset:2% 1% 2% 35%;display:flex;flex-direction:column;background:rgb(250,200,60)}.question div{overflow-y:auto}';
+
+/** From row 16 to row 45, there is nothing to see. */
+const EMPTY = '.row:nth-child(n+16):nth-child(-n+45){background:#fff}.row:nth-child(n+16):nth-child(-n+45) *{visibility:hidden}';
+const renewing = (when: string): string => `<script>let all = 0; addEventListener('scroll', () => { if (${when}) for (const row of document.querySelectorAll('.row')) row.replaceWith(row.cloneNode(true)); });</script>`;
+
 /** Only draws the rows that can be seen, as long lists do. */
 const VIRTUAL = `<script>
 const list = document.querySelector('main');
@@ -74,6 +81,10 @@ export const PAGES: Record<string, string> = {
   consent: rowsPage(ROWS, 64, (rows) => `${rows}<div id="consent"></div><script>
 document.querySelector('#consent').attachShadow({ mode: 'open' }).innerHTML = '<style>@keyframes in{from{opacity:0}}aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;animation:in 1s}</style><aside>We use cookies</aside>';
 </script>`),
+  // The same again, but nobody can look into that one.
+  closed: rowsPage(ROWS, 64, (rows) => `${rows}<div id="consent"></div><script>
+document.querySelector('#consent').attachShadow({ mode: 'closed' }).innerHTML = '<style>aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8}</style><aside>We use cookies</aside>';
+</script>`, '#consent{position:fixed}'),
   // It lies over everything, although only a part of it can be seen. The rest lets every click through.
   layer: rowsPage(ROWS, 64, (rows) => `${rows}<div class="layer"><aside>We use cookies</aside></div>`, '.layer{position:fixed;inset:0;pointer-events:none}aside{position:absolute;inset:auto 10% 20px;height:300px;background:#fd8;pointer-events:auto}'),
   // Fades something in and out by its own styles whenever somebody scrolls, as many buttons that lead to the top.
@@ -94,6 +105,17 @@ fade();
 section{flex:1;position:relative;display:flex;flex-direction:column}header{height:60px;background:rgb(1,2,3)}main{flex:1;overflow-y:auto}.over{position:absolute;inset:60px 0 0;pointer-events:none}form{position:absolute;inset:auto 0 0;height:80px;background:rgb(250,200,60)}`),
   // An app that takes its time, although nothing is on its way to it any more.
   tardy: rowsPage(ROWS, 64, (rows) => `${messenger(rows)}<script>const app = [...document.body.children]; document.body.replaceChildren('Loading'); setTimeout(() => document.body.replaceChildren(...app), 700);</script>`, MESSENGER),
+  // Asks something in front of the page, and nobody can scroll until there is an answer. What it says can be scrolled, and so can a menu.
+  asks: rowsPage(ROWS, 64, (rows) => `<nav>${'<p>Menu</p>'.repeat(99)}</nav>${rows}${QUESTION}`, `html,body{height:100%;overflow:hidden}nav{position:absolute;right:0;width:200px;height:100vh;overflow-y:auto}${ASKING}`),
+  // The same, but only when somebody has already read a part of it, and it holds the page in another way.
+  interrupts: rowsPage(ROWS, 64, (rows) => `${rows}<script>let all = 0; addEventListener('scroll', () => { if (all++ === 9) { document.body.style.cssText = 'position:fixed;width:100%;top:' + -scrollY + 'px'; document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(QUESTION)}); } });</script>`, ASKING),
+  // Shows something else first, and opens up by itself.
+  intro: rowsPage(ROWS, 64, (rows) => `${rows}<div class="intro"></div><script>document.body.style.cssText = 'position:fixed;width:100%'; setTimeout(() => { document.body.style.cssText = ''; document.querySelector('.intro').remove(); }, 1800);</script>`, '.intro{position:fixed;inset:0;background:rgb(20,20,20)}'),
+  // Has a row of pictures that somebody can push along. Most of them are beside the screen, and are only loaded when they are needed.
+  carousel: rowsPage(ROWS, 64, (rows) => rows.replaceAll('<div class="row">', '<div class="push"><img loading="lazy" src="/silence" width="300" height="60"></div><div class="row">'), '.push{height:0;overflow:hidden}.push img{margin-left:110vw}').replaceAll('.row:nth-child(even)', '.row:nth-child(4n)'),
+  // For a while, there is nothing to see on it. Somewhere in there, everything is made anew: once, or again and again.
+  renews: rowsPage(ROWS, 64, (rows) => rows + renewing('all++ === 9'), EMPTY),
+  restless: rowsPage(ROWS, 64, (rows) => rows + renewing('scrollY > 1200 && scrollY < 2300'), EMPTY),
   // One page in another one, as blogs have it, and as documentations used to be.
   framed: '<!doctype html><title>Rows</title><style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:100%;height:100vh}</style><iframe src="/docs"></iframe>',
   frames: '<!doctype html><title>Rows</title><frameset cols="240,*"><frame src="/list"><frameset rows="80,*"><frame src="/nothing"><frame src="/plain"></frameset></frameset>',
@@ -119,6 +141,8 @@ export async function servePages(): Promise<{ address: (name: string) => string;
     if (name === 'silence') return;
     // Only somebody who is signed in gets to see it.
     if (name === 'members' && request.headers.cookie !== 'session=a=b') return answer.writeHead(403).end('Sign in');
+    // Turns everybody away, in a frame.
+    if (name === 'refused') return answer.writeHead(403, { 'content-type': 'text/html' }).end(PAGES.foreign);
     // Looks at everybody first, and shows the page after that.
     if (name === 'gate' && !request.headers.cookie) return answer.writeHead(403, { 'content-type': 'text/html' }).end('One moment<script>document.cookie = "seen=yes"; location.reload();</script>');
     if (name === 'locked' && request.headers.authorization !== `Basic ${btoa('dog:bone')}`) return answer.writeHead(401, { 'content-type': 'text/html', 'www-authenticate': 'Basic realm="Rows"' }).end(PAGES.locked);

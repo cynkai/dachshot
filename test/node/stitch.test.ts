@@ -9,8 +9,8 @@ import { PngWriter } from '../../src/encode/png.ts';
 import { capture, stitch } from '../../src/node/index.ts';
 import { readJpeg } from '../../src/node/jpeg.ts';
 import { readPng } from '../../src/node/png.ts';
-import { readable } from '../../src/node/stitch.ts';
-import { page, screen } from '../pictures.ts';
+import { readable, stitchShots } from '../../src/node/stitch.ts';
+import { blank, page, screen } from '../pictures.ts';
 
 const [WIDTH, HEIGHT] = [390, 844];
 const BARS = { top: 80, bottom: 60 };
@@ -109,6 +109,29 @@ describe('stitch', () => {
     await expect(stitch([shot(0), new Uint8Array([1, 2, 3])])).rejects.toThrow('Screenshot 2: This is neither a PNG nor a JPEG');
     await expect(stitch([join(folder, 'nothing.png')])).rejects.toThrow('nothing.png');
     await expect(stitch([{ width: 10, height: 10, data: new Uint8ClampedArray(9) }])).rejects.toThrow('10 x 10 pixels');
+  });
+});
+
+describe('stitch, if it is known where the screenshots are from', () => {
+  const nothing = blank(WIDTH, HEIGHT);
+
+  test('goes by that where there is nothing to see', async () => {
+    // Between the second and the third one, nobody can tell for certain how far it went.
+    const long = await stitchShots([0, 500, 1000, 1500].map((y, k) => ({ screenshot: nothing, landmark: { stretch: k < 2 ? 'before' : 'after', y, isSure: true } })));
+    expect(long.joins.map(({ state }) => state)).toEqual(['certain', 'check', 'certain']);
+    expect(long.height).toBe(1500 + HEIGHT);
+  });
+
+  test('looks for itself if that cannot be right', async () => {
+    const long = await stitchShots([0, 480, 1000].map((y) => ({ screenshot: shot(y), landmark: { stretch: 'page', y: y * 5 } })));
+    expect(long).toMatchObject({ height: 1000 + HEIGHT, isCertain: true });
+  });
+
+  test('keeps to it if looking finds less', async () => {
+    // Something is missing in the middle. What comes after that looks the same as the beginning, but is somewhere else.
+    const long = await stitchShots([0, 500, 3000, 3500].map((y) => ({ screenshot: shot(y % 3000), landmark: { stretch: 'page', y, isSure: true } })));
+    expect(long.joins.map(({ state }) => state)).toEqual(['certain', 'gap', 'certain']);
+    expect(long.leftOut).toEqual([]);
   });
 });
 

@@ -69,6 +69,8 @@ export async function capturePage(page: string | URL | OpenPage, options: PageOp
         await tab.arrive();
         const long = await photograph(tab, tab.traffic, rest);
         [long.status, long.message] = [tab.status, tab.message];
+        // Many a site that turns somebody away shows that in a frame. The page is not in there.
+        if (tab.status !== undefined && tab.status >= 400) long.frame = undefined;
         return long;
       } catch (error) {
         // Many a page goes on to another one after a moment, such as to one for signing in. Then that is the one to photograph.
@@ -123,19 +125,24 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
     await traffic.rest(200, true);
     return place;
   };
+  /** Finds what scrolls, and goes through it once. If something keeps everybody from doing that, it is opened first. */
+  const prepare = async (): Promise<Place> => {
+    await begin();
+    const place = await explore();
+    return (await ask('open')) ? explore() : place;
+  };
   const shots: Shot[] = [];
   let frame: string | null = null;
-  await begin();
   try {
-    let place = await explore();
+    let place = await prepare();
     // An app may only be there by now, and then something else scrolls than before.
     if (!(await ask('isCurrent'))) {
       await ask('restore');
-      await begin();
-      place = await explore();
+      place = await prepare();
     }
     // How far it is to the first screenshot. Wherever that is not certain, a new stretch begins.
     let [stretch, far] = [0, 0];
+    let isAgain = false;
     for (;;) {
       signal?.throwIfAborted();
       await traffic.rest();
@@ -143,10 +150,19 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       shots.push({ screenshot: await page.screenshot(), landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, below: below * pixels });
       onScreenshot(shots.length);
       onProgress(0.2 + 0.4 * Math.max(share, shots.length / most));
-      if (isLast || shots.length >= most) break;
       const before = place.y;
-      place = await move(place.y + place.view * STEP);
-      if (place.y <= before) break;
+      let isOver = isLast || shots.length >= most;
+      if (!isOver) place = await move(place.y + place.view * STEP);
+      isOver ||= place.y <= before;
+      // Something came in front of the page, or so much has changed on it that nobody can tell how far it went. Once more, now that it has.
+      const isLost = !isOver && place.moved === null && stretch === 0 && shots.length > 1;
+      if (!isAgain && (isLost || (isOver && (await ask('open'))))) {
+        isAgain = true;
+        shots.length = far = 0;
+        place = await move(0);
+        continue;
+      }
+      if (isOver) break;
       if (place.moved === null) stretch++;
       far += place.moved ?? place.y - before;
     }

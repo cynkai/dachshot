@@ -59,6 +59,10 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     ['that is an app inside of a component', 'component', {}],
     ['that is an app and takes a while', 'tardy', {}],
     ['that is an app with a menu beside it', 'rooms', {}],
+    ['that asks something first', 'asks', {}],
+    ['that asks something in the middle of it', 'interrupts', {}],
+    ['that shows something else first', 'intro', {}],
+    ['with pictures that wait beside the screen', 'carousel', {}],
     ['in a frame', 'framed', {}],
     ['in one of several frames', 'frames', {}],
   ])('%s', async (_, name, options) => {
@@ -91,7 +95,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect(where(rooms, 1000, [250, 200, 60])).toEqual([rooms.height - 80, 80]);
     expect(where(frames, 200, [200, 220, 240])).toEqual([0, 800]);
     // In front of the page, and only at its end.
-    for (const name of ['banner', 'consent', 'layer', 'corner', 'button']) {
+    for (const name of ['banner', 'consent', 'closed', 'layer', 'corner', 'button']) {
       const banner = readPng(await (await capturePage(address(name))).png());
       expect(banner.height).toBe(ROWS * 64);
       const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => banner.data[(y * banner.width + 900) * 4 + c] === value);
@@ -104,6 +108,26 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect(difference(framed, docs)).toBe('none');
     // Of several ones, somebody can choose another one than the largest.
     expect((await capturePage(address('frames'), { scroller: 'frame' })).height).toBe(99 * 30);
+  });
+
+  it('is as long as it should be where there is nothing to see', async () => {
+    const [renews, restless] = await Promise.all(['renews', 'restless'].map((name) => capturePage(address(name))));
+    for (const long of [renews, restless]) {
+      expect(long.height).toBe(ROWS * 64);
+      expect(rowsOn(readPng(await long.png())).map(({ row }) => row)).toEqual(all.filter((row) => row < 15 || row >= 45));
+    }
+    // If everything was made anew once, going through the page again is enough. If that never stops, nobody can be certain.
+    expect(renews.isCertain).toBe(true);
+    expect(restless.joins.map(({ state }) => state)).toEqual(['certain', 'certain', 'check', 'check', 'certain', 'certain']);
+  });
+
+  it('is only photographed again if something has come in front of it', async () => {
+    const all = await Promise.all(['plain', 'asks', 'interrupts'].map(async (name) => {
+      const counts: number[] = [];
+      await capturePage(address(name), { onScreenshot: (count) => counts.push(count) });
+      return counts.join(' ');
+    }));
+    expect(all).toEqual(['1 2 3 4 5 6 7', '1 2 3 4 5 6 7', '1 2 3 1 2 3 4 5 6 7']);
   });
 
   it('is not mixed up with a menu that nobody has opened', async () => {
@@ -163,10 +187,12 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
         execFile(process.execPath, ['src/node/cli.ts', address(name), '-o', join(folder, `${name}.png`), ...options], (error, out) => done({ code: error ? Number(error.code) : 0, out }));
       });
     try {
-      const [members, nothing, short, foreign, frame, leaves] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('short', '--json', '--strict'), dachshot('foreign', '--strict'), dachshot('foreign', '--json'), dachshot('leaves')]);
+      const [members, nothing, refused, short, foreign, frame, leaves] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('refused', '--json'), dachshot('short', '--json', '--strict'), dachshot('foreign', '--strict'), dachshot('foreign', '--json'), dachshot('leaves')]);
       expect(members.code).toBe(2);
       expect(members.out).toMatch(/from 1 screenshot\nThe site answered with 403, so this may be something else than the page\. .*https:\/\/cynkai\.github\.io\/dachshot\/\n$/);
       expect([nothing.code, JSON.parse(nothing.out)]).toEqual([0, expect.objectContaining({ status: 404, certain: false })]);
+      expect(JSON.parse(refused.out)).toMatchObject({ status: 403, certain: false });
+      expect(JSON.parse(refused.out)).not.toHaveProperty('frame');
       expect(short.code).toBe(0);
       expect(Object.keys(JSON.parse(short.out))).toEqual(['files', 'width', 'height', 'direction', 'certain', 'order', 'joins']);
       expect(foreign.code).toBe(2);

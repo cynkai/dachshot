@@ -46,8 +46,12 @@ export async function stitch(screenshots: Iterable<Screenshot>, options: Options
 
 export async function stitchShots(shots: Shot[], options: Options = {}): Promise<LongImage> {
   let long = await join(shots, options);
-  // If the places are right, neighbours overlap. If they do not, it is better to look for oneself.
-  if (shots.some(({ landmark }) => landmark) && long.joins.some(({ state }) => state === 'gap')) long = await join(shots.map(({ screenshot }) => ({ screenshot })), { ...options, onProgress: undefined });
+  const count = ({ joins }: LongImage, isGap: boolean): number => joins.filter(({ state }) => (state === 'gap') === isGap).length;
+  // If the places are right, neighbours overlap. If they do not, it can be better to look for oneself.
+  if (count(long, true) > 0 && shots.some(({ landmark }) => landmark)) {
+    const other = await join(shots.map(({ screenshot }) => ({ screenshot })), { ...options, onProgress: undefined });
+    if (count(other, true) < count(long, true) && count(other, false) >= count(long, false)) long = other;
+  }
   options.onProgress?.(1);
   return long;
 }
@@ -73,10 +77,21 @@ async function join(shots: Shot[], { direction, marks = true, onProgress = () =>
   const ids = [...shots.keys()];
   const task: Task = { signal, progress: (share) => onProgress(0.4 + share * 0.6) };
   const found = await engine.arrange(task, ids, direction ? direction === 'right' : null);
+  // Where a page could not tell for certain how far it went, and nothing on the screenshots does, what it says is better than nothing.
+  const offsets = found.joins.map((join) => (join.confidence === 'none' ? probable(join, shots, found.rows) : join.offset));
+  if (found.joins.some(({ confidence }, k) => confidence === 'none' && offsets[k] !== null)) found.joins = engine.stitch(task, found.order, offsets);
   const doc = docOf({ ...found, joins: found.joins.map((join) => lowered(join, shots, found.rows)) }, ids);
   // Colours are only right with the profile that they were made for, so all of them have to have the same one.
   const [profile] = profiles;
   return new LongImage(engine, { ...doc, options: { ...doc.options, marks } }, profiles.size === 1 && profile ? new Uint8Array(Buffer.from(profile, 'base64')) : null);
+}
+
+/** How far apart two screenshots are if a web page is where it says, or `null` if they have nothing in common then. */
+function probable({ upper, lower }: Arranged['joins'][number], shots: Shot[], rows: Arranged['rows']): number | null {
+  const [from, to] = [shots[upper].landmark, shots[lower].landmark];
+  if (!from?.isSure || !to?.isSure) return null;
+  const offset = Math.round(to.y - from.y);
+  return offset > 0 && offset < rows[upper] ? offset : null;
 }
 
 /** Where everything is where it belongs, every screenshot is used down to its end. What is beside the page on the first one is not cut off then. */

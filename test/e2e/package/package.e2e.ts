@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import about from '../../../package.json' with { type: 'json' };
 import { readPng } from '../../../src/node/png.ts';
 import { ROWS, servePages } from '../../node/pages.ts';
@@ -13,6 +13,9 @@ import { rowsOn } from '../../node/rows.ts';
 /** Where a release is. Here, the package that was just built stands in for it. */
 const RELEASE = 'https://github.com/cynkai/dachshot/releases/latest/download/dachshot.tgz';
 const all = [...Array(ROWS).keys()];
+
+// Some of the Macs on which this runs need more than a minute to install something.
+vi.setConfig({ testTimeout: 240_000 });
 
 const folder = mkdtempSync(join(tmpdir(), 'dachshot-package-'));
 let address: (name: string) => string;

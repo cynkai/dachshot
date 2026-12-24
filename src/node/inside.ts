@@ -25,6 +25,8 @@ export interface Inside {
   settle(isFirst: boolean, isEnough: boolean): Settled;
   /** Whether what scrolls is still the same. An app may only be there after a while. */
   isCurrent(): boolean;
+  /** Makes sure that the page can be scrolled if something in front of it keeps everybody from doing that. Says whether it has changed. */
+  open(): Promise<boolean>;
   /** The address of a page from another site that takes up most of this one, if nothing else scrolls. Nobody can scroll that from here. */
   elsewhere(): string | null;
   restore(): void;
@@ -94,6 +96,15 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const { overflowY } = getComputedStyle(e);
     return e === rootOf(e.ownerDocument) ? overflowY !== 'hidden' && frameOf(e)?.scrolling !== 'no' : /auto|scroll/.test(overflowY);
   };
+  /**
+   * Whether the page goes on below, although nobody can scroll there. That is so while it shows something in front of
+   * itself, such as a question about cookies.
+   */
+  const isLocked = (): boolean => {
+    const all = [root, document.body ?? root];
+    return !all.some((e) => hidden(e) > 20 && canScroll(e)) && Math.max(...all.map((e) => e.scrollHeight)) > innerHeight * 1.5;
+  };
+  const isInFront = (e: Element | null): boolean => e !== null && (getComputedStyle(e).position === 'fixed' || isInFront(around(e)));
   const find = (): HTMLElement | null => {
     if (selector) {
       const found = elements(document).find((e) => e.matches(selector)) ?? null;
@@ -103,10 +114,11 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     // Around an app that scrolls inside, the page itself may do it for a few pixels.
     const isShort = hidden(root) < innerHeight / 2;
     if (!isShort && canScroll(root)) return root;
+    const isHeld = isLocked();
     const [largest] = elements(document)
-      .filter((e) => e !== root && hidden(e) > Math.max(20, isShort ? hidden(root) : 0) && canScroll(e) && extent(e)[1] > innerHeight * 0.25)
+      .filter((e) => e !== root && hidden(e) > Math.max(20, isShort ? hidden(root) : 0) && canScroll(e) && extent(e)[1] > innerHeight * 0.25 && !(isHeld && isInFront(e)))
       .sort((a, b) => size(b) - size(a));
-    return largest && (hidden(root) <= 20 || size(largest) > (innerWidth * innerHeight) / 2) ? largest : root;
+    return largest && ((hidden(root) <= 20 && !isHeld) || size(largest) > (innerWidth * innerHeight) / 2) ? largest : root;
   };
   const page = find();
   if (!page) return null;
@@ -154,6 +166,11 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     if (box.width > 0 && box.height > 0 && isPainted(e)) return [box];
     return [...(e.shadowRoot?.children ?? []), ...e.children].filter((inner) => getComputedStyle(inner).position !== 'fixed').flatMap(partsOf);
   };
+  /** What all of them are in. */
+  const unite = (boxes: Box[]): Box | null => {
+    const all = (side: keyof Box): number[] => boxes.map((box) => box[side]);
+    return boxes.length > 0 ? { left: Math.min(...all('left')), top: Math.min(...all('top')), right: Math.max(...all('right')), bottom: Math.max(...all('bottom')) } : null;
+  };
   /** Whether something lies over all of the part that scrolls, or almost all of it. */
   const covers = (e: Element, own: Box): boolean => {
     const [box, area] = [onScreen(e, own), onScreen(page, areaOf(page))];
@@ -167,9 +184,24 @@ export function inside(selector: string | null, hide: string | null): Inside | n
   const boxOf = (e: Element): Box | null => {
     const own = e.getBoundingClientRect();
     if (own.width > 0 && own.height > 0 && !covers(e, own)) return own;
-    const parts = partsOf(e);
-    const all = (side: keyof Box): number[] => parts.map((box) => box[side]);
-    return parts.length > 0 ? { left: Math.min(...all('left')), top: Math.min(...all('top')), right: Math.max(...all('right')), bottom: Math.max(...all('bottom')) } : null;
+    return unite(partsOf(e));
+  };
+
+  /** Some components let nobody look into them. Where something hangs out of one can only be tried, wherever such things usually are. */
+  const spots = new Map<Element, Box>();
+  const tryOut = (closed: Element[]): [Element, Box][] => {
+    const found = new Map<Element, Box[]>(closed.map((e) => [e, []]));
+    for (const y of closed.length > 0 ? [20, 60, innerHeight / 2, innerHeight - 100, innerHeight - 60, innerHeight - 20] : []) {
+      for (let x = 20; x < innerWidth; x += 40) found.get(document.elementFromPoint(x, y)!)?.push({ left: x, top: y, right: x + 1, bottom: y + 1 });
+    }
+    return closed.flatMap((e): [Element, Box][] => {
+      // What is hidden cannot be found, but is still where it was.
+      const box = unite(found.get(e)!) ?? (gone.has(e) ? spots.get(e) : null);
+      if (!box) return [];
+      while (document.elementFromPoint((box.left + box.right) / 2, box.top) === e) box.top -= 8;
+      spots.set(e, box);
+      return [[e, box]];
+    });
   };
 
   /** Everything that the page is in. */
@@ -201,24 +233,29 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const beside = new Set([...path].flatMap((e) => [...(e.parentElement ?? (e.getRootNode() as Document | ShadowRoot)).children]));
     let below = Math.max(0, innerHeight - bottom);
     const all = elements(document);
+    const place = (e: Element, own: Box): void => {
+      const box = onScreen(e, own);
+      // Above or below the part that scrolls, it is not in the way. Outside of the window, nobody sees it.
+      if (Math.min(box.bottom, bottom) - Math.max(box.top, top) < 1 || box.right < 1 || box.left > innerWidth - 1) return;
+      const isBelow = box.top > (top + bottom) / 2;
+      // A background belongs to everything in front of it.
+      if (covers(e, own) && !gone.has(e) && !e.contains((e.getRootNode() as Document | ShadowRoot).elementFromPoint((own.left + own.right) / 2, (own.top + own.bottom) / 2))) return;
+      const isWanted = isBelow ? isEnd || isEnough : isFirst;
+      toggle(e, !isWanted);
+      if (isWanted && isBelow && getComputedStyle(e).visibility !== 'hidden') below = Math.max(below, innerHeight - box.top);
+    };
+    const closed: Element[] = [];
     for (const e of all) {
       // What stays in a frame further down on the page goes along with that frame.
       if (!documents.includes(e.ownerDocument)) continue;
-      const { position, visibility } = getComputedStyle(e);
+      const { position } = getComputedStyle(e);
       if (position === 'sticky' && holds(page, e)) undo.push(change(e, { position: 'relative', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto' }));
       if ((position !== 'fixed' && !beside.has(e)) || path.has(e)) continue;
       const own = boxOf(e);
-      if (!own) continue;
-      const box = onScreen(e, own);
-      // Above or below the part that scrolls, it is not in the way. Outside of the window, nobody sees it.
-      if (Math.min(box.bottom, bottom) - Math.max(box.top, top) < 1 || box.right < 1 || box.left > innerWidth - 1) continue;
-      const isBelow = box.top > (top + bottom) / 2;
-      // A background belongs to everything in front of it.
-      if (covers(e, own) && !gone.has(e) && !e.contains((e.getRootNode() as Document | ShadowRoot).elementFromPoint((own.left + own.right) / 2, (own.top + own.bottom) / 2))) continue;
-      const isWanted = isBelow ? isEnd || isEnough : isFirst;
-      toggle(e, !isWanted);
-      if (isWanted && isBelow && visibility !== 'hidden') below = Math.max(below, innerHeight - box.top);
+      if (own) place(e, own);
+      else if (position === 'fixed' && e.childElementCount === 0 && e.checkVisibility() && !(isFirst && isEnough)) closed.push(e);
     }
+    for (const [e, box] of tryOut(closed)) place(e, box);
     // Much only fades in when it is scrolled to. A document does not know what moves in those inside of it.
     for (const from of everywhere(all)) {
       const { timeline } = from.ownerDocument ?? (from as Document);
@@ -229,12 +266,16 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     return { isLast: isEnd, below, share: Math.min(1, (page.scrollTop + page.clientHeight) / page.scrollHeight), pixels: devicePixelRatio * (visualViewport?.scale ?? 1) };
   };
 
+  const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
   const drawn = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  /** Pictures that did not come although somebody has waited for them. */
+  /** Pictures that did not come although somebody has waited for them, and how many milliseconds the next ones get. Whoever has waited in vain waits less. */
   const missing = new Set<HTMLImageElement>();
+  let patience = 3000;
   const isSeen = (e: Element): boolean => {
-    const { top, bottom, width } = e.getBoundingClientRect();
-    return width > 0 && bottom > 0 && top < home.defaultView!.innerHeight;
+    const { left, right, top, bottom } = e.getBoundingClientRect();
+    const { innerWidth, innerHeight } = home.defaultView!;
+    // What waits beside the screen, as in a row of pictures that somebody can push along, never comes.
+    return right > Math.max(left, 0) && left < innerWidth && bottom > 0 && top < innerHeight;
   };
   /** Everything at one place, from the front to the back. */
   const stack = (x: number, y: number, from: Document | ShadowRoot = home): Element[] =>
@@ -269,7 +310,8 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     await drawn();
     const late = [...home.images].filter((image) => !image.complete && !missing.has(image) && isSeen(image));
     for (const image of late) missing.add(image);
-    await Promise.race([Promise.all(late.map((image) => image.decode().catch(() => {}))), new Promise((done) => setTimeout(done, 3000))]);
+    const isInVain = await Promise.race([Promise.all(late.map((image) => image.decode().catch(() => {}))).then(() => false), pause(patience).then(() => true)]);
+    if (isInVain) patience /= 2;
     await drawn();
     const went = marks.filter(({ mark, text }) => mark.isConnected && said(mark) === text).map(({ mark, y }) => y - mark.getBoundingClientRect().top);
     const share = (moved: number): number => went.filter((own) => Math.abs(own - moved) <= 1).length / marks.length;
@@ -282,6 +324,18 @@ export function inside(selector: string | null, hide: string | null): Inside | n
 
   const isCurrent = (): boolean => find() === page;
 
+  let hasWaited = false;
+  const open = async (): Promise<boolean> => {
+    // Often, a script can still scroll it, although nobody else can.
+    const isStuck = (): boolean => page === root && hidden(root) <= 20 && isLocked();
+    if (hasWaited || !isStuck()) return false;
+    // Many pages open up by themselves after a moment. All others wait for an answer that nobody gives here, so what holds them is taken away.
+    for (const end = performance.now() + 4000; isStuck() && performance.now() < end; ) await pause(100);
+    hasWaited = isStuck();
+    if (hasWaited) for (const e of [root, document.body]) undo.push(change(e, { overflow: 'visible', ...(getComputedStyle(e).position === 'fixed' && { position: 'relative', inset: 'auto' }) }));
+    return true;
+  };
+
   const elsewhere = (): string | null => {
     const frame = elements(document).find((e) => /^i?frame$/i.test(e.tagName) && !within(e) && size(e) > (innerWidth * innerHeight) / 2) as HTMLIFrameElement | undefined;
     return frame && hidden(page) <= 20 && /^http/.test(frame.src) ? frame.src : null;
@@ -292,5 +346,5 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     for (const back of undo.reverse()) back();
     page.scrollTo({ top: start, behavior: 'instant' });
   };
-  return { move, settle, isCurrent, elsewhere, restore };
+  return { move, settle, isCurrent, open, elsewhere, restore };
 }

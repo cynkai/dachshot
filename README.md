@@ -34,6 +34,7 @@ On many pages, it is not the page that scrolls, but something inside of it. Othe
 | A plain page | 60 | 60 |
 | A chat that scrolls inside of the page | 11 | **60** |
 | A page inside of a frame, as some blogs have it | 12 | **60** |
+| A page that a question about cookies does not let you scroll | 13 | **60** |
 | A long list that only draws what you can see | 11 | **60** |
 | A feed that loads more at its end | 20 | **60** |
 | Rows that fade in when you reach them | 13 | **60** |
