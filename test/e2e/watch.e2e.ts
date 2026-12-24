@@ -14,8 +14,38 @@ const content = makePage(21, WIDTH, 5000);
 
 /** Where the page is at which second. In between, it glides like after a push at the wheel. */
 type Way = [second: number, row: number][];
-/** With a dozen other pages beside it, WebKit gets through a few screens a second only. So somebody scrolls more slowly there. */
-const PACE = process.env.BROWSER === 'webkit' ? 2 : 1;
+
+interface Scene {
+  /** Whether somebody has scrolled to the end, and some time has passed since then. */
+  scrolled: boolean;
+  stream: MediaStream;
+  begin(): () => number;
+}
+
+/**
+ * Gives the page a clock in seconds for what somebody does in the other window. With a dozen other pages beside it, a
+ * browser may get through a few screens a second only. Nobody can follow what goes by in between, so the clock waits:
+ * it never goes on by more than this before the page has looked again.
+ */
+const STRIDE = 0.12;
+const bringClock = (page: Page): Promise<void> =>
+  page.evaluate((stride) => {
+    const { postMessage } = MessagePort.prototype;
+    (window as unknown as Scene).begin = () => {
+      let [time, seen, last] = [0, 0, performance.now()];
+      // This is how the page hands over every screen that it has looked at.
+      MessagePort.prototype.postMessage = function (...message: unknown[]): void {
+        seen = time;
+        Reflect.apply(postMessage, this, message);
+      };
+      return () => {
+        const now = performance.now();
+        time = Math.min(time + (now - last) / 1000, seen + stride);
+        last = now;
+        return time;
+      };
+    };
+  }, STRIDE);
 
 /**
  * Makes the browser believe that somebody chooses a window. What is in that window is drawn here, and scrolled as told.
@@ -23,10 +53,11 @@ const PACE = process.env.BROWSER === 'webkit' ? 2 : 1;
  * The other tab takes a while until it is there.
  */
 async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
+  await bringClock(page);
   const long: Pixels = { width: WIDTH, height: chrome.top + content.height + chrome.bottom, data: screen(content, 0, chrome.top + content.height + chrome.bottom, chrome).data };
   const source = `data:image/png;base64,${(await png(long, '')).buffer.toString('base64')}`;
   await page.evaluate(
-    async ({ source, way, size: [width, height], bars, isOwn, pace, stripes }) => {
+    async ({ source, way, size: [width, height], bars, isOwn, stripes }) => {
       const image = new Image();
       image.src = source;
       await image.decode();
@@ -59,13 +90,13 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         for (const [start, row] of way) if (time > start) y += (row - y) * (1 - Math.max(0, 1 - (time - start) / 0.5) ** 3);
         return Math.round(y);
       };
-      const scene = window as unknown as { scrolled: boolean; stream: MediaStream };
+      const scene = window as unknown as Scene;
       MediaDevices.prototype.getDisplayMedia = async () => {
-        const started = performance.now();
+        const clock = scene.begin();
         draw(at(0));
         scene.stream = canvas.captureStream(30);
         const step = (): void => {
-          const time = (performance.now() - started) / 1000 / pace - (isOwn ? 1 : 0);
+          const time = clock() - (isOwn ? 1 : 0);
           const isAway = time > 0 && time < way[way.length - 1][0] + 1.2;
           const isHidden = isAway || (time > -0.7 && time <= 0);
           if (isOwn) Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden });
@@ -78,11 +109,11 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         return scene.stream;
       };
     },
-    { source, way, size: [WIDTH, HEIGHT], bars: chrome, isOwn, pace: PACE, stripes: STRIPES },
+    { source, way, size: [WIDTH, HEIGHT], bars: chrome, isOwn, stripes: STRIPES },
   );
 }
 
-const scrolled = async (page: Page): Promise<void> => void (await page.waitForFunction(() => (window as unknown as { scrolled: boolean }).scrolled));
+const scrolled = async (page: Page): Promise<void> => void (await page.waitForFunction(() => (window as unknown as Scene).scrolled));
 const DOWN: Way = [[0, 200], [0.6, 520], [1.2, 940], [1.8, 1400], [2.4, 1900]];
 
 describe('capturing a window', () => {
@@ -94,7 +125,7 @@ describe('capturing a window', () => {
     expect(await page.textContent('.words h1')).toBe('Now scroll through that window');
     await scrolled(page);
     // Whoever looks at another tab sees at least that.
-    expect(await page.title()).toMatch(/^● 2,\d\d\d pixels so far/);
+    await page.waitForFunction(() => /^● 2,\d\d\d pixels so far/.test(document.title));
     await page.getByRole('button', { name: 'Done' }).click();
     await page.waitForSelector('body[data-stage=ready]');
     expect(await page.textContent('.facts')).toBe('Every join is certain.');
@@ -118,7 +149,7 @@ describe('capturing a window', () => {
     await page.getByRole('button', { name: 'Capture a window' }).click();
     await scrolled(page);
     await page.evaluate(() => {
-      const { stream } = window as unknown as { stream: MediaStream };
+      const { stream } = window as unknown as Scene;
       // The button of the browser ends the track without asking the page. Firefox keeps an event to itself that comes from here.
       for (const track of stream.getTracks()) {
         track.dispatchEvent(new Event('ended'));
@@ -155,7 +186,7 @@ describe('capturing a window', () => {
           const [track] = stream.getVideoTracks();
           Object.defineProperty(track, 'getSettings', { value: () => ({ displaySurface: surface }) });
           Object.defineProperty(track, 'label', { value: label });
-          (window as unknown as { stream: MediaStream }).stream = stream;
+          (window as unknown as Scene).stream = stream;
           return stream;
         };
       },
@@ -163,7 +194,7 @@ describe('capturing a window', () => {
     );
     await page.getByRole('button', { name: 'Capture a window' }).click();
     await page.waitForSelector('.toast:has-text("Choose only the window")');
-    expect(await page.evaluate(() => (window as unknown as { stream: MediaStream }).stream.active)).toBe(false);
+    expect(await page.evaluate(() => (window as unknown as Scene).stream.active)).toBe(false);
     expect(await page.locator('.drop').count()).toBe(1);
   });
 
@@ -198,20 +229,21 @@ describe('capturing a window', () => {
     const page = await open();
     const table = sheet(5, 30, 18);
     const source = `data:image/png;base64,${(await png(table, '')).buffer.toString('base64')}`;
+    await bringClock(page);
     await page.evaluate(
-      async ({ source, size: [width, height], pace }) => {
+      async ({ source, size: [width, height] }) => {
         const image = new Image();
         image.src = source;
         await image.decode();
         const canvas = document.createElement('canvas');
         [canvas.width, canvas.height] = [width, height];
         const pen = canvas.getContext('2d')!;
-        const scene = window as unknown as { scrolled: boolean };
+        const scene = window as unknown as Scene;
         MediaDevices.prototype.getDisplayMedia = async () => {
           const stream = canvas.captureStream(30);
-          const started = performance.now();
+          const clock = scene.begin();
           const step = (): void => {
-            const time = (performance.now() - started) / 1000 / pace;
+            const time = clock();
             // Three pushes, with a rest after each of them.
             const pushes = Math.min(3, Math.floor(time / 0.8));
             const part = Math.min(1, (time / 0.8 - pushes) / 0.5);
@@ -224,7 +256,7 @@ describe('capturing a window', () => {
           return stream;
         };
       },
-      { source, size: [900, table.height], pace: PACE },
+      { source, size: [900, table.height] },
     );
     await page.getByRole('button', { name: 'Capture a window' }).click();
     await scrolled(page);
@@ -243,7 +275,7 @@ describe('capturing a window', () => {
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.waitForSelector('.drop');
     expect(await page.locator('.stripes').count()).toBe(0);
-    expect(await page.evaluate(() => (window as unknown as { stream: MediaStream }).stream.active)).toBe(false);
+    expect(await page.evaluate(() => (window as unknown as Scene).stream.active)).toBe(false);
 
     await page.evaluate(() => {
       MediaDevices.prototype.getDisplayMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
