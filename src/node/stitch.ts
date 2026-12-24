@@ -81,9 +81,11 @@ async function join(shots: Shot[], { direction, marks = true, onProgress = () =>
   const offsets = found.joins.map((join) => (join.confidence === 'none' ? probable(join, shots, found.rows) : join.offset));
   if (found.joins.some(({ confidence }, k) => confidence === 'none' && offsets[k] !== null)) found.joins = engine.stitch(task, found.order, offsets);
   const doc = docOf({ ...found, joins: found.joins.map((join) => lowered(join, shots, found.rows)) }, ids);
+  // On a web page, what stays beside it is taken away before the next screenshot. If something is still the same there, it is a wallpaper.
+  const columns = shots.some(({ below }) => below === undefined);
   // Colours are only right with the profile that they were made for, so all of them have to have the same one.
   const [profile] = profiles;
-  return new LongImage(engine, { ...doc, options: { ...doc.options, marks } }, profiles.size === 1 && profile ? new Uint8Array(Buffer.from(profile, 'base64')) : null);
+  return new LongImage(engine, { ...doc, options: { ...doc.options, marks, columns } }, profiles.size === 1 && profile ? new Uint8Array(Buffer.from(profile, 'base64')) : null);
 }
 
 /** How far apart two screenshots are if a web page is where it says, or `null` if they have nothing in common then. */
@@ -140,6 +142,8 @@ export class LongImage {
   message?: string;
   /** For a web page, the address of another one that takes up most of it, and that could not be scrolled. */
   frame?: string;
+  /** For something that was scrolled, whether there may be more of it than the screenshots show. */
+  goesOn?: boolean;
   private readonly engine: Engine;
   private readonly doc: Doc;
   private readonly profile: Uint8Array | null;

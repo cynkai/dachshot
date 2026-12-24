@@ -46,6 +46,8 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     ['with bars that stay', 'sticky', {}],
     ['that scrolls inside of itself', 'messenger', {}],
     ['that only draws what can be seen', 'virtual', {}],
+    ['that begins at its end and counts backwards', 'backwards', {}],
+    ['that loads what is older at its top', 'older', {}],
     ['that gets longer', 'endless', {}],
     ['with a picture that comes late', 'late', {}],
     ['with a banner that is hidden', 'banner', { hide: 'aside' }],
@@ -72,7 +74,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     // Every row is as high as the others: nothing was cut or doubled inside of one.
     const heights = rows.map(({ high }) => high);
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
-    expect(long.isCertain).toBe(true);
+    expect([long.isCertain, long.goesOn]).toEqual([true, undefined]);
   });
 
   it('shows what goes along with the reader once', async () => {
@@ -100,6 +102,26 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
       expect(banner.height).toBe(ROWS * 64);
       const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => banner.data[(y * banner.width + 900) * 4 + c] === value);
       expect([...Array(banner.height).keys()].filter(isBanner), name).toEqual([...Array(300).keys()].map((y) => banner.height - 320 + y));
+    }
+  });
+
+  it('ends with the newest message of a chat that goes back for years', async () => {
+    const long = await capturePage(address('history'), { most: 12 });
+    const rows = rowsOn(readPng(await long.png())).map(({ row }) => row);
+    expect(rows).toEqual(Array.from({ length: rows.length }, (_, k) => 200 - rows.length + k));
+    expect([long.goesOn, long.isCertain, long.order.length]).toEqual([true, true, 11]);
+  });
+
+  it('does not try forever to get to the top', async () => {
+    expect((await capturePage(address('log'), { most: 3 })).goesOn).toBe(true);
+  });
+
+  it('has its wallpaper on both sides', async () => {
+    const { width, height, data } = readPng(await (await capturePage(address('papered'))).png());
+    // Below each other, both of its colours come again and again, all the way down.
+    for (const x of [10, width - 10]) {
+      const dark = [...Array(height).keys()].filter((y) => data[(y * width + x) * 4] === 0x11);
+      expect(dark.length / height).toBeCloseTo(0.5, 1);
     }
   });
 
@@ -170,7 +192,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
   it('stops when it has enough, and says what went wrong', async () => {
     const counts: number[] = [];
     const long = await capturePage(address('plain'), { most: 3, onScreenshot: (count) => counts.push(count) });
-    expect([long.order.length, counts]).toEqual([3, [1, 2, 3]]);
+    expect([long.order.length, counts, long.goesOn]).toEqual([3, [1, 2, 3], true]);
     await expect(capturePage(address('plain'), { scroller: '#nothing' })).rejects.toThrow('Nothing on the page fits #nothing');
     await expect(capturePage('http://127.0.0.1:9/')).rejects.toThrow('could not be opened');
     await expect(capturePage(address('file'))).rejects.toThrow(`There is no page at ${address('file')}`);

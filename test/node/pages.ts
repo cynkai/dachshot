@@ -30,6 +30,26 @@ list.addEventListener('scroll', draw);
 draw();
 </script>`;
 
+/** Shows the last twenty messages, and loads another ten older ones whenever somebody gets to the top. */
+const OLDER = `<script>
+const list = document.querySelector('main');
+const rows = [...list.children];
+let first = rows.length - 20;
+let isBusy = false;
+for (const row of rows.slice(0, first)) row.remove();
+list.scrollTop = list.scrollHeight;
+list.addEventListener('scroll', async () => {
+  if (list.scrollTop > 50 || first === 0 || isBusy) return;
+  isBusy = true;
+  await fetch('/slow');
+  const high = list.scrollHeight;
+  list.prepend(...rows.slice(first - 10, first));
+  first -= 10;
+  list.scrollTop += list.scrollHeight - high;
+  isBusy = false;
+});
+</script>`;
+
 /** Gets another ten rows whenever somebody comes near the end, until there are sixty. */
 const ENDLESS = `<script>
 const rows = [...document.querySelectorAll('.row')];
@@ -71,9 +91,18 @@ export const PAGES: Record<string, string> = {
   fading: rowsPage(ROWS, 64, (rows) => `${rows}<script>const seen = new IntersectionObserver((all) => { for (const { target, isIntersecting } of all) target.classList.toggle('in', isIntersecting); }); for (const row of document.querySelectorAll('.row')) seen.observe(row);</script>`, '.row{opacity:0;transition:opacity 1s .3s}.row.in{opacity:1}'),
   never: rowsPage(ROWS, 64, (rows) => `<img src="/silence" alt="">${rows}<script>fetch('/silence'); addEventListener('scroll', () => { fetch('/silence'); });</script>`),
   overlaid: rowsPage(ROWS, 64, (rows) => `${messenger(rows + '<div style="height:360px"></div>')}<aside>We use cookies</aside>`, `${MESSENGER}aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px}`),
+  // In front of a wallpaper that stays where it is.
+  papered: rowsPage(ROWS, 64, (rows) => rows, 'body{padding:0 300px;background:repeating-conic-gradient(#123 0 25%,#fed 0 50%) 0 0/74px 74px fixed}'),
   sticky: rowsPage(ROWS, 64, (rows) => `<header>A header that stays</header>${rows}<footer>And a footer</footer>`, 'header,footer{position:sticky;top:0;background:#246;color:#fff;padding:18px}footer{top:auto;bottom:0;background:#642}'),
   messenger: rowsPage(ROWS, 64, messenger, MESSENGER),
   virtual: rowsPage(ROWS, 64, (rows) => messenger(rows) + VIRTUAL, MESSENGER),
+  older: rowsPage(ROWS, 64, (rows) => messenger(rows) + OLDER, `${MESSENGER}main{overflow-anchor:none}`),
+  // As above, but it goes back for years.
+  history: rowsPage(200, 64, (rows) => messenger(rows) + OLDER, `${MESSENGER}main{overflow-anchor:none}`),
+  // Hardly ever stops asking for more, gets a little longer with that, and always goes to its end by itself.
+  log: rowsPage(20, 64, (rows) => `${rows}<script>(async () => { for (;;) { await fetch('/slow'); document.body.insertAdjacentHTML('beforeend', '<div style="height:1px"></div>'); scrollTo(0, 1e6); await new Promise((done) => setTimeout(done, 60)); } })();</script>`),
+  // Always shows the newest message first. So it begins at its end, and counts backwards from there.
+  backwards: rowsPage(ROWS, 64, (rows) => messenger(`<div>${rows}</div>`), `${MESSENGER}main{display:flex;flex-direction:column-reverse}`),
   endless: rowsPage(ROWS, 64, (rows) => rows + ENDLESS),
   late: rowsPage(ROWS, 64, (rows) => `<img src="/picture.svg" alt="" style="display:block">${rows}`),
   banner: rowsPage(ROWS, 64, (rows) => `${rows}<aside>We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px;transition:all 1s}'),

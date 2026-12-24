@@ -56,17 +56,21 @@ export async function capture(screen: Screen, { most = 50, fromTop = false, pati
     if (isSame(before.strip, now.strip)) break;
   }
   const shots: Shot[] = [];
+  let goesOn = false;
   for (;;) {
     const y = await screen.position?.();
     shots.push({ screenshot: now.file, ...(y !== undefined && { landmark: { stretch: 'page', y, turned: isTurned } }) });
     onScreenshot(shots.length);
     // Nobody knows how long the page is, so this only comes ever closer.
     onProgress(0.6 * (1 - 1 / (1 + shots.length / 8)));
-    if (shots.length >= most) break;
+    goesOn = shots.length >= most;
+    if (goesOn) break;
     await screen.scroll();
     const before = now;
     now = await still();
     if (isSame(before.strip, now.strip)) break;
   }
-  return stitchShots(shots, { ...options, onProgress: (share) => onProgress(0.6 + share * 0.4) });
+  const long = await stitchShots(shots, { ...options, onProgress: (share) => onProgress(0.6 + share * 0.4) });
+  if (goesOn) long.goesOn = true;
+  return long;
 }

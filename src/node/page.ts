@@ -1,6 +1,6 @@
 import type { CaptureOptions } from './capture.ts';
 import { Chrome } from './chrome.ts';
-import { type Inside, inside, type Place, type Settled } from './inside.ts';
+import { type Inside, inside, type Place, type Settled, type Step } from './inside.ts';
 import { type LongImage, type Shot, stitchShots } from './stitch.ts';
 import { sleep, Traffic } from './traffic.ts';
 
@@ -37,10 +37,6 @@ export interface PageOptions extends OpenPageOptions {
 
 const COMPUTER = { width: 1280, height: 800, scale: 1 };
 const PHONE = { width: 390, height: 844, scale: 3 };
-/** How far the page goes on from one screenshot to the next, as a part of what can be seen of it. */
-const STEP = 0.7;
-/** It goes on this much further if it comes to the end with that. Almost nothing would be left for a screenshot of its own. */
-const REST = 0.1;
 /** Milliseconds after which there may be more to a page that seemed to end on the first screen. */
 const LATE = 400;
 /** How many pages in a row can go on to the next one by themselves. */
@@ -109,39 +105,51 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
     if (!isFound) throw new Error(`Nothing on the page fits ${scroller}`);
   };
   const ask = (what: keyof Inside, ...values: (number | boolean)[]): Promise<any> => page.evaluate(`${TOOLS}.${what}(${values.join()})`);
-  const move = (y: number): Promise<Place> => ask('move', y);
-  const goOn = ({ y, view, end }: Place): Promise<Place> => move(end - y <= view * (STEP + REST) ? end : y + view * STEP);
   const settle = (isFirst: boolean, isEnough: boolean): Promise<Settled> => ask('settle', isFirst, isEnough);
+  /** Goes to the top. Chats load what is older as soon as somebody gets there. If all of that is too much for one picture, it begins further down, and ends with the newest. */
+  const rewind = async (quiet = 0, isPatient = false): Promise<void> => {
+    for (let k = 1; ; k++) {
+      signal?.throwIfAborted();
+      const before: Step = await ask('move', 0);
+      await traffic.rest(quiet, isPatient);
+      const { y, end, step }: Place = await ask('where');
+      // Nothing has come above it, or that never ends.
+      if (y < 2 || end <= before.end || k === most) return;
+      const newest = end - step * Math.max(0, most - 2);
+      if (newest > 0) return void (await ask('move', newest));
+    }
+  };
   /** Goes to the end once. Pictures further down are only loaded on the way there, and would push everything along later on. */
-  const explore = async (): Promise<Place> => {
-    let place = await move(0);
+  const explore = async (): Promise<void> => {
+    await rewind();
     for (let k = 1; k < most; k++) {
       signal?.throwIfAborted();
       await traffic.rest();
       const { isLast, share } = await settle(true, true);
+      // What seems to end on the first screen may only not be there yet.
+      if (isLast && k === 1) await sleep(LATE);
       if (isLast) break;
       onProgress(Math.max(share, k / most) * 0.2);
-      place = await goOn(place);
+      await ask('goOn');
     }
-    if (place.y === 0) await sleep(LATE);
-    place = await move(0);
-    await traffic.rest(200, true);
-    return place;
+    await rewind(200, true);
   };
   /** Finds what scrolls, and goes through it once. If something keeps everybody from doing that, it is opened first. */
-  const prepare = async (): Promise<Place> => {
+  const prepare = async (): Promise<void> => {
     await begin();
-    const place = await explore();
-    return (await ask('open')) ? explore() : place;
+    await explore();
+    if (await ask('open')) await explore();
   };
   const shots: Shot[] = [];
   let frame: string | null = null;
+  /** Whether there is more above, or below. */
+  let [goesBack, goesOn] = [false, false];
   try {
-    let place = await prepare();
+    await prepare();
     // An app may only be there by now, and then something else scrolls than before.
     if (!(await ask('isCurrent'))) {
       await ask('restore');
-      place = await prepare();
+      await prepare();
     }
     // How far it is to the first screenshot. Wherever that is not certain, a new stretch begins.
     let [stretch, far] = [0, 0];
@@ -149,25 +157,25 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
     for (;;) {
       signal?.throwIfAborted();
       await traffic.rest();
+      if (shots.length === 0) goesBack = ((await ask('where')) as Place).y >= 2;
       const { isLast, below, share, pixels } = await settle(shots.length === 0, shots.length === most - 1);
       shots.push({ screenshot: await page.screenshot(), landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, below: below * pixels });
       onScreenshot(shots.length);
       onProgress(0.2 + 0.4 * Math.max(share, shots.length / most));
-      const before = place.y;
-      let isOver = isLast || shots.length >= most;
-      if (!isOver) place = await goOn(place);
-      isOver ||= place.y <= before;
+      const step: Step | null = isLast || shots.length >= most ? null : await ask('goOn');
+      const isOver = !step || step.y <= step.from;
       // Something came in front of the page, or so much has changed on it that nobody can tell how far it went. Once more, now that it has.
-      const isLost = !isOver && place.moved === null && stretch === 0 && shots.length > 1;
+      const isLost = !isOver && step.moved === null && stretch === 0 && shots.length > 1;
       if (!isAgain && (isLost || (isOver && (await ask('open'))))) {
         isAgain = true;
         shots.length = far = 0;
-        place = await move(0);
+        await rewind();
         continue;
       }
+      goesOn = !isLast;
       if (isOver) break;
-      if (place.moved === null) stretch++;
-      far += place.moved ?? place.y - before;
+      if (step.moved === null) stretch++;
+      far += step.moved ?? step.y - step.from;
     }
     frame = await ask('elsewhere');
   } finally {
@@ -176,5 +184,6 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
   }
   const long = await stitchShots(shots, { ...rest, signal, direction: 'down', onProgress: (share) => onProgress(0.6 + share * 0.4) });
   if (frame) long.frame = frame;
+  if (goesBack || goesOn) long.goesOn = true;
   return long;
 }

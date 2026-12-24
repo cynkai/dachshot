@@ -163,7 +163,7 @@ describe('capture', () => {
     const long = await capture(phone(2100), { onScreenshot: (count) => counts.push(count) });
     expect(same(readPng(await long.png()), whole(2100))).toBe(true);
     expect(counts).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(long.isCertain).toBe(true);
+    expect([long.isCertain, long.goesOn]).toEqual([true, undefined]);
   });
 
   test('finds out by itself how far it went', async () => {
@@ -173,7 +173,7 @@ describe('capture', () => {
 
   test('stops in time, and goes back to the top first if it should', async () => {
     const screen = phone(4000);
-    expect(await capture(screen, { most: 3 })).toMatchObject({ height: 800 + HEIGHT });
+    expect(await capture(screen, { most: 3 })).toMatchObject({ height: 800 + HEIGHT, goesOn: true });
     expect(await capture(screen, { most: 2, fromTop: true })).toMatchObject({ height: 400 + HEIGHT });
   });
 

@@ -80,7 +80,7 @@ Takes files and folders with PNGs and JPEGs. They have to overlap, but can be in
 - `"certain": true`: this is the page, nothing of it is missing, and nothing is there twice.
 - `"state": "check"` in one of the `joins`: look at the picture around row `at` before you rely on it.
 - `"state": "gap"`: something is missing there. Tell the user.
-- `"goesOn": true`: the page goes on below. A larger `--most` gets more of it.
+- `"goesOn": true`: there may be more of the page. A larger `--most` gets more of it. If a chat loads older messages at its top, the picture ends with the newest.
 - `"message": "…"`: the page said this in a box, which was closed. It may be why you see another page than you asked for.
 - `"frame": "https://…"`: most of the page is one from another site, and only the part on the screen is there. Capture that address instead.
 - `"status": 403`, or any other number: the site did not show the page, but an error or a check for robots. Do not try to get past it. Tell the user, who can open the page and capture its window at https://cynkai.github.io/dachshot/.

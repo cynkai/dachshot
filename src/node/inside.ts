@@ -1,10 +1,17 @@
-/** Where a page is after it was scrolled. Lengths are in pixels of the page. */
+/** Where a page is. Lengths are in pixels of the page. */
 export interface Place {
+  /** How far it is scrolled. */
   y: number;
-  /** How much of the page can be seen. */
-  view: number;
   /** How far it can be scrolled, as far as that is known by now. */
   end: number;
+  /** How far it goes on for another screenshot, so that both show some of the same. */
+  step: number;
+}
+
+/** Where a page is after it was scrolled. */
+export interface Step extends Place {
+  /** Where it was before that. */
+  from: number;
   /** How far everything went up. A page can get shorter while it is scrolled, so that is not always what it says itself. */
   moved: number | null;
 }
@@ -23,7 +30,10 @@ export interface Settled {
 
 /** What can be asked of a page while it is photographed. */
 export interface Inside {
-  move(y: number): Promise<Place>;
+  where(): Place;
+  move(y: number): Promise<Step>;
+  /** Scrolls to where the next screenshot is taken. */
+  goOn(): Promise<Step>;
   settle(isFirst: boolean, isEnough: boolean): Settled;
   /** Whether what scrolls is still the same. An app may only be there after a while. */
   isCurrent(): boolean;
@@ -128,6 +138,12 @@ export function inside(selector: string | null, hide: string | null): Inside | n
   if (!page) return null;
   const home = page.ownerDocument;
   const start = page.scrollTop;
+  // Some chats begin at their end, and count backwards from there. Everything else has nothing above 0.
+  page.scrollTo({ top: -hidden(page), behavior: 'instant' });
+  const isBackwards = page.scrollTop < 0;
+  /** How far down it is. */
+  const depth = (): number => page.scrollTop + (isBackwards ? hidden(page) : 0);
+  const where = (): Place => ({ y: depth(), end: hidden(page), step: Math.min(page.clientHeight, extent(page)[1] || innerHeight) * 0.7 });
   /** The document that the page is in, and those around it. */
   const documents = [home];
   for (let frame = frameOf(page); frame; frame = frameOf(frame)) documents.push(frame.ownerDocument);
@@ -239,7 +255,7 @@ export function inside(selector: string | null, hide: string | null): Inside | n
    */
   const settle = (isFirst: boolean, isEnough: boolean): Settled => {
     const { top, bottom } = onScreen(page, areaOf(page));
-    const isEnd = page.scrollTop >= hidden(page) - 1;
+    const isEnd = depth() >= hidden(page) - 1;
     const path = outer(page);
     const beside = new Set([...path].flatMap((e) => [...(e.parentElement ?? (e.getRootNode() as Document | ShadowRoot)).children]));
     let below = Math.max(0, innerHeight - bottom);
@@ -274,7 +290,7 @@ export function inside(selector: string | null, hide: string | null): Inside | n
         if (animation.timeline === timeline && animation.playState === 'running' && animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
       }
     }
-    return { isLast: isEnd, below, share: Math.min(1, (page.scrollTop + page.clientHeight) / page.scrollHeight), pixels: devicePixelRatio * (visualViewport?.scale ?? 1) };
+    return { isLast: isEnd, below, share: Math.min(1, (depth() + page.clientHeight) / page.scrollHeight), pixels: devicePixelRatio * (visualViewport?.scale ?? 1) };
   };
 
   const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
@@ -301,7 +317,7 @@ export function inside(selector: string | null, hide: string | null): Inside | n
    * Scrolls, and waits until that is drawn, with all pictures that can be seen. What was in the lower half before
    * says how far it went. Long lists use their lines again for something else, so it has to say the same as before.
    */
-  const move = async (y: number): Promise<Place> => {
+  const move = async (y: number): Promise<Step> => {
     const { left, right, top, bottom } = areaOf(page);
     /** Whether something stays where it is. Then it may cover the page, even if nobody can see it at the moment. */
     const known = new Map<Element, boolean>([[page, false]]);
@@ -316,8 +332,8 @@ export function inside(selector: string | null, hide: string | null): Inside | n
         if (mark) marks.push({ mark, text: said(mark), y: mark.getBoundingClientRect().top });
       }
     }
-    const before = page.scrollTop;
-    page.scrollTo({ top: y, behavior: 'instant' });
+    const from = depth();
+    page.scrollTo({ top: isBackwards ? y - hidden(page) : y, behavior: 'instant' });
     await drawn();
     const late = [...home.images].filter((image) => !image.complete && !missing.has(image) && isSeen(image));
     for (const image of late) missing.add(image);
@@ -327,10 +343,15 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const went = marks.filter(({ mark, text }) => mark.isConnected && said(mark) === text).map(({ mark, y }) => y - mark.getBoundingClientRect().top);
     const share = (moved: number): number => went.filter((own) => Math.abs(own - moved) <= 1).length / marks.length;
     // Beside the page, there can be things that stay, or that go their own way.
-    const own = page.scrollTop - before;
+    const own = depth() - from;
     const [other] = [...new Set(went.map((moved) => Math.round(moved * 4) / 4))].sort((a, b) => share(b) - share(a));
     const moved = marks.length === 0 || share(own) >= 0.1 ? own : share(other) >= 0.5 && other !== 0 ? other : null;
-    return { y: page.scrollTop, view: Math.min(page.clientHeight, extent(page)[1] || innerHeight), end: hidden(page), moved };
+    return { ...where(), from, moved };
+  };
+  const goOn = (): Promise<Step> => {
+    const { y, end, step } = where();
+    // If almost nothing would be left for a screenshot of its own, it goes on to the end.
+    return move(end - y <= step * 1.1 ? end : y + step);
   };
 
   const isCurrent = (): boolean => find() === page;
@@ -357,5 +378,5 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     for (const back of undo.reverse()) back();
     page.scrollTo({ top: start, behavior: 'instant' });
   };
-  return { move, settle, isCurrent, open, elsewhere, restore };
+  return { where, move, goOn, settle, isCurrent, open, elsewhere, restore };
 }

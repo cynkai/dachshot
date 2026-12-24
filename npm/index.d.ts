@@ -56,6 +56,8 @@ export interface LongImage {
   readonly message?: string;
   /** For a web page: the address of one from another site that takes up most of it. That could not be scrolled. Capture it by itself to get all of it. */
   readonly frame?: string;
+  /** For something that was scrolled: whether there may be more of it. A larger `most` gets more. */
+  readonly goesOn?: boolean;
   png(): Promise<Uint8Array>;
   /** Smaller than a PNG if there are photos in it. The format ends at 65,535 rows. */
   jpeg(): Promise<Uint8Array>;
@@ -81,7 +83,7 @@ export interface Screen {
 }
 
 export interface CaptureOptions extends Options {
-  /** The most screenshots that are taken. A page can go on forever. 50 unless you say otherwise. */
+  /** The most screenshots that are taken. A page can go on forever. 50 unless you say otherwise. If a chat loads older messages at its top, these are the newest 50. */
   most?: number;
   /** Goes back to where the page begins first. */
   fromTop?: boolean;
