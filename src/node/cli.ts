@@ -110,10 +110,9 @@ async function run(args: string[]): Promise<number> {
   } finally {
     progress.end();
   }
-  const { names, long, isCut } = taken;
-  if (values.json) tell(JSON.stringify(report(files, names, long, isCut), null, 2));
-  else tell(describe(files, names, long, isCut).join('\n'));
-  return values.strict && (!isAll(long) || isCut) ? 2 : 0;
+  if (values.json) tell(JSON.stringify(report(files, taken), null, 2));
+  else tell(describe(files, taken).join('\n'));
+  return values.strict && (!isAll(taken.long) || taken.isCut) ? 2 : 0;
 }
 
 /** Whether the site did not hand out the page. The picture shows what came instead of it. */
@@ -127,6 +126,8 @@ interface Taken {
   long: LongImage;
   /** Whether the page goes on after the last one. */
   isCut: boolean;
+  /** Whether somebody else has taken them. */
+  isGiven: boolean;
 }
 
 async function photograph(given: string[], values: Values, progress: Progress): Promise<Taken> {
@@ -135,7 +136,7 @@ async function photograph(given: string[], values: Values, progress: Progress): 
   const common = { direction, marks: values.marks, most, onProgress: (share: number) => progress.reach(share) } as const;
   let count = 0;
   const onScreenshot = (k: number): void => progress.say(`Screenshot ${(count = k)}`);
-  const taken = (long: LongImage): Taken => ({ names: Array.from({ length: count }, (_, k) => `screenshot ${k + 1}`), long, isCut: count >= most });
+  const taken = (long: LongImage): Taken => ({ names: Array.from({ length: count }, (_, k) => `screenshot ${k + 1}`), long, isCut: count >= most, isGiven: false });
   if (values.look) {
     if (!values.scroll || given.length > 0) throw new Error('--look and --scroll belong together, and need nothing else');
     const { look, scroll } = values;
@@ -160,7 +161,7 @@ async function photograph(given: string[], values: Values, progress: Progress): 
   }
   const files = pictures(given);
   progress.say(`Joining ${files.length} screenshots`);
-  return { names: files, long: await stitch(files, common), isCut: false };
+  return { names: files, long: await stitch(files, common), isCut: false, isGiven: true };
 }
 
 /** An address, or a page that is on this computer. */
@@ -223,7 +224,7 @@ async function save(long: LongImage, { pieces, a4 }: Values, { folder, name, end
 }
 
 /** The same for programs. Screenshots go by their names. */
-function report(files: string[], names: string[], long: LongImage, isCut: boolean): object {
+function report(files: string[], { names, long, isCut }: Taken): object {
   const { width, height, direction, order, leftOut, joins } = long;
   return {
     files,
@@ -241,7 +242,7 @@ function report(files: string[], names: string[], long: LongImage, isCut: boolea
   };
 }
 
-function describe(files: string[], names: string[], long: LongImage, isCut: boolean): string[] {
+function describe(files: string[], { names, long, isCut, isGiven }: Taken): string[] {
   const { width, height, joins, leftOut, order } = long;
   const count = (n: number): string => n.toLocaleString('en');
   const name = (k: number): string => basename(names[k]);
@@ -256,7 +257,7 @@ function describe(files: string[], names: string[], long: LongImage, isCut: bool
     const spot = `${name(upper)} and ${name(lower)}, at ${long.direction === 'down' ? 'row' : 'column'} ${count(at)}`;
     lines.push(state === 'gap' ? `Something is missing between ${spot}${missing ? `: about ${missing} screens` : ''}` : `Please check the join between ${spot}`);
   }
-  if (leftOut.length > 0) lines.push(`Left out, because others show all of it: ${leftOut.map(name).join(', ')}`);
+  if (leftOut.length > 0 && isGiven) lines.push(`Left out, because others show all of it: ${leftOut.map(name).join(', ')}`);
   if (isCut) lines.push('The page may go on. With --most <n>, more screenshots are taken');
   return lines;
 }

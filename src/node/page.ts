@@ -39,6 +39,8 @@ const COMPUTER = { width: 1280, height: 800, scale: 1 };
 const PHONE = { width: 390, height: 844, scale: 3 };
 /** How far the page goes on from one screenshot to the next, as a part of what can be seen of it. */
 const STEP = 0.7;
+/** It goes on this much further if it comes to the end with that. Almost nothing would be left for a screenshot of its own. */
+const REST = 0.1;
 /** Milliseconds after which there may be more to a page that seemed to end on the first screen. */
 const LATE = 400;
 /** How many pages in a row can go on to the next one by themselves. */
@@ -108,6 +110,7 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
   };
   const ask = (what: keyof Inside, ...values: (number | boolean)[]): Promise<any> => page.evaluate(`${TOOLS}.${what}(${values.join()})`);
   const move = (y: number): Promise<Place> => ask('move', y);
+  const goOn = ({ y, view, end }: Place): Promise<Place> => move(end - y <= view * (STEP + REST) ? end : y + view * STEP);
   const settle = (isFirst: boolean, isEnough: boolean): Promise<Settled> => ask('settle', isFirst, isEnough);
   /** Goes to the end once. Pictures further down are only loaded on the way there, and would push everything along later on. */
   const explore = async (): Promise<Place> => {
@@ -118,7 +121,7 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       const { isLast, share } = await settle(true, true);
       if (isLast) break;
       onProgress(Math.max(share, k / most) * 0.2);
-      place = await move(place.y + place.view * STEP);
+      place = await goOn(place);
     }
     if (place.y === 0) await sleep(LATE);
     place = await move(0);
@@ -152,7 +155,7 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       onProgress(0.2 + 0.4 * Math.max(share, shots.length / most));
       const before = place.y;
       let isOver = isLast || shots.length >= most;
-      if (!isOver) place = await move(place.y + place.view * STEP);
+      if (!isOver) place = await goOn(place);
       isOver ||= place.y <= before;
       // Something came in front of the page, or so much has changed on it that nobody can tell how far it went. Once more, now that it has.
       const isLost = !isOver && place.moved === null && stretch === 0 && shots.length > 1;

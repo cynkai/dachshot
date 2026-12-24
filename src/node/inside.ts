@@ -3,6 +3,8 @@ export interface Place {
   y: number;
   /** How much of the page can be seen. */
   view: number;
+  /** How far it can be scrolled, as far as that is known by now. */
+  end: number;
   /** How far everything went up. A page can get shorter while it is scrolled, so that is not always what it says itself. */
   moved: number | null;
 }
@@ -115,8 +117,10 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const isShort = hidden(root) < innerHeight / 2;
     if (!isShort && canScroll(root)) return root;
     const isHeld = isLocked();
+    // Beside a page that is short, there may be a long menu. That is not what somebody wants to see all of.
+    const isWide = (e: Element): boolean => extent(e)[0] > innerWidth * 0.25 && extent(e)[1] > innerHeight * 0.25;
     const [largest] = elements(document)
-      .filter((e) => e !== root && hidden(e) > Math.max(20, isShort ? hidden(root) : 0) && canScroll(e) && extent(e)[1] > innerHeight * 0.25 && !(isHeld && isInFront(e)))
+      .filter((e) => e !== root && hidden(e) > Math.max(20, isShort ? hidden(root) : 0) && canScroll(e) && isWide(e) && !(isHeld && isInFront(e)))
       .sort((a, b) => size(b) - size(a));
     return largest && ((hidden(root) <= 20 && !isHeld) || size(largest) > (innerWidth * innerHeight) / 2) ? largest : root;
   };
@@ -211,8 +215,12 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     outer(e.assignedSlot, found);
     return outer(around(e), found);
   };
-  /** What cannot be seen at the moment. A page may be fading it in or out by its own styles right now. A rule of a style sheet is stronger than that. */
+  /**
+   * What cannot be seen at the moment. A page may be fading it in or out by its own styles right now. A rule of a style
+   * sheet is stronger than that. But some advertisements insist on being seen, and then only their own styles help.
+   */
   const gone = new Set<Element>();
+  const insisting = new Map<Element, () => void>();
   const GONE = 'data-dachshot-gone';
   const ready = new Set<Node>();
   const toggle = (e: Element, isGone: boolean): void => {
@@ -221,6 +229,9 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     ready.add(from);
     e.toggleAttribute(GONE, isGone);
     gone[isGone ? 'add' : 'delete'](e);
+    if (!isGone) insisting.get(e)?.();
+    if (!isGone) insisting.delete(e);
+    else if (!insisting.has(e) && getComputedStyle(e).opacity !== '0') insisting.set(e, change(e as HTMLElement, { opacity: '0', 'pointer-events': 'none' }));
   };
   /**
    * What stays on the screen while somebody scrolls is there only once: at its own place on the page, or on the first
@@ -319,7 +330,7 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const own = page.scrollTop - before;
     const [other] = [...new Set(went.map((moved) => Math.round(moved * 4) / 4))].sort((a, b) => share(b) - share(a));
     const moved = marks.length === 0 || share(own) >= 0.1 ? own : share(other) >= 0.5 && other !== 0 ? other : null;
-    return { y: page.scrollTop, view: Math.min(page.clientHeight, extent(page)[1] || innerHeight), moved };
+    return { y: page.scrollTop, view: Math.min(page.clientHeight, extent(page)[1] || innerHeight), end: hidden(page), moved };
   };
 
   const isCurrent = (): boolean => find() === page;
@@ -342,7 +353,7 @@ export function inside(selector: string | null, hide: string | null): Inside | n
   };
 
   const restore = (): void => {
-    for (const e of gone) e.removeAttribute(GONE);
+    for (const e of [...gone]) toggle(e, false);
     for (const back of undo.reverse()) back();
     page.scrollTo({ top: start, behavior: 'instant' });
   };

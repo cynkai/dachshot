@@ -83,12 +83,12 @@ test('joins files, and does not overwrite what nobody has named', async () => {
 });
 
 test('takes a folder or a pattern, says what is missing, and fails if it should', async () => {
-  const { code, out } = await dachshot([shots, '--strict']);
-  expect(code).toBe(2);
-  expect(out).toMatch(/from 4 screenshots\nSomething is missing between 10\.png and 11\.png, at row 1,\d{3}\n$/);
-  const pattern = await dachshot([join(shots, '1*.png'), '--no-marks', '-o', 'x.pdf']);
+  const [all, pattern, twice] = await Promise.all([dachshot([shots, '--strict']), dachshot([join(shots, '1*.png'), '--no-marks', '-o', 'x.pdf']), dachshot([shot('1'), shot('2'), shot('1'), '-o', 'twice.png'])]);
+  expect(all.code).toBe(2);
+  expect(all.out).toMatch(/from 4 screenshots\nSomething is missing between 10\.png and 11\.png, at row 1,\d{3}\n$/);
   expect(pattern).toMatchObject({ code: 0, out: expect.stringContaining('x.pdf  390 x') });
   expect(existsSync(join(here, 'x.pdf'))).toBe(true);
+  expect(twice.out).toMatch(/from 2 screenshots\. Every join is certain\nLeft out, because others show all of it: 1\.png\n$/);
 });
 
 test('tells programs what happened', async () => {
@@ -137,6 +137,10 @@ describe('photographs what is on a phone', () => {
     writeFileSync(phone, '1200');
     const { code, out } = await dachshot(['--look', 'adb exec-out screencap -p', '--scroll', 'adb shell input swipe 200 600 200 250 500'], env);
     expect([code, out]).toEqual([0, 'dachshot.png  390 x 1,344, from 3 screenshots. Every join is certain\n']);
+    // There are only a few rows left. Which screenshot shows them is nobody's business.
+    writeFileSync(phone, '1697');
+    const end = await dachshot(['--look', 'adb exec-out screencap -p', '--scroll', 'adb shell input swipe 200 600 200 250 500'], env);
+    expect(end.out).toBe('dachshot-2.png  390 x 844, from 1 screenshot\n');
     const { error } = await dachshot(['--look', 'echo hello', '--scroll', 'true'], env);
     expect(error).toBe('That is not a screenshot: hello\n');
   });

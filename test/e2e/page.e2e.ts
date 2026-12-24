@@ -95,7 +95,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect(where(rooms, 1000, [250, 200, 60])).toEqual([rooms.height - 80, 80]);
     expect(where(frames, 200, [200, 220, 240])).toEqual([0, 800]);
     // In front of the page, and only at its end.
-    for (const name of ['banner', 'consent', 'closed', 'layer', 'corner', 'button']) {
+    for (const name of ['banner', 'consent', 'closed', 'insists', 'layer', 'corner', 'button']) {
       const banner = readPng(await (await capturePage(address(name))).png());
       expect(banner.height).toBe(ROWS * 64);
       const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => banner.data[(y * banner.width + 900) * 4 + c] === value);
@@ -121,6 +121,11 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect(restless.joins.map(({ state }) => state)).toEqual(['certain', 'certain', 'check', 'check', 'certain', 'certain']);
   });
 
+  it('gets no screenshot for the last few rows alone', async () => {
+    // Five steps of 0.7 windows end two rows above the end of the page.
+    expect(await capturePage(address('plain'), { height: 853 })).toMatchObject({ height: ROWS * 64, order: [0, 1, 2, 3, 4, 5], leftOut: [] });
+  });
+
   it('is only photographed again if something has come in front of it', async () => {
     const all = await Promise.all(['plain', 'asks', 'interrupts'].map(async (name) => {
       const counts: number[] = [];
@@ -134,6 +139,9 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     const long = await capturePage(address('menus'));
     expect(rowsOn(readPng(await long.png()))).toHaveLength(16);
     expect(long.isCertain).toBe(true);
+    // One that is open is still not the page. But somebody can ask for it.
+    expect(await capturePage(address('book'))).toMatchObject({ height: 800, order: [0] });
+    expect((await capturePage(address('book'), { scroller: 'nav' })).height).toBeGreaterThan(3000);
   });
 
   it('is the same as in one very high window', async () => {
@@ -229,7 +237,7 @@ describe.concurrent('a page of Playwright', () => {
     }
   };
 
-  it.each(['docs', 'messenger', 'virtual', 'overlaid', 'snap', 'component', 'framed'])('is photographed, and is as before afterwards: %s', async (name) => {
+  it.each(['docs', 'messenger', 'virtual', 'overlaid', 'snap', 'component', 'framed', 'insists'])('is photographed, and is as before afterwards: %s', async (name) => {
     await withPage(async (page) => {
       await page.goto(address(name));
       // Somebody has already read a part of it.

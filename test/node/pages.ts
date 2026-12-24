@@ -85,6 +85,8 @@ document.querySelector('#consent').attachShadow({ mode: 'open' }).innerHTML = '<
   closed: rowsPage(ROWS, 64, (rows) => `${rows}<div id="consent"></div><script>
 document.querySelector('#consent').attachShadow({ mode: 'closed' }).innerHTML = '<style>aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8}</style><aside>We use cookies</aside>';
 </script>`, '#consent{position:fixed}'),
+  // Insists on being seen, as some advertisements do.
+  insists: rowsPage(ROWS, 64, (rows) => `${rows}<aside style="opacity: 1 !important; pointer-events: auto !important;">We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8}'),
   // It lies over everything, although only a part of it can be seen. The rest lets every click through.
   layer: rowsPage(ROWS, 64, (rows) => `${rows}<div class="layer"><aside>We use cookies</aside></div>`, '.layer{position:fixed;inset:0;pointer-events:none}aside{position:absolute;inset:auto 10% 20px;height:300px;background:#fd8;pointer-events:auto}'),
   // Fades something in and out by its own styles whenever somebody scrolls, as many buttons that lead to the top.
@@ -98,6 +100,8 @@ fade();
   corner: rowsPage(ROWS, 64, (rows) => `${rows}<div class="corner"><aside>We use cookies</aside></div>`, '.corner{position:fixed;left:10%;bottom:20px;width:0;height:0}aside{position:absolute;left:0;bottom:0;width:80vw;height:300px;background:#fd8}'),
   // The page is little longer than the window. Two menus are longer, but nobody has opened them.
   menus: rowsPage(16, 64, (rows) => `${rows}<nav class="faded">${'<p>Menu</p>'.repeat(99)}</nav><nav class="beside">${'<p>Menu</p>'.repeat(99)}</nav>`, 'nav{position:fixed;inset:0;overflow-y:auto;background:#fff}.faded{opacity:0;pointer-events:none}.beside{translate:-100%}'),
+  // A short page of a book, with all of its chapters on the left.
+  book: rowsPage(10, 64, (rows) => `<nav>${'<p>Chapter</p>'.repeat(99)}</nav>${rows}`, 'body{padding-left:300px}nav{position:fixed;left:0;top:0;bottom:0;width:300px;overflow-y:auto;background:#eee}'),
   // As in a component of its own, whose inside is nobody's business.
   component: `<!doctype html><title>Rows</title><style>body{margin:0}</style><my-app></my-app><script>document.querySelector('my-app').attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(rowsPage(ROWS, 64, messenger, MESSENGER.replaceAll('body', '.app')).replace(/^.*?<style>/s, '<style>').replace('<body>', '<div class="app">'))};</script>`,
   // A list of rooms beside the messages, a name in the lower corner, and a field to write in that lies over the end of the messages.
