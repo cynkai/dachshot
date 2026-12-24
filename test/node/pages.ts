@@ -71,6 +71,7 @@ export const PAGES: Record<string, string> = {
   late: rowsPage(ROWS, 64, (rows) => `<img src="/picture.svg" alt="" style="display:block">${rows}`),
   banner: rowsPage(ROWS, 64, (rows) => `${rows}<aside>We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px;transition:all 1s}'),
   short: rowsPage(3),
+  gate: rowsPage(3),
   // Without this, a phone shows it as small as a computer would.
   wide: rowsPage(ROWS).replace(/<meta name="viewport"[^>]*>/, ''),
 };
@@ -82,6 +83,8 @@ export async function servePages(): Promise<{ address: (name: string) => string;
     if (name === 'silence') return;
     // Only somebody who is signed in gets to see it.
     if (name === 'members' && request.headers.cookie !== 'session=a=b') return answer.writeHead(403).end('Sign in');
+    // Looks at everybody first, and shows the page after that.
+    if (name === 'gate' && !request.headers.cookie) return answer.writeHead(403, { 'content-type': 'text/html' }).end('One moment<script>document.cookie = "seen=yes"; location.reload();</script>');
     if (name === 'slow') setTimeout(() => answer.end('There'), 500);
     else if (name === 'picture.svg') setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), 700);
     else answer.setHeader('content-type', 'text/html').writeHead(PAGES[name] ? 200 : 404).end(PAGES[name]);

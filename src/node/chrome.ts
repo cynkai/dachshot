@@ -146,6 +146,8 @@ export class Chrome {
 /** One page in it. */
 export class Tab implements OpenPage {
   readonly traffic = new Traffic();
+  /** What the site has answered to the request for the page itself. A page that checks somebody first can load the right one later on. */
+  status?: number;
   private readonly chrome: Chrome;
   private readonly session: string;
   private isRead = false;
@@ -157,6 +159,7 @@ export class Tab implements OpenPage {
     chrome.listen((method, params) => {
       if (method === 'Page.domContentEventFired') this.isRead = true;
       if (method === 'Page.loadEventFired') this.isLoaded = true;
+      if (method === 'Network.responseReceived' && params.type === 'Document' && params.frameId === frame) this.status = params.response.status || undefined;
       // Nobody says here when something has come for a worker, or a page inside of the page.
       const isMissed = !params.loaderId || (params.type === 'Document' && params.frameId !== frame);
       if (method === 'Network.requestWillBeSent' && !isMissed) this.traffic.begin(params.requestId, params.type ?? '');

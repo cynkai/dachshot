@@ -119,6 +119,8 @@ export class LongImage {
   readonly joins: Join[];
   /** Whether nothing is missing, and nothing needs a look. */
   readonly isCertain: boolean;
+  /** For an address, what the site has answered. From 400 on, the picture shows something else than the page. */
+  status?: number;
   private readonly engine: Engine;
   private readonly doc: Doc;
   private readonly profile: Uint8Array | null;

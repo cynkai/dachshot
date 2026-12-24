@@ -59,7 +59,9 @@ export async function capturePage(page: string | URL | OpenPage, options: PageOp
   try {
     const tab = await chrome.open({ width: width ?? usual.width, height: height ?? usual.height, scale: scale ?? usual.scale, phone, dark });
     await tab.go(String(page), cookies);
-    return await photograph(tab, tab.traffic, rest);
+    const long = await photograph(tab, tab.traffic, rest);
+    long.status = tab.status;
+    return long;
   } finally {
     await chrome.stop();
   }

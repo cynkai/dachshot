@@ -84,6 +84,7 @@ console.log(chat.isCertain, chat.joins);
 ## 못 하는 것
 
 - 대신 로그인하기. 이미 열어 둔 페이지나 쿠키를 넘겨주세요.
+- 로봇인지 확인하는 화면을 통과하기. 창 없는 브라우저를 모두 돌려보내는 사이트가 있고, 그럴 때는 알려 드립니다. 그 페이지를 직접 열고 [브라우저에서](https://cynkai.github.io/dachshot/ko/) 그 창을 캡처하세요.
 - 한 페이지의 두 부분을 한꺼번에 스크롤하기. 가장 큰 부분을 찍고, `--scroller`로 다른 부분을 고를 수 있습니다.
 - 터미널에서 iPhone 앱을 스크롤하기. iPhone에서 스크린샷이나 화면 녹화를 만들어 브라우저에서 이으세요.
 - 모든 기기에서 된다고 장담하기. Linux와 macOS, Chromium과 Firefox와 WebKit, Android 15 에뮬레이터에서 시험했습니다. 실제 휴대폰은 아직 많이 써 보지 못했고 Windows는 써 보지 못했습니다. 잘못되면 [알려 주세요](https://github.com/cynkai/dachshot/issues/new/choose).

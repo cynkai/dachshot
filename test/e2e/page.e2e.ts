@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,9 +117,32 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     await expect(capturePage(address('plain'), { signal: AbortSignal.abort() })).rejects.toThrow('aborted');
   });
 
-  it('gets in where only members do', async () => {
+  it('gets in where only members do, and says so if it is not let in', async () => {
     const long = await capturePage(address('members'), { cookies: { session: 'a=b' } });
     expect(rowsOn(readPng(await long.png()))).toHaveLength(20);
+    expect(long.status).toBe(200);
+    expect((await capturePage(address('members'))).status).toBe(403);
+    const gate = await capturePage(address('gate'));
+    expect(rowsOn(readPng(await gate.png()))).toHaveLength(3);
+    expect(gate.status).toBe(200);
+  });
+
+  it('is not mixed up with what a site shows instead of it', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'dachshot-refused-'));
+    const dachshot = (name: string, ...options: string[]): Promise<{ code: number; out: string }> =>
+      new Promise((done) => {
+        execFile(process.execPath, ['src/node/cli.ts', address(name), '-o', join(folder, `${name}.png`), ...options], (error, out) => done({ code: error ? Number(error.code) : 0, out }));
+      });
+    try {
+      const [members, nothing, short] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('short', '--json', '--strict')]);
+      expect(members.code).toBe(2);
+      expect(members.out).toMatch(/from 1 screenshot\nThe site answered with 403, so this may be something else than the page\. .*https:\/\/cynkai\.github\.io\/dachshot\/\n$/);
+      expect([nothing.code, JSON.parse(nothing.out)]).toEqual([0, expect.objectContaining({ status: 404, certain: false })]);
+      expect(short.code).toBe(0);
+      expect(JSON.parse(short.out)).not.toHaveProperty('status');
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 });
 

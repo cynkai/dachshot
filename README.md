@@ -84,6 +84,7 @@ A wrong join that looks right is worse than none. So a join is only called certa
 ## What it cannot do
 
 - Sign in for you. Hand over a page that is open already, or a cookie.
+- Get past a check for robots. Some sites turn away every browser without a window, and then you are told so. Open the page yourself, and capture its window [in your browser](https://cynkai.github.io/dachshot/).
 - Scroll two parts of a page at once. It takes the largest one, or the one that you name with `--scroller`.
 - Scroll through an app on an iPhone from your terminal. Take screenshots or record the screen there, and join them in your browser.
 - Promise that it works on your device. It is tested on Linux and macOS, in Chromium, Firefox and WebKit, and on an emulator with Android 15, but not on many real phones yet, nor on Windows. If something goes wrong, [please say so](https://github.com/cynkai/dachshot/issues/new/choose).

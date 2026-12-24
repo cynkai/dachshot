@@ -27,7 +27,7 @@ What comes out
       --a4               a PDF with sheets of paper instead of one long page
       --no-marks         do not mark where something is missing
       --json             say what happened as JSON
-      --strict           fail if anything is missing or unclear
+      --strict           fail if anything is missing or unclear, or if a site shows no page
 
 Web pages
       --phone            as a phone shows it
@@ -113,8 +113,11 @@ async function run(args: string[]): Promise<number> {
   const { names, long, isCut } = taken;
   if (values.json) tell(JSON.stringify(report(files, names, long, isCut), null, 2));
   else tell(describe(files, names, long, isCut).join('\n'));
-  return values.strict && (!long.isCertain || isCut) ? 2 : 0;
+  return values.strict && (!long.isCertain || isCut || isRefused(long)) ? 2 : 0;
 }
+
+/** Whether the site did not hand out the page. The picture shows what came instead of it. */
+const isRefused = ({ status = 200 }: LongImage): boolean => status >= 400;
 
 interface Taken {
   /** What to call the screenshots. */
@@ -225,7 +228,8 @@ function report(files: string[], names: string[], long: LongImage, isCut: boolea
     width,
     height,
     direction,
-    certain: isCertain,
+    certain: isCertain && !isRefused(long),
+    ...(isRefused(long) && { status: long.status }),
     ...(isCut && { goesOn: true }),
     order: order.map((k) => names[k]),
     ...(leftOut.length > 0 && { leftOut: leftOut.map((k) => names[k]) }),
@@ -239,6 +243,7 @@ function describe(files: string[], names: string[], long: LongImage, isCut: bool
   const name = (k: number): string => basename(names[k]);
   const where = files.length > 1 ? `${files[0]} to ${basename(files.at(-1)!)}` : files[0];
   const lines = [`${where}  ${count(width)} x ${count(height)}, from ${order.length} screenshot${order.length === 1 ? '' : 's'}${long.isCertain && order.length > 1 ? '. Every join is certain' : ''}`];
+  if (isRefused(long)) lines.push(`The site answered with ${long.status}, so this may be something else than the page.${long.status === 404 ? '' : ` Some want you to sign in, or turn away browsers without a window. In your own, you can still capture it: ${PAGE}`}`);
   if (long.isApart) lines.push('None of them continues another one, so they are below each other as they came.');
   else for (const { upper, lower, at, state, missing } of joins.filter((join: Join) => join.state !== 'certain')) {
     const spot = `${name(upper)} and ${name(lower)}, at ${long.direction === 'down' ? 'row' : 'column'} ${count(at)}`;

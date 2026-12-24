@@ -47,6 +47,11 @@ export interface LongImage {
   readonly isCertain: boolean;
   /** Whether no screenshot continues another one. */
   readonly isApart: boolean;
+  /**
+   * What the site has answered, if an address was given: 200, or 404 if there is no such page. With 403, it often
+   * shows a check for robots instead. Some sites do that to every browser without a window.
+   */
+  readonly status?: number;
   png(): Promise<Uint8Array>;
   /** Smaller than a PNG if there are photos in it. The format ends at 65,535 rows. */
   jpeg(): Promise<Uint8Array>;
