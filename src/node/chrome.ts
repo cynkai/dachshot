@@ -11,6 +11,8 @@ const LOAD = 30_000;
 const STUCK = 3000;
 /** Milliseconds in which nothing may come in any more before a page counts as loaded. */
 const QUIET = 400;
+/** Milliseconds in which an answer has to come. A site can be silent, and a page so busy that it never gets to anything else. */
+const PATIENCE = 60_000;
 
 /** Finds Chrome, or another browser of its kind. Those that belong to tests come last. */
 export function findChrome(env = process.env): string {
@@ -57,6 +59,13 @@ export function downloaded(env: NodeJS.ProcessEnv): string | undefined {
 
 export type Answer = Record<string, any>;
 
+/** Something that was asked, and that has no answer yet. */
+interface Question {
+  resolve(answer: Answer): void;
+  reject(error: Error): void;
+  timer: NodeJS.Timeout;
+}
+
 /** What a page looks like: its size, how many pixels of the picture each of its own has, and who seems to look at it. */
 export interface Look {
   width: number;
@@ -70,7 +79,7 @@ export interface Look {
 export class Chrome {
   private readonly process: ChildProcess;
   private readonly folder: string;
-  private readonly waiting = new Map<number, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>();
+  private readonly waiting = new Map<number, Question>();
   private readonly listeners = new Set<(method: string, params: Answer) => void>();
   private last = 0;
   private said = '';
@@ -99,22 +108,31 @@ export class Chrome {
 
   private take({ id, result, error, method, params }: Answer): void {
     if (id === undefined) for (const listener of this.listeners) listener(method, params);
-    else if (error) this.waiting.get(id)?.reject(new Error(error.message));
-    else this.waiting.get(id)?.resolve(result);
-    this.waiting.delete(id);
+    else if (error) this.end(id)?.reject(new Error(error.message));
+    else this.end(id)?.resolve(result);
   }
 
   private quit(why: string): void {
     this.hasQuit = true;
-    for (const { reject } of this.waiting.values()) reject(new Error(`Chrome has quit. ${why}`.trim()));
-    this.waiting.clear();
+    for (const id of [...this.waiting.keys()]) this.end(id)!.reject(new Error(`Chrome has quit. ${why}`.trim()));
   }
 
-  send(method: string, params: Answer = {}, session?: string): Promise<Answer> {
+  private end(id: number): Question | undefined {
+    const question = this.waiting.get(id);
+    clearTimeout(question?.timer);
+    this.waiting.delete(id);
+    return question;
+  }
+
+  /** `late` is what it means if there is no answer. */
+  send(method: string, params: Answer = {}, session?: string, late = 'The page has not answered for a minute'): Promise<Answer> {
     if (this.hasQuit) return Promise.reject(new Error('Chrome has quit'));
     const id = ++this.last;
     (this.process.stdio[3] as Writable).write(`${JSON.stringify({ id, method, params, ...(session && { sessionId: session }) })}\0`);
-    return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.end(id)?.reject(new Error(late)), PATIENCE);
+      this.waiting.set(id, { resolve, reject, timer });
+    });
   }
 
   listen(listener: (method: string, params: Answer) => void): void {
@@ -148,6 +166,10 @@ export class Tab implements OpenPage {
   readonly traffic = new Traffic();
   /** What the site has answered to the request for the page itself. A page that checks somebody first can load the right one later on. */
   status?: number;
+  /** What the page has said in a box that somebody has to close. Often it says there why it goes on to another one, so the first one counts. */
+  message?: string;
+  /** How many pages were here. Some go on to another one by themselves. */
+  visits = 0;
   private readonly chrome: Chrome;
   private readonly session: string;
   private isRead = false;
@@ -157,6 +179,15 @@ export class Tab implements OpenPage {
     this.chrome = chrome;
     this.session = session;
     chrome.listen((method, params) => {
+      if (method === 'Page.frameNavigated' && !params.frame.parentId) {
+        this.visits++;
+        this.isRead = this.isLoaded = false;
+      }
+      if (method === 'Page.javascriptDialogOpening') {
+        this.message ??= params.message;
+        // Until then, everything on the page stands still. Nobody has said yes to anything, except that it may be left.
+        this.send('Page.handleJavaScriptDialog', { accept: params.type === 'beforeunload' }).catch(() => {});
+      }
       if (method === 'Page.domContentEventFired') this.isRead = true;
       if (method === 'Page.loadEventFired') this.isLoaded = true;
       if (method === 'Network.responseReceived' && params.type === 'Document' && params.frameId === frame) this.status = params.response.status || undefined;
@@ -167,8 +198,8 @@ export class Tab implements OpenPage {
     });
   }
 
-  private send(method: string, params: Answer = {}): Promise<Answer> {
-    return this.chrome.send(method, params, this.session);
+  private send(method: string, params: Answer = {}, late?: string): Promise<Answer> {
+    return this.chrome.send(method, params, this.session, late);
   }
 
   async dress({ width, height, scale, phone, dark }: Look, agent: string): Promise<void> {
@@ -185,14 +216,24 @@ export class Tab implements OpenPage {
   async go(address: string, cookies: Record<string, string> = {}): Promise<void> {
     const own = Object.entries(cookies).map(([name, value]) => ({ name, value, url: address }));
     if (own.length > 0) await this.send('Network.setCookies', { cookies: own });
-    this.isRead = this.isLoaded = false;
-    const { errorText } = await this.send('Page.navigate', { url: address });
+    const { errorText } = await this.send('Page.navigate', { url: address }, `${address} has not answered for a minute`);
+    if (errorText === 'net::ERR_ABORTED') throw new Error(`There is no page at ${address}. It may be a file to download`);
     if (errorText) throw new Error(`${address} could not be opened: ${errorText}`);
+  }
+
+  /** Waits until everything on the page is there. */
+  async arrive(): Promise<void> {
     const start = Date.now();
     while (!this.isLoaded && !(this.isRead && Date.now() - this.traffic.last > STUCK) && Date.now() - start < LOAD) await sleep(50);
     // As long as anything is missing, this says that fonts are, too.
     await this.evaluate('Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 2000))]).then(() => {})');
     await this.traffic.rest(QUIET);
+  }
+
+  /** Whether there is another page by now. What is asked of the one before fails, and that can be known a moment earlier. */
+  async hasLeft(visits: number): Promise<boolean> {
+    for (let k = 0; k < 10 && this.visits === visits; k++) await sleep(50);
+    return this.visits !== visits;
   }
 
   async evaluate(script: string): Promise<unknown> {

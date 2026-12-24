@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { downloaded, findChrome } from '../../src/node/chrome.ts';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Chrome, downloaded, findChrome } from '../../src/node/chrome.ts';
 
 let folder: string;
 beforeEach(() => {
@@ -17,6 +17,23 @@ function put(name: string): string {
   return file;
 }
 const find = (): string | undefined => downloaded({ PLAYWRIGHT_BROWSERS_PATH: join(folder, 'playwright'), PUPPETEER_CACHE_DIR: join(folder, 'puppeteer') });
+
+test('nobody waits forever for a page that does not answer', async () => {
+  const silent = join(folder, 'silent');
+  writeFileSync(silent, '#!/bin/sh\nexec sleep 100', { mode: 0o755 });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const chrome = new Chrome(silent);
+  try {
+    const answers = Promise.allSettled([chrome.send('Runtime.evaluate'), chrome.send('Page.navigate', {}, undefined, 'It has not answered')]);
+    vi.advanceTimersByTime(60_000);
+    expect((await answers).map((answer) => answer.status === 'rejected' && answer.reason.message)).toEqual(['The page has not answered for a minute', 'It has not answered']);
+  } finally {
+    const stopped = chrome.stop();
+    vi.advanceTimersByTime(3000);
+    await stopped;
+    vi.useRealTimers();
+  }
+});
 
 describe('a browser', () => {
   test('is where somebody says', () => {

@@ -55,6 +55,13 @@ function somewhere(name: string): { path: string; run: (command: string) => Prom
 
 const rowsIn = (path: string, files: string[]): number[] => files.flatMap((file) => rowsOn(readPng(readFileSync(join(path, file)))).map(({ row }) => row));
 
+// All other tests have a Chrome that was made for tests. This one can open something in a window that waits for somebody.
+it.each<[string, number]>([['prints', ROWS], ['locked', 3], ['leaves', 3]])('the Chrome of this computer does not wait for anybody: %s', async (name, count) => {
+  const { path, run } = somewhere(name);
+  await run(`node ${join(process.cwd(), 'dist-npm/cli.js')} ${address(name)} -o page.png`);
+  expect(rowsIn(path, ['page.png'])).toHaveLength(count);
+});
+
 describe.concurrent('what we say about installing it is true', () => {
   it.each(['README.md', 'README.ko.md'])('in %s', async (file) => {
     const { path, run } = somewhere(file);

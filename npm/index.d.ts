@@ -52,6 +52,8 @@ export interface LongImage {
    * shows a check for robots instead. Some sites do that to every browser without a window.
    */
   readonly status?: number;
+  /** What the page has said in a box that somebody would have had to close, if an address was given: that there is no such post, or that it is for members only. */
+  readonly message?: string;
   /** For a web page: the address of one from another site that takes up most of it. That could not be scrolled. Capture it by itself to get all of it. */
   readonly frame?: string;
   png(): Promise<Uint8Array>;

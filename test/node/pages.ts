@@ -102,6 +102,12 @@ section{flex:1;position:relative;display:flex;flex-direction:column}header{heigh
   foreign: '<!doctype html><title>Rows</title><style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:100%;height:100vh}</style><iframe sandbox src="/plain"></iframe>',
   short: rowsPage(3),
   gate: rowsPage(3),
+  // Opens something that waits for somebody.
+  locked: rowsPage(3),
+  prints: rowsPage(ROWS, 64, (rows) => `${rows}<script>onload = () => print()</script>`),
+  // Goes on to another one after a moment, or comes again and again.
+  leaves: rowsPage(ROWS, 64, (rows) => `${rows}<script>alert('For members\\nonly \\x1b[31m'); if (!confirm('Really?')) setTimeout(() => location.replace('/short'), 700);</script>`),
+  circle: rowsPage(ROWS, 64, (rows) => `${rows}<script>setTimeout(() => location.reload(), 600);</script>`),
   // Without this, a phone shows it as small as a computer would.
   wide: rowsPage(ROWS).replace(/<meta name="viewport"[^>]*>/, ''),
 };
@@ -115,6 +121,8 @@ export async function servePages(): Promise<{ address: (name: string) => string;
     if (name === 'members' && request.headers.cookie !== 'session=a=b') return answer.writeHead(403).end('Sign in');
     // Looks at everybody first, and shows the page after that.
     if (name === 'gate' && !request.headers.cookie) return answer.writeHead(403, { 'content-type': 'text/html' }).end('One moment<script>document.cookie = "seen=yes"; location.reload();</script>');
+    if (name === 'locked') return answer.writeHead(401, { 'content-type': 'text/html', 'www-authenticate': 'Basic realm="Rows"' }).end(PAGES.locked);
+    if (name === 'file') return answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end('Something');
     if (name === 'slow') setTimeout(() => answer.end('There'), 500);
     else if (name === 'picture.svg') setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), 700);
     else answer.setHeader('content-type', 'text/html').writeHead(PAGES[name] ? 200 : 404).end(PAGES[name]);

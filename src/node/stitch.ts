@@ -121,6 +121,8 @@ export class LongImage {
   readonly isCertain: boolean;
   /** For an address, what the site has answered. From 400 on, the picture shows something else than the page. */
   status?: number;
+  /** For an address, what the page has said in a box that somebody would have had to close. */
+  message?: string;
   /** For a web page, the address of another one that takes up most of it, and that could not be scrolled. */
   frame?: string;
   private readonly engine: Engine;

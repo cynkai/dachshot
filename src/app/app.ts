@@ -795,7 +795,9 @@ export class App {
         h('div', { class: 'row start' }, button(t.justJoin, { onclick: () => void this.joinAsTheyAre() }), button(t.beside, { onclick: () => void this.turn(true) })),
       );
     } else if (gaps > 0) facts.push(h('button', { type: 'button', class: 'fact fact-gap', onclick: () => this.showJoin(open.find((k) => doc.joins[k].confidence === 'none')!) }, icon('gap'), h('span', {}, t.missing(gaps))));
-    if (doc.duplicates.length > 0) facts.push(h('p', { class: 'hint' }, t.duplicates(doc.duplicates.length)));
+    // Whoever has captured a window does not know which pictures were taken of it, and does not miss any.
+    const spare = doc.duplicates.filter((id) => !this.shots.get(id)?.landmark).length;
+    if (spare > 0) facts.push(h('p', { class: 'hint' }, t.duplicates(spare)));
     if (isEvened(doc)) facts.push(h('p', { class: 'hint' }, words(doc.turned).evened, ' ', button(t.showSides, { class: 'link', onclick: () => void this.change((now) => ({ ...now, trim: { ...now.trim, left: 0, right: 0 } })) })));
 
     return [

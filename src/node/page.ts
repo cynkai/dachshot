@@ -41,6 +41,8 @@ const PHONE = { width: 390, height: 844, scale: 3 };
 const STEP = 0.7;
 /** Milliseconds after which there may be more to a page that seemed to end on the first screen. */
 const LATE = 400;
+/** How many pages in a row can go on to the next one by themselves. */
+const VISITS = 5;
 
 /**
  * Takes a screenshot of a whole web page. For an address, that is done with the Chrome that is installed on this
@@ -61,9 +63,19 @@ export async function capturePage(page: string | URL | OpenPage, options: PageOp
   try {
     const tab = await chrome.open({ width: width ?? usual.width, height: height ?? usual.height, scale: scale ?? usual.scale, phone, dark });
     await tab.go(String(page), cookies);
-    const long = await photograph(tab, tab.traffic, rest);
-    long.status = tab.status;
-    return long;
+    for (let k = 1; ; k++) {
+      const { visits } = tab;
+      try {
+        await tab.arrive();
+        const long = await photograph(tab, tab.traffic, rest);
+        [long.status, long.message] = [tab.status, tab.message];
+        return long;
+      } catch (error) {
+        // Many a page goes on to another one after a moment, such as to one for signing in. Then that is the one to photograph.
+        if (!(await tab.hasLeft(visits))) throw error;
+        if (k === VISITS) throw new Error(`${page} goes on to another page again and again`, { cause: error });
+      }
+    }
   } finally {
     await chrome.stop();
   }

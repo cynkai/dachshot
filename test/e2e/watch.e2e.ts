@@ -50,14 +50,14 @@ const bringClock = (page: Page): Promise<void> =>
 /**
  * Makes the browser believe that somebody chooses a window. What is in that window is drawn here, and scrolled as told.
  * With `isOwn`, it is the window of the page itself: that is in it at first and at last, and in between the page is hidden.
- * The other tab takes a while until it is there.
+ * The other tab takes a while until it is there. `back` is when somebody comes back to the page once more in between.
  */
-async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
+async function pretend(page: Page, way: Way, isOwn = false, back = [0, 0]): Promise<void> {
   await bringClock(page);
   const long: Pixels = { width: WIDTH, height: chrome.top + content.height + chrome.bottom, data: screen(content, 0, chrome.top + content.height + chrome.bottom, chrome).data };
   const source = `data:image/png;base64,${(await png(long, '')).buffer.toString('base64')}`;
   await page.evaluate(
-    async ({ source, way, size: [width, height], bars, isOwn, stripes }) => {
+    async ({ source, way, size: [width, height], bars, isOwn, back, stripes }) => {
       const image = new Image();
       image.src = source;
       await image.decode();
@@ -97,7 +97,7 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         scene.stream = canvas.captureStream(30);
         const step = (): void => {
           const time = clock() - (isOwn ? 1 : 0);
-          const isAway = time > 0 && time < way[way.length - 1][0] + 1.2;
+          const isAway = time > 0 && time < way[way.length - 1][0] + 1.2 && !(time > back[0] && time < back[1]);
           const isHidden = isAway || (time > -0.7 && time <= 0);
           if (isOwn) Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden });
           if (isOwn && !isAway) drawOwn();
@@ -109,7 +109,7 @@ async function pretend(page: Page, way: Way, isOwn = false): Promise<void> {
         return scene.stream;
       };
     },
-    { source, way, size: [WIDTH, HEIGHT], bars: chrome, isOwn, stripes: STRIPES },
+    { source, way, size: [WIDTH, HEIGHT], bars: chrome, isOwn, back, stripes: STRIPES },
   );
 }
 
@@ -170,6 +170,17 @@ describe('capturing a window', () => {
     await page.waitForSelector('body[data-stage=ready]');
     expect(await page.textContent('.facts')).toBe('Every join is certain.');
     expect(await size(page)).toEqual([WIDTH, chrome.top + 1700 + VISIBLE + chrome.bottom]);
+  });
+
+  it('can be looked at in between, and says nothing about what it has seen twice', async () => {
+    const page = await open();
+    await pretend(page, [[0, 200], [0.6, 520], [2.8, 940]], true, [1.6, 2.4]);
+    await page.getByRole('button', { name: 'Capture a window' }).click();
+    await scrolled(page);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.waitForSelector('body[data-stage=ready]');
+    expect(await page.textContent('.facts')).toBe('Every join is certain.');
+    expect(await size(page)).toEqual([WIDTH, chrome.top + 740 + VISIBLE + chrome.bottom]);
   });
 
   it.each([

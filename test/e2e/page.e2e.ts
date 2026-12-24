@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -141,6 +141,8 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect([long.order.length, counts]).toEqual([3, [1, 2, 3]]);
     await expect(capturePage(address('plain'), { scroller: '#nothing' })).rejects.toThrow('Nothing on the page fits #nothing');
     await expect(capturePage('http://127.0.0.1:9/')).rejects.toThrow('could not be opened');
+    await expect(capturePage(address('file'))).rejects.toThrow(`There is no page at ${address('file')}`);
+    await expect(capturePage(address('circle'))).rejects.toThrow('goes on to another page again and again');
     await expect(capturePage(address('plain'), { signal: AbortSignal.abort() })).rejects.toThrow('aborted');
   });
 
@@ -161,7 +163,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
         execFile(process.execPath, ['src/node/cli.ts', address(name), '-o', join(folder, `${name}.png`), ...options], (error, out) => done({ code: error ? Number(error.code) : 0, out }));
       });
     try {
-      const [members, nothing, short, foreign, frame] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('short', '--json', '--strict'), dachshot('foreign', '--strict'), dachshot('foreign', '--json')]);
+      const [members, nothing, short, foreign, frame, leaves] = await Promise.all([dachshot('members', '--strict'), dachshot('nothing', '--json'), dachshot('short', '--json', '--strict'), dachshot('foreign', '--strict'), dachshot('foreign', '--json'), dachshot('leaves')]);
       expect(members.code).toBe(2);
       expect(members.out).toMatch(/from 1 screenshot\nThe site answered with 403, so this may be something else than the page\. .*https:\/\/cynkai\.github\.io\/dachshot\/\n$/);
       expect([nothing.code, JSON.parse(nothing.out)]).toEqual([0, expect.objectContaining({ status: 404, certain: false })]);
@@ -170,6 +172,9 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
       expect(foreign.code).toBe(2);
       expect(foreign.out).toContain(`This gets all of it: dachshot ${address('plain')}`);
       expect(JSON.parse(frame.out)).toMatchObject({ certain: false, frame: address('plain') });
+      // What it says is told, but cannot do anything to a terminal.
+      expect(leaves.out).toMatch(/from 1 screenshot\nThe page said: "For members only \\u001b\[31m"\n$/);
+      expect(rowsOn(readPng(readFileSync(join(folder, 'leaves.png'))))).toHaveLength(3);
     } finally {
       rmSync(folder, { recursive: true });
     }

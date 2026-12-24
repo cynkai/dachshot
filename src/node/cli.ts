@@ -232,6 +232,7 @@ function report(files: string[], names: string[], long: LongImage, isCut: boolea
     direction,
     certain: isAll(long),
     ...(isRefused(long) && { status: long.status }),
+    ...(long.message && { message: long.message }),
     ...(long.frame && { frame: long.frame }),
     ...(isCut && { goesOn: true }),
     order: order.map((k) => names[k]),
@@ -247,6 +248,8 @@ function describe(files: string[], names: string[], long: LongImage, isCut: bool
   const where = files.length > 1 ? `${files[0]} to ${basename(files.at(-1)!)}` : files[0];
   const lines = [`${where}  ${count(width)} x ${count(height)}, from ${order.length} screenshot${order.length === 1 ? '' : 's'}${long.isCertain && order.length > 1 ? '. Every join is certain' : ''}`];
   if (isRefused(long)) lines.push(`The site answered with ${long.status}, so this may be something else than the page.${long.status === 404 ? '' : ` Some want you to sign in, or turn away browsers without a window. In your own, you can still capture it: ${PAGE}`}`);
+  // In quotes like these, nothing that it says can do anything to a terminal.
+  if (long.message) lines.push(`The page said: ${JSON.stringify(long.message.replace(/\s+/g, ' ').trim())}`);
   if (long.frame) lines.push(`Most of this page is one from another site, and that cannot be scrolled from here. This gets all of it: dachshot ${long.frame}`);
   if (long.isApart) lines.push('None of them continues another one, so they are below each other as they came.');
   else for (const { upper, lower, at, state, missing } of joins.filter((join: Join) => join.state !== 'certain')) {
