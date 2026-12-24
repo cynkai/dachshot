@@ -6,16 +6,18 @@ Measured on test screens that played no part in the development:
 
 | | Phones | Computers and tablets | Scrolled to the side |
 |---|---|---|---|
-| Overlaps found, and joined to within a pixel or two | 1,022 of 1,042 | 198 of 200 | 310 of 335 |
-| The same after shuffling the screenshots | 1,019 of 1,042 | 197 of 200 | 310 of 335 |
-| The same after cutting them out by hand | 1,995 of 2,061 | 389 of 396 | |
-| Overlaps found on real web pages | 228 of 229 | 449 of 451 | |
-| Shuffled, with gaps, and with a scroll bar on every screenshot: sets in the right order | 27 of 27 | 198 of 198 | |
-| The same on real web pages | | 90 of 90 | |
+| Overlaps found, and joined to within a pixel or two | 1,023 of 1,040 | 198 of 198 | 304 of 310 |
+| The same after shuffling the screenshots | 1,021 of 1,040 | 198 of 198 | 304 of 310 |
+| The same with only two screenshots at a time | 1,020 of 1,040 | 197 of 198 | 300 of 310 |
+| The same after cutting them out by hand | 1,990 of 2,056 | 383 of 389 | |
+| Overlaps found on real web pages | 229 of 235 | 402 of 403 | |
+| Shuffled, with gaps, and with a scroll bar on every screenshot: sets in the right order | 54 of 54 | 392 of 396 | |
+| The same on real web pages | | 87 of 88 | |
 | Wrong joins that were called certain | **0** | **0** | **0** |
-| Joins that you would be asked to check | 194, of which 184 were right | 22, of which 20 were right | 41, all of them right |
-| What stays beside the page, or above and below it, shown only once | | 261 of 261 | 589 of 666 |
-| Windows captured while somebody scrolls: pictures joined to within a pixel or two | | 897 of 909 | |
+| Joins that you would be asked to check | 173, of which 163 were right | 41, all of them right | 46, of which 44 were right |
+| What stays beside the page, or above and below it, shown only once | | 276 of 276 | 567 of 642 |
+| Windows captured while somebody scrolls: pictures joined to within a pixel or two | | 580 of 589 | |
+| The same on pages that look alike again and again | | 218 of 226 | |
 | Handles of scroll bars found and painted over | | 609 of 621 | |
 | Everybody at once: profile pictures hidden | 5,447 of 5,447 | 4,623 of 4,623 | |
 | Everybody at once: names hidden, down to the last letter | 5,343 of 5,343 | 4,512 of 4,536 | |
@@ -29,17 +31,17 @@ Measured on test screens that played no part in the development:
 | Tapping one: identical names and pictures found | 2,276 of 2,283 | 1,632 of 1,634 | |
 | Tapping one: others hidden by mistake | 0 of 17,420 | 120 of 12,238 | |
 
-Most of this comes from generated screens: 480 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. For the third row, all of them were cut out twice, once around the content and once around the whole window, with every edge up to a dozen pixels of the page off each time.
+Most of this comes from generated screens: 480 sequences of chats, lists, articles, code, tables, manuals, calendars and boards, as PNG, as JPEG, and shrunk and compressed like in a messenger. A quarter of them has a gap. For the fourth row, all of them were cut out twice, once around the content and once around the whole window, with every edge up to a dozen pixels of the page off each time.
 
-The sets with a scroll bar are drawn as well, with three to six screenshots each, on windows of six sizes and on two phones, and with seven looks of scroll bars. They are mixed up, and 125 of the 793 neighbours do not overlap. On three of the eleven pages hardly anything changes from line to line: a log, a ledger, and a list in which only a tick tells one line from another. Without the scroll bar, only 125 of the 225 sets would be in the right order. 783 neighbours are joined at the right place, or kept apart with a gap where one is. The other 10 are nearly all on those three pages, and Dachshot asks to look at each of them. The real web pages get a scroll bar like the one on Windows. Without it, 42 of the 90 would be in the right order.
+The sets with a scroll bar are drawn as well, with three to six screenshots each, on windows of six sizes and on two phones, and with seven looks of scroll bars. They are mixed up, and 262 of the 1,566 neighbours do not overlap. On three of the eleven pages hardly anything changes from line to line: a log, a ledger, and a list in which only a tick tells one line from another. Without the scroll bar, only 278 of the 450 sets would be in the right order. 1,534 neighbours are joined at the right place, or kept apart with a gap where one is. Of the other 32, 27 are on those three pages, and none was called certain. The real web pages get a scroll bar like those on Windows and on a Mac. Without it, 46 of the 88 would be in the right order. The one that is not in order even with it is so long that the handle is a dot.
 
-The windows that are captured are drawn, too: 114 of them, from a small messenger to a whole screen. They are scrolled in six ways, and seen as by computers that get between nine and thirty pictures of them a second. In two out of three, letters have coloured edges, as Windows and Linux draw them. With a wheel, a touchpad or Page Down, also back and forth, not a row was lost. Pulling at the scroll bar can skip more than a screen at once, and that is missing afterwards. The other 12 are shown as a gap or as a join to check, and none of them as certain. The scroll bars come in seven looks, from Windows to a thin line above the content, beside short and long pages, at the very top and at the end, and next to headers that stay where they are. Of 190 windows with one, 166 were clean to the last pixel afterwards, and 168 windows without one stayed as they were. On a phone, the handle is gone soon after somebody has scrolled. If only one screenshot shows it, it is sometimes left there, because it could be a part of the page.
+The windows that are captured are drawn, too: 100 of them, from a small messenger to a whole screen. They are scrolled in six ways, and seen as by computers that get between nine and thirty pictures of them a second. A quarter of the computers has so much to do that it gets only one to four, and another quarter stops now and then for up to a second and a half. In two out of three, letters have coloured edges, as Windows and Linux draw them. Not a row that the computer got to see was lost, and the 17 pictures that did not find their place are shown as a gap or as a join to check. None of them was called certain. That is not a promise, though. In the 400 windows that were there during development, 8 joins are wrong without a warning. All of these are on pages with rooms or opening hours on which whole parts are the same down to the last letter, and on which a scroll bar does not stay in sight. In 16 of those windows, some rows are missing. And whoever moves on by more than a screen at once, by pulling at the scroll bar or while the computer is busy, skips a part of the page. The scroll bars come in seven looks, from Windows to a thin line above the content, beside short and long pages, at the very top and at the end, and next to headers that stay where they are. Of 190 windows with one, 166 were clean to the last pixel afterwards, and 168 windows without one stayed as they were. On a phone, the handle is gone soon after somebody has scrolled. If only one screenshot shows it, it is sometimes left there, because it could be a part of the page.
 
 The chats in which everybody is hidden at once, 500 of them, are drawn after the looks of ten apps, and those looks were also there during development. The five other kinds were drawn when the search for names was finished, and nothing was adjusted to them: comments, a chat at work, a dark one, a forum, and one with a photo as wallpaper. Of the 24 names missed on computers, 22 are in a single chat that a messenger had shrunk until they were six pixels high, and so are all of the messages hidden by mistake. The names that are tapped look alike on purpose. On a computer, letters have fewer pixels, so they are mixed up more often there.
 
 The real discussions are forums, comments, reviews and open chats on sixteen public websites, and nobody had looked at them before. This is where hiding everybody still has gaps. Of the 78 pictures it missed, 35 were smaller than 24 pixels of the page, 16 were in a bar or a column that does not scroll, and 7 belonged to somebody who was alone on the screenshot. Names in quotes and in what somebody says count as missed, too.
 
-The real pages are public websites, about thirty of them as a phone shows them and forty as a computer and a tablet do, each photographed twice. On some of them a dialog about cookies covers everything that two screenshots have in common. Dachshot shows a gap there, and those are not counted.
+The real pages are public websites, about thirty of them as a phone shows them and forty as a computer and a tablet do, each photographed twice. On some of them a dialog about cookies covers everything that two screenshots have in common. Dachshot shows a gap there, and those are not counted. Of the seven overlaps that it missed, four are on a page that was photographed before its pictures were there, so that there was nothing but grey boxes to compare.
 
 Real chats will be a little messier. Every change is tested in Chromium, Firefox and WebKit, and captures tabs and windows with a real Chrome on Linux, at 100 and at 125 percent. Safari has been tried on a Mac and on simulated iPhones: with iOS 27, photos and a screen recording went from the photo library to one long picture and back into the library, and with iOS 26, the recording was joined as well. But Dachshot has not been tried on a wide range of phones yet, nor on Windows. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 

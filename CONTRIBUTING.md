@@ -54,6 +54,7 @@ If you change `src/core`, measure before and after:
 ```sh
 npm run bench               # draws 240 sequences the first time, then measures joins, in order and shuffled
 node bench/run.ts dev docs  # only the sequences whose name contains a word
+node bench/run.ts dev '' pairs    # only two screenshots at a time, which is what many people have. A set of more can hide a fault
 node bench/many.ts          # thirty screenshots of one page at a time
 node bench/hand.ts          # the same screenshots, cut out by hand. `window` cuts around the whole window, and `shuffled` mixes them
 node bench/hide.ts 1 60     # tapping one name or profile picture. Add `wide` for computers and tablets

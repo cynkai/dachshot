@@ -1,6 +1,7 @@
 /**
- * Whole-sequence accuracy: node bench/run.ts [split] [filter] [shuffled]
- * Sequences come in the order in which they were taken, except for those with a gap. `shuffled` mixes all of them.
+ * Whole-sequence accuracy: node bench/run.ts [split] [filter] [shuffled] [pairs]
+ * Sequences come in the order in which they were taken, except for those with a gap. `shuffled` mixes all of them,
+ * and with `pairs`, there are never more than two neighbours at a time. Give '' for a filter that leaves out nothing.
  */
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { isApart } from '../src/app/model.ts';
@@ -11,6 +12,9 @@ import { loadSequence, sequences, turned } from './load.ts';
 import { sharedRows } from './render.ts';
 import { runPool } from './pool.ts';
 import { ACROSS, BESIDE, rng } from './screens.ts';
+
+/** Rows by which two screenshots of the same place can be apart. */
+const SAME = 4;
 
 interface JoinResult {
   /** Rows of scrolled content that the two neighbours really share. Zero or less means a gap. */
@@ -38,8 +42,18 @@ interface Result {
   ms: number;
 }
 
-function evaluate(dir: string): Result {
-  const { truth, images: upright } = loadSequence(dir);
+type Sequence = ReturnType<typeof loadSequence>;
+
+/** Every two neighbours, as if nobody had taken more than those. */
+function inPairs({ truth, images }: Sequence): Sequence[] {
+  const sorted = [...images.keys()].sort((a, b) => truth.positions[a] - truth.positions[b]);
+  return sorted.slice(1).map((lower, k) => {
+    const both = <T>(list: T[]): T[] => [list[sorted[k]], list[lower]];
+    return { truth: { ...truth, positions: both(truth.positions), tops: truth.tops && both(truth.tops), bottoms: truth.bottoms && both(truth.bottoms) }, images: both(images) };
+  });
+}
+
+function evaluate(dir: string, { truth, images: upright }: Sequence): Result {
   const images = truth.turned ? upright.map(turned) : upright;
   if (process.env.SHUFFLED) {
     const r = rng(truth.seed * 613 + truth.scenario.length);
@@ -65,9 +79,11 @@ function evaluate(dir: string): Result {
     const right = j.confidence === 'none' ? shared < 24 : Math.abs(j.offset - real) <= tolerance;
     return { shared, right, confidence: j.confidence, note: `${j.upper}>${j.lower} real ${real.toFixed(1)} got ${j.confidence === 'none' ? 'gap' : j.offset} (${j.confidence}), shares ${shared}` };
   });
-  const sorted = [...images.keys()].sort((a, b) => truth.positions[a] - truth.positions[b]);
+  // At the end of a page, the same can be on two screenshots. One of them is left out then, whichever it is.
+  const isSame = (a: number, b: number): boolean => Math.abs(truth.positions[a] - truth.positions[b]) < SAME;
+  const sorted = [...images.keys()].sort((a, b) => truth.positions[a] - truth.positions[b]).filter((i, k, all) => k === 0 || !isSame(all[k - 1], i));
   const pairs = sorted.slice(1).map((lower, k) => ({ upper: sorted[k], lower, real: truth.positions[lower] - truth.positions[sorted[k]] })).filter((p) => sharedRows(truth, p.upper, p.lower) >= 24);
-  const isFound = (p: (typeof pairs)[number]): boolean => layout.joins.some((j) => j.confidence !== 'none' && j.upper === p.upper && j.lower === p.lower && Math.abs(j.offset - p.real) <= tolerance);
+  const isFound = (p: (typeof pairs)[number]): boolean => layout.joins.some((j) => j.confidence !== 'none' && isSame(j.upper, p.upper) && isSame(j.lower, p.lower) && Math.abs(j.offset - (truth.positions[j.lower] - truth.positions[j.upper])) <= tolerance);
   const large = pairs.filter((p) => sharedRows(truth, p.upper, p.lower) >= truth.height * 0.1);
   // Order is only knowable inside a run of overlapping images.
   const orderRight = layout.joins.every((j) => j.confidence === 'none' || truth.positions[j.lower] >= truth.positions[j.upper]);
@@ -88,10 +104,11 @@ function evaluate(dir: string): Result {
 }
 
 if (isMainThread) {
-  const [split = 'dev', filter = '', order] = process.argv.slice(2);
-  if (order === 'shuffled') process.env.SHUFFLED = '1';
+  const [split = 'dev', filter = '', ...options] = process.argv.slice(2);
+  if (options.includes('shuffled')) process.env.SHUFFLED = '1';
+  if (options.includes('pairs')) process.env.PAIRS = '1';
   const started = Date.now();
-  const results = await runPool<string, Result>(import.meta.filename, sequences(split, filter));
+  const results = (await runPool<string, Result[]>(import.meta.filename, sequences(split, filter))).flat();
   const line = (name: string, group: Result[]): void => {
     const joins = group.flatMap((r) => r.joins);
     const right = joins.filter((j) => j.right).length;
@@ -118,5 +135,8 @@ if (isMainThread) {
   console.log(`${ms[ms.length >> 1].toFixed(0)} ms per image (median); ${((Date.now() - started) / 1000).toFixed(1)}s in total`);
   for (const r of results) for (const j of r.joins) if (!j.right) console.log(`  ${r.key} [${r.treatment}] ${j.note}`);
 } else {
-  parentPort!.on('message', (dir: string) => parentPort!.postMessage(evaluate(dir)));
+  parentPort!.on('message', (dir: string) => {
+    const sequence = loadSequence(dir);
+    parentPort!.postMessage((process.env.PAIRS ? inPairs(sequence) : [sequence]).map((one) => evaluate(dir, one)));
+  });
 }

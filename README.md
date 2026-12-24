@@ -77,7 +77,7 @@ console.log(chat.isCertain, chat.joins);
 
 ## It tells you when it is not sure
 
-A wrong join that looks right is worse than none. So a join is only called certain if nothing else fits as well, and you are asked to look at the others. On test screens that played no part in the development, screenshots overlapped in 1,577 places. Dachshot joined 1,530 of them to within a pixel or two. Of the others, it called **not one** certain.
+A wrong join that looks right is worse than none. So a join is only called certain if nothing else fits as well, and you are asked to look at the others. On test screens that played no part in the development, screenshots overlapped in 1,548 places. Dachshot joined 1,525 of them to within a pixel or two. Of the others, it called **not one** certain.
 
 [How that was measured](docs/en/reliability.md) · [How it works](docs/en/how-it-works.md)
 
