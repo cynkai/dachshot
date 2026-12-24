@@ -4,7 +4,10 @@ import type { Strip } from './types.ts';
 /** How the thumb of a scroll bar has moved from one screen to the next, in rows. */
 export interface Pull {
   by: number;
-  /** How long the thumb is, if all of it can be seen. It takes as much of its track as the screen shows of the page. */
+  /**
+   * How long the thumb is, if all of it can be seen. It takes as much of its track as the screen shows of the page. That is
+   * not so if something is written to the right of it: the mark in a table of contents goes down with the page, but further.
+   */
   long: number | null;
 }
 
@@ -27,6 +30,9 @@ const NEAR = 4;
 /** Part of the width after which there can be a scroll bar, and how wide it can be. */
 const TRACKS = 0.65;
 const WIDEST = 0.06;
+/** Part of the width that its track can take to the right of it, and part of the rows on which something is written after that, at least. */
+const BESIDE = 0.015;
+const WRITTEN = 0.02;
 /** Rows by which something can be off that goes along with the page. */
 const ALONG = 2;
 /** How many times further than expected it has to move to say something else than the page, with how many rows more of its length and how many rows on top. */
@@ -52,7 +58,7 @@ interface Mark {
 export function pullBetween(a: Strip, b: Strip, by: number, area: Area): Pull | null {
   const { cols, rows } = a;
   let last = -1;
-  let best: (Pull & { step: number }) | null = null;
+  let best: Moved | null = null;
   for (let c = cols - 1; c >= cols * TRACKS && (last < 0 || c > last - NEAR); c--) {
     if (!hasChanged(a, b, c)) continue;
     if (last < 0) last = c;
@@ -60,13 +66,26 @@ export function pullBetween(a: Strip, b: Strip, by: number, area: Area): Pull | 
     const found = moved(a, b, c, [0, rows]) ?? moved(a, b, c, area);
     if (found && Math.abs(found.by + by) > ALONG && (!best || found.step > best.step)) best = found;
   }
-  return best && { by: best.by, long: best.long };
+  return best && { by: best.by, long: isLast(a, best.right, area) ? best.long : null };
 }
 
 /** Whether a scroll bar would have moved in another way if the page had moved by so many rows. */
 export function speaksAgainst(pull: Pull, by: number, [top, bottom]: Area): boolean {
   if (pull.by * by < 0) return Math.abs(pull.by) >= BACK;
   return pull.long !== null && Math.abs(pull.by) > (Math.abs(by) / (bottom - top)) * (pull.long + LONGER) * FARTHER + SLACK;
+}
+
+/** Whether nothing is written to the right of a column. */
+function isLast({ cols, data }: Strip, column: number, [top, bottom]: Area): boolean {
+  let count = 0;
+  for (let y = top + 1; y < bottom; y++) {
+    for (let c = column + 1 + Math.ceil(cols * BESIDE), i = y * cols + c; c < cols; c++, i++) {
+      if (Math.abs(data[i] - data[i - cols]) < CLEAR) continue;
+      count++;
+      break;
+    }
+  }
+  return count < (bottom - top) * WRITTEN;
 }
 
 function hasChanged(a: Strip, b: Strip, column: number): boolean {
@@ -78,7 +97,10 @@ function hasChanged(a: Strip, b: Strip, column: number): boolean {
   return false;
 }
 
-function moved(a: Strip, b: Strip, column: number, range: Area): (Pull & { step: number }) | null {
+/** What has moved, how much it stands out, and its last column. */
+type Moved = Pull & { step: number; right: number };
+
+function moved(a: Strip, b: Strip, column: number, range: Area): Moved | null {
   const old = markOn(a, column, range);
   const now = old && markOn(b, column, range);
   if (!old || !now || Math.sign(old.step) !== Math.sign(now.step) || Math.abs(old.level - now.level) > SHADE) return null;
@@ -94,7 +116,7 @@ function moved(a: Strip, b: Strip, column: number, range: Area): (Pull & { step:
   if (!isCut[0] && !isCut[1] && Math.abs(was - is) > UNEQUAL) return null;
   const by = isCut[0] ? now.to - old.to : isCut[1] ? now.from - old.from : (now.from + now.to - old.from - old.to) / 2;
   const isWhole = !isPart || [old, now].some(({ from, to }) => from > top + 1 && to < bottom - 1);
-  return by === 0 ? null : { by, long: isWhole ? Math.max(was, is) : null, step: Math.abs(old.step) };
+  return by === 0 ? null : { by, long: isWhole ? Math.max(was, is) : null, step: Math.abs(old.step), right: p[1] };
 }
 
 /** The columns on both sides at which it ends. */

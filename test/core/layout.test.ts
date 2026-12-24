@@ -423,12 +423,49 @@ describe('arranging screenshots', () => {
       expect(align([1800, 4600].map((y) => screen(text, y, HEIGHT, chrome))).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
     });
 
+    test('asks for a look if it goes the other way on the only two screenshots', () => {
+      // The second one ends with what the first one begins with. So it seems to belong above it, but the scroll bar has gone down.
+      const text = page(61, WIDTH - 16, 9000);
+      text.data.set(text.data.slice(2000 * text.width * 4, 2300 * text.width * 4), 4600 * text.width * 4);
+      const end = 4900 - VISIBLE;
+      expect(align([2000, end].map((y) => screen(text, y, HEIGHT, chrome))).arrange().joins.map((j) => j.confidence)).toEqual(['exact']);
+      for (const scrolls of [[2000, end], [end, 2000]]) expect(align(scrolls.map((y) => scrolled(text, y))).arrange().joins.map((j) => j.confidence)).not.toContain('exact');
+    });
+
     test('asks for a look where it says something else than somebody who has watched the page', () => {
       const text = page(61, WIDTH - 16, 9000);
       text.data.set(text.data.slice(2000 * text.width * 4, 2700 * text.width * 4), 4600 * text.width * 4);
       const strips = [1040, 1420, 1800, 4600].map((y) => toStrip(scrolled(text, y)));
       const watched = (rows: number): Join[] => new Aligner(strips, undefined, false, [null, null, { stretch: 'a', y: 0 }, { stretch: 'a', y: rows }]).arrange().joins;
       expect(watched(200).map((j) => [j.offset, j.confidence])).toEqual([[380, 'exact'], [380, 'exact'], [200, 'check']]);
+      // The two alone do not tell how far the page goes with it, but this would be too far.
+      expect(new Aligner(strips.slice(2), undefined, false, [{ stretch: 'a', y: 0 }, { stretch: 'a', y: 200 }]).arrange().joins.map((j) => [j.offset, j.confidence])).toEqual([[200, 'check']]);
+    });
+
+    test('asks for a look where only all of them together tell that somebody is a little off', () => {
+      // The same few lines are there again and again, and whoever has watched the page has missed some of them.
+      const text = page(62, WIDTH - 16, 9000);
+      const lines = text.data.slice(2000 * text.width * 4, 2200 * text.width * 4);
+      for (const y of [2200, 2400, 2600, 2800]) text.data.set(lines, y * text.width * 4);
+      const strips = [1040, 1420, 1800, 2300].map((y) => toStrip(scrolled(text, y)));
+      const joins = (from: number, rows: number): Join[] => new Aligner(strips.slice(from), undefined, false, [null, null, { stretch: 'a', y: 0 }, { stretch: 'a', y: rows }].slice(from)).arrange().joins;
+      expect(joins(0, 300).map((j) => [j.offset, j.confidence])).toEqual([[380, 'exact'], [380, 'exact'], [300, 'check']]);
+      expect(joins(0, 500).map((j) => [j.offset, j.confidence])).toEqual([[380, 'exact'], [380, 'exact'], [500, 'exact']]);
+      // The two alone do not.
+      expect(joins(2, 300).map((j) => [j.offset, j.confidence])).toEqual([[300, 'exact']]);
+    });
+
+    test('does not take the mark in a table of contents for one', () => {
+      // Beside the page, there is a line that goes from one heading to the next one.
+      const contents = (y: number, at: number): Pixels => {
+        const image = blank(WIDTH, HEIGHT);
+        const inside = screen(page(63, 330, 4000), y, HEIGHT, chrome);
+        for (let row = 0; row < HEIGHT; row++) image.data.set(inside.data.subarray(row * 330 * 4, (row + 1) * 330 * 4), row * WIDTH * 4);
+        for (let k = 0; k < 9; k++) line(image, random(400 + k), 362, 90 + k * 30, 90);
+        fill(image, 350, 82 + at * 30, 3, 28, [30, 110, 220]);
+        return image;
+      };
+      for (const [at, by] of [[1, 160], [2, 220], [4, 300]]) expect(align([contents(500, 1), contents(500 + by, 1 + at)]).arrange().joins.map((j) => [j.offset, j.confidence])).toEqual([[by, 'exact']]);
     });
 
     test('does not believe a scroll bar that says something else than the page', () => {

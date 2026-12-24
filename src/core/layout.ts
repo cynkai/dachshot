@@ -125,7 +125,7 @@ export class Aligner {
   private readonly confirmed = new Map<string, PairResult>();
   /** What the scroll bar says about the page, if there is one on all of them. */
   private ruler: Ruler | null = null;
-  /** Whether all of them show a scroll bar. Then it says more than any two of them. */
+  /** Whether nobody has to ask the scroll bars of two images, because all of them together say more, or because they are none. */
   private hasHandles = false;
 
   /**
@@ -396,7 +396,12 @@ export class Aligner {
     const ruler = isOnPage ? null : Ruler.from(handles, known.length > 0 ? { known, isCertain: true } : this.fitTogether(handles, line), this.visible(0)[0]);
     // From now on, only what fits the scroll bar counts.
     this.lookAt(ruler ? this.content : content);
-    if (!ruler) return null;
+    if (!ruler) {
+      // What goes the other way again and again is no scroll bar. But if it does so only once, one of the two is wrong, and there is no telling which.
+      const opposite = known.filter(({ offset }) => offset < 0).length;
+      this.hasHandles = isOnPage || opposite > Math.max(1, known.length / 2);
+      return null;
+    }
     for (const { a, b, result, best, confidence } of neighbours) {
       const [least, most] = ruler.between(a, b);
       // One of the two is wrong, and there is no telling which.
@@ -444,7 +449,7 @@ export class Aligner {
         const [a, b] = [Math.min(images[k - 1], image), Math.max(images[k - 1], image)];
         const result = this.confirm(a, b);
         // If hardly anything is the same, the page itself has changed. That says nothing against its place.
-        return !!result?.best && !result.isSure && result.best.score >= 0 && this.isMixedUp(a, b, result.best);
+        return !!result?.best && !result.isSure && result.best.score >= 0 && this.isElsewhere(a, b, result.best);
       });
       let part = 0;
       images.forEach((image, k) => {

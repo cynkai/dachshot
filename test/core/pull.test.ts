@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { pullBetween } from '../../src/core/pull.ts';
+import { pullBetween, speaksAgainst } from '../../src/core/pull.ts';
 import type { Area } from '../../src/core/step.ts';
 import { toStrip } from '../../src/core/strip.ts';
 import type { Pixels, Strip } from '../../src/core/types.ts';
-import { fill, page, screen, scrolled } from '../pictures.ts';
+import { blank, fill, line, page, random, screen, scrolled } from '../pictures.ts';
 
 const [WIDTH, HEIGHT] = [360, 640];
 const chrome = { top: 60, bottom: 50 };
@@ -44,6 +44,23 @@ describe('how far a scroll bar has moved', () => {
     expect(pullBetween(plain(200), plain(300), 100, area)).toBeNull();
     // For any other step, it could be a scroll bar.
     expect(pullBetween(plain(200), plain(300), 20, area)?.by).toBe(-100);
+  });
+
+  it('does not say how far the page goes if there is something written beside it', () => {
+    // The mark in a table of contents goes from one heading to the next one.
+    const marked = (y: number, now: number, entries: number): Strip => {
+      const image = blank(480, HEIGHT);
+      const inside = screen(content, y, HEIGHT, chrome);
+      for (let row = 0; row < HEIGHT; row++) image.data.set(inside.data.subarray(row * WIDTH * 4, (row + 1) * WIDTH * 4), row * 480 * 4);
+      fill(image, 380, 100 + now * 30, 3, 26, [30, 110, 220]);
+      for (let k = 0; k < entries; k++) line(image, random(k), 392, 106 + k * 30, 70);
+      return strip(image);
+    };
+    expect(pullBetween(marked(0, 0, 6), marked(200, 1, 6), 200, area)).toEqual({ by: 30, long: null });
+    expect(pullBetween(marked(0, 0, 0), marked(200, 1, 0), 200, area)).toEqual({ by: 30, long: 26 });
+    expect(speaksAgainst({ by: 30, long: null }, 200, area)).toBe(false);
+    expect(speaksAgainst({ by: 30, long: 26 }, 200, area)).toBe(true);
+    expect(speaksAgainst({ by: 30, long: null }, -200, area)).toBe(true);
   });
 
   it('is not taken from a wide box', () => {
