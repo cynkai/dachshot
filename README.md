@@ -39,6 +39,7 @@ On many pages, it is not the page that scrolls, but something inside of it. Othe
 | A long list that only draws what you can see | 11 | **60** |
 | A feed that loads more at its end | 20 | **60** |
 | Rows that fade in when you reach them | 13 | **60** |
+| Large pictures that load when you come near, like `<Image>` of Next.js. One in each row | 16 | **60** |
 
 Dachshot scrolls as you would, and waits for what is still loading. Headers, menus and banners that stay on the screen are in the picture once, and so is a menu beside an app. Count for yourself: [`node bench/whole.ts`](bench/whole.ts)
 
