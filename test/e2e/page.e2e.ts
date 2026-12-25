@@ -112,6 +112,17 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect([long.goesOn, long.isCertain, long.order.length]).toEqual([true, true, 11]);
   });
 
+  it.each([['on a slow connection', 'gallery', 16], ['that only come when somebody has already been there', 'shy', 1]])('has all pictures: those %s', async (_, name, count) => {
+    const { data } = readPng(await (await capturePage(address(name))).png());
+    let there = 0;
+    for (let p = 0; p < data.length; p += 4) if (data[p] === 0xbb && data[p + 1] === 0x88 && data[p + 2] === 0xee) there++;
+    expect(there / 40 / 40).toBe(count);
+  });
+
+  it('does not wait forever for one picture while others come in', async () => {
+    expect((await capturePage(address('ticker'))).isCertain).toBe(true);
+  });
+
   it('does not try forever to get to the top', async () => {
     expect((await capturePage(address('log'), { most: 3 })).goesOn).toBe(true);
   });

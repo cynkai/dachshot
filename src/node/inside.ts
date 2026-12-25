@@ -34,6 +34,8 @@ export interface Inside {
   move(y: number): Promise<Step>;
   /** Scrolls to where the next screenshot is taken. */
   goOn(): Promise<Step>;
+  /** Waits once more for pictures that somebody has waited for in vain. */
+  hope(): void;
   settle(isFirst: boolean, isEnough: boolean): Settled;
   /** Whether what scrolls is still the same. An app may only be there after a while. */
   isCurrent(): boolean;
@@ -295,14 +297,41 @@ export function inside(selector: string | null, hide: string | null): Inside | n
 
   const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
   const drawn = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  /** Pictures that did not come although somebody has waited for them, and how many milliseconds the next ones get. Whoever has waited in vain waits less. */
+  /** Pictures that did not come although somebody has waited for them. */
   const missing = new Set<HTMLImageElement>();
-  let patience = 3000;
+  /** Milliseconds until another picture has to come in, and until all of them have to be there. Whoever has waited in vain waits less the next time. */
+  let [patience, longest] = [3000, 12_000];
   const isSeen = (e: Element): boolean => {
     const { left, right, top, bottom } = e.getBoundingClientRect();
     const { innerWidth, innerHeight } = home.defaultView!;
     // What waits beside the screen, as in a row of pictures that somebody can push along, never comes.
     return right > Math.max(left, 0) && left < innerWidth && bottom > 0 && top < innerHeight;
+  };
+  const hope = (): void => {
+    missing.clear();
+    [patience, longest] = [3000, 12_000];
+  };
+  /** Waits for all pictures that can be seen. On a slow connection, that goes on for as long as they come in one after the other. */
+  const pictures = async (): Promise<void> => {
+    const open = (): HTMLImageElement[] => [...home.images].filter((image) => !image.complete);
+    const late = open().filter((image) => !missing.has(image) && isSeen(image));
+    const start = performance.now();
+    let [last, count] = [start, open().length];
+    while (late.some((image) => !image.complete)) {
+      const [now, left] = [performance.now(), open().length];
+      // Another one has come in, wherever it is.
+      if (left < count) last = now;
+      count = left;
+      const isInVain = now - last > patience;
+      if (isInVain || now - start > longest) {
+        for (const image of late) missing.add(image);
+        if (isInVain) patience /= 2;
+        else longest /= 2;
+        return;
+      }
+      await pause(20);
+    }
+    await Promise.race([Promise.all(late.map((image) => image.decode().catch(() => {}))), pause(patience)]);
   };
   /** Everything at one place, from the front to the back. */
   const stack = (x: number, y: number, from: Document | ShadowRoot = home): Element[] =>
@@ -335,10 +364,7 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const from = depth();
     page.scrollTo({ top: isBackwards ? y - hidden(page) : y, behavior: 'instant' });
     await drawn();
-    const late = [...home.images].filter((image) => !image.complete && !missing.has(image) && isSeen(image));
-    for (const image of late) missing.add(image);
-    const isInVain = await Promise.race([Promise.all(late.map((image) => image.decode().catch(() => {}))).then(() => false), pause(patience).then(() => true)]);
-    if (isInVain) patience /= 2;
+    await pictures();
     await drawn();
     const went = marks.filter(({ mark, text }) => mark.isConnected && said(mark) === text).map(({ mark, y }) => y - mark.getBoundingClientRect().top);
     const share = (moved: number): number => went.filter((own) => Math.abs(own - moved) <= 1).length / marks.length;
@@ -378,5 +404,5 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     for (const back of undo.reverse()) back();
     page.scrollTo({ top: start, behavior: 'instant' });
   };
-  return { where, move, goOn, settle, isCurrent, open, elsewhere, restore };
+  return { where, move, goOn, hope, settle, isCurrent, open, elsewhere, restore };
 }

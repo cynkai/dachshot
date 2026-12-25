@@ -132,6 +132,8 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       onProgress(Math.max(share, k / most) * 0.2);
       await ask('goOn');
     }
+    // On a slow connection, much has only come in by now, and more of it will.
+    await ask('hope');
     await rewind(200, true);
   };
   /** Finds what scrolls, and goes through it once. If something keeps everybody from doing that, it is opened first. */

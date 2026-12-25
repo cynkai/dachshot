@@ -99,12 +99,34 @@ export const PAGES: Record<string, string> = {
   older: rowsPage(ROWS, 64, (rows) => messenger(rows) + OLDER, `${MESSENGER}main{overflow-anchor:none}`),
   // As above, but it goes back for years.
   history: rowsPage(200, 64, (rows) => messenger(rows) + OLDER, `${MESSENGER}main{overflow-anchor:none}`),
-  // Hardly ever stops asking for more, gets a little longer with that, and always goes to its end by itself.
-  log: rowsPage(20, 64, (rows) => `${rows}<script>(async () => { for (;;) { await fetch('/slow'); document.body.insertAdjacentHTML('beforeend', '<div style="height:1px"></div>'); scrollTo(0, 1e6); await new Promise((done) => setTimeout(done, 60)); } })();</script>`),
+  // Gets a little longer whenever somebody goes to its top, and shows its end again.
+  log: rowsPage(14, 64, (rows) => `${rows}<script>
+let isBusy = false;
+addEventListener('scroll', async () => {
+  if (scrollY > 50 || isBusy) return;
+  isBusy = true;
+  await fetch('/slow');
+  document.body.insertAdjacentHTML('beforeend', '<div style="height:1px"></div>');
+  scrollTo(0, 1e6);
+  isBusy = false;
+});
+scrollTo(0, 1e6);
+</script>`),
   // Always shows the newest message first. So it begins at its end, and counts backwards from there.
   backwards: rowsPage(ROWS, 64, (rows) => messenger(`<div>${rows}</div>`), `${MESSENGER}main{display:flex;flex-direction:column-reverse}`),
   endless: rowsPage(ROWS, 64, (rows) => rows + ENDLESS),
   late: rowsPage(ROWS, 64, (rows) => `<img src="/picture.svg" alt="" style="display:block">${rows}`),
+  // Many pictures on a slow connection: they come in one after the other, and all of them together take a while.
+  gallery: rowsPage(ROWS, 64, (rows) => Array.from({ length: 16 }, (_, k) => `<img loading="lazy" src="/drop-${k}.svg" width="40" height="40" alt="">`).join('') + rows),
+  // Only comes when somebody sees it for the second time, and has to wait for it.
+  shy: rowsPage(ROWS, 64, (rows) => `${rows}<script>
+document.querySelectorAll('.row')[30].insertAdjacentHTML('beforeend', '<img loading="lazy" src="/silence" width="40" height="40" alt="">');
+const picture = document.querySelector('img');
+let seen = 0;
+new IntersectionObserver(([{ isIntersecting }]) => { if (isIntersecting && ++seen === 2) setTimeout(() => { picture.src = '/picture.svg'; }, 700); }).observe(picture);
+</script>`),
+  // One picture never comes, and another one is replaced again and again.
+  ticker: rowsPage(ROWS, 64, (rows) => `<img loading="lazy" src="/silence" width="40" height="40" alt=""><img id="news" width="40" height="40" alt="">${rows}<script>setInterval(() => { document.querySelector('#news').src = '/picture.svg?' + Date.now(); }, 1000);</script>`),
   banner: rowsPage(ROWS, 64, (rows) => `${rows}<aside>We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px;transition:all 1s}'),
   // The same from somewhere else: it is in a document of its own, and fades in anew whenever it was hidden.
   consent: rowsPage(ROWS, 64, (rows) => `${rows}<div id="consent"></div><script>
@@ -139,7 +161,7 @@ section{flex:1;position:relative;display:flex;flex-direction:column}header{heigh
   // An app that takes its time, although nothing is on its way to it any more.
   tardy: rowsPage(ROWS, 64, (rows) => `${messenger(rows)}<script>const app = [...document.body.children]; document.body.replaceChildren('Loading'); setTimeout(() => document.body.replaceChildren(...app), 700);</script>`, MESSENGER),
   // Asks something in front of the page, and nobody can scroll until there is an answer. What it says can be scrolled, and so can a menu.
-  asks: rowsPage(ROWS, 64, (rows) => `<nav>${'<p>Menu</p>'.repeat(99)}</nav>${rows}${QUESTION}`, `html,body{height:100%;overflow:hidden}nav{position:absolute;right:0;width:200px;height:100vh;overflow-y:auto}${ASKING}`),
+  asks: rowsPage(ROWS, 64, (rows) => `<nav>${'<p>Menu</p>'.repeat(99)}</nav>${rows}${QUESTION}`, `html,body{height:100%;overflow:hidden}nav{position:absolute;right:0;width:400px;height:100vh;overflow-y:auto}${ASKING}`),
   // The same, but only when somebody has already read a part of it, and it holds the page in another way.
   interrupts: rowsPage(ROWS, 64, (rows) => `${rows}<script>let all = 0; addEventListener('scroll', () => { if (all++ === 9) { document.body.style.cssText = 'position:fixed;width:100%;top:' + -scrollY + 'px'; document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(QUESTION)}); } });</script>`, ASKING),
   // Shows something else first, and opens up by itself.
@@ -169,8 +191,11 @@ section{flex:1;position:relative;display:flex;flex-direction:column}header{heigh
 
 /** Serves them, each at an address of its own. */
 export async function servePages(): Promise<{ address: (name: string) => string; stop: () => void }> {
+  /** When the last of the pictures that come one after the other gets there. */
+  let last = 0;
   const server = createServer((request, answer) => {
-    const name = request.url!.slice(1);
+    const [name] = request.url!.slice(1).split('?');
+    const show = (time: number): unknown => setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), time);
     if (name === 'silence') return;
     // Only somebody who is signed in gets to see it.
     if (name === 'members' && request.headers.cookie !== 'session=a=b') return answer.writeHead(403).end('Sign in');
@@ -181,7 +206,8 @@ export async function servePages(): Promise<{ address: (name: string) => string;
     if (name === 'locked' && request.headers.authorization !== `Basic ${btoa('dog:bone')}`) return answer.writeHead(401, { 'content-type': 'text/html', 'www-authenticate': 'Basic realm="Rows"' }).end(PAGES.locked);
     if (name === 'file') return answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end('Something');
     if (name === 'slow') setTimeout(() => answer.end('There'), 500);
-    else if (name === 'picture.svg') setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), 700);
+    else if (name === 'picture.svg') show(700);
+    else if (name.startsWith('drop-')) show((last = Math.max(last, Date.now()) + 800) - Date.now());
     else answer.setHeader('content-type', 'text/html').writeHead(PAGES[name] ? 200 : 404).end(PAGES[name]);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -13,7 +13,7 @@ const count = (png: Uint8Array): string => {
   const rows = rowsOn(readPng(png)).map(({ row }) => row);
   return `${new Set(rows).size} of ${ROWS}${rows.length > new Set(rows).size ? `, ${rows.length - new Set(rows).size} of them twice` : ''}`;
 };
-const others = ['short', 'members', 'gate', 'wide', 'never', 'menus', 'foreign', 'list', 'locked', 'prints', 'leaves', 'circle', 'renews', 'restless', 'carousel', 'book', 'history', 'log'];
+const others = ['short', 'members', 'gate', 'wide', 'never', 'menus', 'foreign', 'list', 'locked', 'prints', 'leaves', 'circle', 'renews', 'restless', 'carousel', 'book', 'history', 'log', 'gallery', 'shy', 'ticker'];
 const names = Object.keys(PAGES).filter((name) => !others.includes(name));
 await Promise.all([1, 2, 3, 4, 5, 6].map(async () => {
   for (let name = names.shift(); name; name = names.shift()) await compare(name);
