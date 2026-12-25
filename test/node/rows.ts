@@ -24,6 +24,13 @@ export function rowsPage(count: number, high = 64, around = (rows: string): stri
 ${style}</style><body>${around(rows)}`;
 }
 
+/** How many of the pictures with 40 x 40 pixels can be seen that are on some of the pages. */
+export function picturesOn({ data }: Pixels): number {
+  let there = 0;
+  for (let p = 0; p < data.length; p += 4) if (data[p] === 0xbb && data[p + 1] === 0x88 && data[p + 2] === 0xee) there++;
+  return there / 40 / 40;
+}
+
 /** Reads off a picture which rows are on it, from top to bottom, and how many rows of pixels the squares of each take. */
 export function rowsOn({ width, height, data }: Pixels): { row: number; high: number }[] {
   const found: { row: number; high: number }[] = [];

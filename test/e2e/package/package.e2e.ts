@@ -8,10 +8,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import about from '../../../package.json' with { type: 'json' };
 import { readPng } from '../../../src/node/png.ts';
 import { ROWS, servePages } from '../../node/pages.ts';
-import { rowsOn } from '../../node/rows.ts';
+import { picturesOn, rowsOn } from '../../node/rows.ts';
 
 /** Where a release is. Here, the package that was just built stands in for it. */
 const RELEASE = 'https://github.com/cynkai/dachshot/releases/latest/download/dachshot.tgz';
+/** The command that was just built. */
+const BUILT = `node ${join(process.cwd(), 'dist-npm/cli.js')}`;
 const all = [...Array(ROWS).keys()];
 
 // Some of the Macs on which this runs need more than a minute to install something.
@@ -57,17 +59,23 @@ function somewhere(name: string): { path: string; run: (command: string) => Prom
 }
 
 const rowsIn = (path: string, files: string[]): number[] => files.flatMap((file) => rowsOn(readPng(readFileSync(join(path, file)))).map(({ row }) => row));
+const picturesIn = (path: string, file: string): number => picturesOn(readPng(readFileSync(join(path, file))));
 
 // All other tests have a Chrome that was made for tests. This one can open something in a window that waits for somebody.
 it('the Chrome of this computer does not wait for anybody', async () => {
   const { path, run } = somewhere('chrome');
-  const dachshot = `node ${join(process.cwd(), 'dist-npm/cli.js')}`;
   for (const [name, count] of [['prints', ROWS], ['leaves', 3], ['locked', 3]] as const) {
-    await run(`${dachshot} ${address(name).replace('//', '//dog:bone@')} -o ${name}.png`);
+    await run(`${BUILT} ${address(name).replace('//', '//dog:bone@')} -o ${name}.png`);
     expect(rowsIn(path, [`${name}.png`]), name).toHaveLength(count);
   }
   // A Chrome that was made for tests shows what the site says to somebody without a password.
-  expect(await run(`${dachshot} ${address('locked')}`).catch((error: Error) => error.message)).toMatch(/asks for a name and a password|answered with 401/);
+  expect(await run(`${BUILT} ${address('locked')}`).catch((error: Error) => error.message)).toMatch(/asks for a name and a password|answered with 401/);
+});
+
+it.each(['photos', 'cards'])('the Chrome of this computer has all pictures, also if they are large: %s', async (name) => {
+  const { path, run } = somewhere(name);
+  await run(`${BUILT} ${address(name)} -o page.png`);
+  expect(picturesIn(path, 'page.png')).toBe(ROWS);
 });
 
 describe.concurrent('what we say about installing it is true', () => {
@@ -104,6 +112,8 @@ describe.concurrent('what we say about installing it is true', () => {
       import puppeteer from 'puppeteer-core';
       const browser = await puppeteer.launch({ channel: 'chrome' });
       const page = await browser.newPage();
+      await page.goto('${address('photos')}');
+      await writeFile('photos.png', await (await capturePage(page)).png());
       await page.goto('${address('feed')}');
       const long = await capturePage(page);
       await writeFile('feed.png', await long.png());
@@ -115,6 +125,7 @@ describe.concurrent('what we say about installing it is true', () => {
     `);
     const files = ['1.png', '2.png', '3.png'];
     expect(JSON.parse(await run(`node shot.mjs '${JSON.stringify({ files })}'`))).toEqual([true, true]);
+    expect(picturesIn(path, 'photos.png')).toBe(ROWS);
     expect(rowsIn(path, ['feed.png'])).toEqual(all);
     expect(rowsIn(path, files)).toEqual(all);
   });

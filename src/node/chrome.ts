@@ -87,7 +87,7 @@ export class Chrome {
 
   constructor(program = findChrome()) {
     this.folder = mkdtempSync(join(tmpdir(), 'dachshot-'));
-    const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${this.folder}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--hide-scrollbars', '--mute-audio', '--password-store=basic', '--use-mock-keychain', 'about:blank'];
+    const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${this.folder}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--hide-scrollbars', '--mute-audio', '--disable-checker-imaging', '--password-store=basic', '--use-mock-keychain', 'about:blank'];
     // As root, as in most containers, it does not start with its sandbox.
     if (process.getuid?.() === 0 || process.env.DACHSHOT_NO_SANDBOX) args.unshift('--no-sandbox');
     this.process = spawn(program, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true });

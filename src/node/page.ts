@@ -105,7 +105,13 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
     if (!isFound) throw new Error(`Nothing on the page fits ${scroller}`);
   };
   const ask = (what: keyof Inside, ...values: (number | boolean)[]): Promise<any> => page.evaluate(`${TOOLS}.${what}(${values.join()})`);
-  const settle = (isFirst: boolean, isEnough: boolean): Promise<Settled> => ask('settle', isFirst, isEnough);
+  const settle = async (isFirst: boolean, isEnough: boolean): Promise<Settled> => {
+    const settled: Settled = await ask('settle', isFirst, isEnough);
+    if (!settled.isLast) return settled;
+    // It may only seem to be the end. A list that gets longer asks for more when somebody comes near, and needs a moment to show it.
+    await traffic.rest(200, true);
+    return ask('settle', isFirst, isEnough);
+  };
   /** Goes to the top. Chats load what is older as soon as somebody gets there. If all of that is too much for one picture, it begins further down, and ends with the newest. */
   const rewind = async (quiet = 0, isPatient = false): Promise<void> => {
     for (let k = 1; ; k++) {
@@ -132,8 +138,8 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       onProgress(Math.max(share, k / most) * 0.2);
       await ask('goOn');
     }
-    // On a slow connection, much has only come in by now, and more of it will.
-    await ask('hope');
+    // On a slow connection, much has only come in by now, and more of it will. But there are also pictures that no browser asks for.
+    if (traffic.hasPictures) await ask('hope');
     await rewind(200, true);
   };
   /** Finds what scrolls, and goes through it once. If something keeps everybody from doing that, it is opened first. */

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { crc32, deflateSync } from 'node:zlib';
 import { rowsPage } from './rows.ts';
 
 /** Pages on which it is easy to miss something. Every one of them has as many rows, unless its name says something else. */
@@ -60,15 +61,16 @@ addEventListener('scroll', () => {
 });
 </script>`;
 
-/** The same, but they come from somewhere else, and that takes a while. */
-const FEED = `<div id="end">Loading</div><script>
+/** The same, but they come from somewhere else, that takes a while, and so does it to show them: so many at a time. */
+const feed = (more: number): string => `<div id="end">Loading</div><script>
 const rows = [...document.querySelectorAll('.row')];
 for (const row of rows.slice(20)) row.remove();
 let there = 20;
 new IntersectionObserver(async ([{ isIntersecting }]) => {
   if (!isIntersecting || there >= rows.length) return;
   await fetch('/slow');
-  document.querySelector('#end').before(...rows.slice(there, (there += 20)));
+  await new Promise((done) => setTimeout(done, 100));
+  document.querySelector('#end').before(...rows.slice(there, (there += ${more})));
   if (there >= rows.length) document.querySelector('#end').remove();
 }).observe(document.querySelector('#end'));
 </script>`;
@@ -79,13 +81,43 @@ const documentation = (rows: string): string => `<header>Docs</header><div class
 const DOCUMENTATION = `header{position:fixed;inset:0 0 auto;height:60px;background:rgb(1,2,3);color:#fff}.all{display:flex;padding-top:60px}main{flex:1}
 nav,aside{position:sticky;top:60px;width:200px;height:calc(100vh - 60px);overflow:hidden;background:rgb(200,220,240)}aside{background:rgb(240,220,200)}aside .here{background:#fa0}footer{height:300px;background:#444}`;
 
+/** A large photograph in a small place. As in many blogs, the browser may show everything else before it. */
+const photo = (k: number | string): string => `<img loading="lazy" decoding="async" src="/photo.png?${k}" width="40" height="40" alt="">`;
+/** Puts one into every row, in a component. */
+const illustrated = (rows: string, mode: 'open' | 'closed'): string =>
+  rows.replace(/<span>(\d+)\..*?<\/span>/g, (row, k) => `${row}<div><template shadowrootmode="${mode}">${photo(k)}</template></div>`);
+/**
+ * A photograph in one colour. The file is small, since every row only says that it is the same as the one above it.
+ * But there is so much in it that a browser needs a while until it can show it.
+ */
+function photograph(size = 2000): Uint8Array {
+  const chunk = (type: string, body: Uint8Array): Buffer => {
+    const all = Buffer.concat([Buffer.alloc(4), Buffer.from(type), body, Buffer.alloc(4)]);
+    all.writeUInt32BE(body.length, 0);
+    all.writeUInt32BE(crc32(all.subarray(4, -4)), all.length - 4);
+    return all;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(size, 0);
+  head.writeUInt32BE(size, 4);
+  // 16 bits for each of four channels.
+  head.set([16, 6], 8);
+  const row = 1 + size * 8;
+  const rows = Buffer.alloc(size * row);
+  for (let y = 0; y < size; y++) rows[y * row] = 4;
+  rows.set([0xbb, 0xbb, 0x88, 0x88, 0xee, 0xee, 0xff, 0xff], 1);
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
 export const PAGES: Record<string, string> = {
   members: rowsPage(20),
   plain: rowsPage(ROWS),
   docs: rowsPage(ROWS, 64, documentation, DOCUMENTATION),
   // It gets lower as soon as somebody scrolls, and so everything else goes up without being scrolled.
   pinned: rowsPage(ROWS, 64, (rows) => `<header>A header</header>${rows}<script>addEventListener('scroll', () => { document.querySelector('header').className = scrollY > 0 ? 'low' : ''; });</script>`, 'header{position:sticky;top:0;height:120px;background:#246;color:#fff}.low{height:50px}'),
-  feed: rowsPage(ROWS, 64, (rows) => rows + FEED),
+  feed: rowsPage(ROWS, 64, (rows) => rows + feed(20)),
+  // The same, but whenever somebody scrolls, it also asks for something that never comes.
+  noisy: rowsPage(ROWS, 64, (rows) => `${rows}${feed(10)}<script>addEventListener('scroll', () => { fetch('/silence'); });</script>`),
   // One comes to rest at the top, and the next one is further down than the window is high.
   snap: rowsPage(ROWS, 64, (rows) => rows, 'html{scroll-snap-type:y mandatory}.row:nth-child(13n+1){scroll-snap-align:start}'),
   fading: rowsPage(ROWS, 64, (rows) => `${rows}<script>const seen = new IntersectionObserver((all) => { for (const { target, isIntersecting } of all) target.classList.toggle('in', isIntersecting); }); for (const row of document.querySelectorAll('.row')) seen.observe(row);</script>`, '.row{opacity:0;transition:opacity 1s .3s}.row.in{opacity:1}'),
@@ -125,6 +157,23 @@ const picture = document.querySelector('img');
 let seen = 0;
 new IntersectionObserver(([{ isIntersecting }]) => { if (isIntersecting && ++seen === 2) setTimeout(() => { picture.src = '/picture.svg'; }, 700); }).observe(picture);
 </script>`),
+  // Two of them only come when nobody looks any more, and somebody has to wait for the third one.
+  timid: rowsPage(ROWS, 64, (rows) => `${rows}<script>
+const pictures = [5, 25, 45].map((k) => { document.querySelectorAll('.row')[k].insertAdjacentHTML('beforeend', '<img loading="lazy" src="/silence" width="40" height="40" alt="">'); return document.querySelectorAll('img')[document.images.length - 1]; });
+const looks = new Map(pictures.map((picture) => [picture, 0]));
+const eyes = new IntersectionObserver((all) => { for (const { target, isIntersecting } of all) {
+  if (isIntersecting) looks.set(target, looks.get(target) + 1);
+  const isThird = target === pictures[2];
+  if (looks.get(target) === 2 && isIntersecting === isThird) setTimeout(() => { target.src = '/picture.svg'; }, isThird ? 1200 : 0);
+} });
+for (const picture of pictures) eyes.observe(picture);
+</script>`),
+  // Its beginning is there at once, and nothing else for a long time.
+  begun: rowsPage(ROWS, 64, (rows) => `<img loading="lazy" src="/begun.png" width="40" height="40" alt="">${rows}`),
+  // Large photographs: all of them on the first screen, in components, and in components that nobody can look into.
+  album: rowsPage(3, 64, (rows) => Array.from({ length: ROWS }, (_, k) => photo(k)).join('') + rows),
+  photos: rowsPage(ROWS, 64, (rows) => illustrated(rows, 'open')),
+  cards: rowsPage(ROWS, 64, (rows) => illustrated(rows, 'closed')),
   // One picture never comes, and another one is replaced again and again.
   ticker: rowsPage(ROWS, 64, (rows) => `<img loading="lazy" src="/silence" width="40" height="40" alt=""><img id="news" width="40" height="40" alt="">${rows}<script>setInterval(() => { document.querySelector('#news').src = '/picture.svg?' + Date.now(); }, 1000);</script>`),
   banner: rowsPage(ROWS, 64, (rows) => `${rows}<aside>We use cookies</aside>`, 'aside{position:fixed;inset:auto 10% 20px;height:300px;background:#fd8;padding:20px;transition:all 1s}'),
@@ -193,6 +242,7 @@ section{flex:1;position:relative;display:flex;flex-direction:column}header{heigh
 export async function servePages(): Promise<{ address: (name: string) => string; stop: () => void }> {
   /** When the last of the pictures that come one after the other gets there. */
   let last = 0;
+  let file: Uint8Array | null = null;
   const server = createServer((request, answer) => {
     const [name] = request.url!.slice(1).split('?');
     const show = (time: number): unknown => setTimeout(() => answer.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"><rect width="500" height="700" fill="#b8e"/></svg>'), time);
@@ -205,6 +255,11 @@ export async function servePages(): Promise<{ address: (name: string) => string;
     if (name === 'gate' && !request.headers.cookie) return answer.writeHead(403, { 'content-type': 'text/html' }).end('One moment<script>document.cookie = "seen=yes"; location.reload();</script>');
     if (name === 'locked' && request.headers.authorization !== `Basic ${btoa('dog:bone')}`) return answer.writeHead(401, { 'content-type': 'text/html', 'www-authenticate': 'Basic realm="Rows"' }).end(PAGES.locked);
     if (name === 'file') return answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end('Something');
+    if (name === 'photo.png') return answer.setHeader('content-type', 'image/png').end((file ??= photograph()));
+    if (name === 'begun.png') {
+      answer.setHeader('content-type', 'image/png').write((file ??= photograph()).subarray(0, 1000));
+      return setTimeout(() => answer.end(file!.subarray(1000)), 16_000);
+    }
     if (name === 'slow') setTimeout(() => answer.end('There'), 500);
     else if (name === 'picture.svg') show(700);
     else if (name.startsWith('drop-')) show((last = Math.max(last, Date.now()) + 800) - Date.now());

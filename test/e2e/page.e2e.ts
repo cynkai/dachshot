@@ -8,9 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromiumShell, launch } from '../../bench/browser.ts';
 import type { Pixels } from '../../src/core/types.ts';
 import { capture, capturePage, type PageOptions } from '../../src/node/index.ts';
+import { inside } from '../../src/node/inside.ts';
 import { readPng } from '../../src/node/png.ts';
 import { ROWS, servePages } from '../node/pages.ts';
-import { rowsOn } from '../node/rows.ts';
+import { picturesOn, rowsOn } from '../node/rows.ts';
 
 // For an address, this brings its own way to talk to a browser, and only one kind of browser understands it.
 const { BROWSER = 'chromium' } = process.env;
@@ -54,6 +55,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     ['with a menu on one side and a list on the other one', 'docs', {}],
     ['with a header that gets lower', 'pinned', {}],
     ['that asks for more and has to wait for it', 'feed', {}],
+    ['that asks for more, and for other things in vain', 'noisy', {}],
     ['that only stops at certain places', 'snap', {}],
     ['that fades in', 'fading', {}],
     ['with requests that are never answered', 'never', {}],
@@ -112,11 +114,15 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect([long.goesOn, long.isCertain, long.order.length]).toEqual([true, true, 11]);
   });
 
-  it.each([['on a slow connection', 'gallery', 16], ['that only come when somebody has already been there', 'shy', 1]])('has all pictures: those %s', async (_, name, count) => {
-    const { data } = readPng(await (await capturePage(address(name))).png());
-    let there = 0;
-    for (let p = 0; p < data.length; p += 4) if (data[p] === 0xbb && data[p + 1] === 0x88 && data[p + 2] === 0xee) there++;
-    expect(there / 40 / 40).toBe(count);
+  it.each([
+    ['on a slow connection', 'gallery', 16],
+    ['that only come when somebody has already been there', 'shy', 1],
+    ['that come after others that did not', 'timid', 1],
+    ['of which only the beginning is there for a long time', 'begun', 1],
+    ['that are large', 'photos', ROWS],
+    ['that are large, where nobody can look', 'cards', ROWS],
+  ])('has all pictures: those %s', async (_, name, count) => {
+    expect(picturesOn(readPng(await (await capturePage(address(name))).png()))).toBe(count);
   });
 
   it('does not wait forever for one picture while others come in', async () => {
@@ -297,6 +303,57 @@ describe.concurrent('a page of Playwright', () => {
       await expect(capturePage(page, { scroller: '#nothing' })).rejects.toThrow('Nothing on the page fits #nothing');
       // Somebody who writes JavaScript can get this wrong.
       await expect(capturePage(page, { phone: true } as object)).rejects.toThrow('phone is for an address');
+    });
+  });
+
+  it.each(['photos', 'album'])('has all pictures, also if they are large: %s', async (name) => {
+    await withPage(async (page) => {
+      await page.goto(address(name));
+      // By now, the places of all of them have been drawn, but they are not decoded yet.
+      await drawn(page);
+      expect(picturesOn(readPng(await (await capturePage(page)).png()))).toBe(ROWS);
+    });
+  });
+
+  it('waits for pictures for little more than a minute in all, however large they are', async () => {
+    await withPage(async (page) => {
+      await page.clock.install();
+      await page.goto(address('plain'));
+      // For as long as somebody looks at one of them, only its beginning is there.
+      await page.evaluate(() => {
+        for (const row of document.querySelectorAll('.row:nth-child(3n)')) {
+          const picture = new Image(40, 40);
+          let [isSeen, isThere] = [false, false];
+          Object.defineProperties(picture, { complete: { get: () => isThere }, naturalWidth: { get: () => 40 } });
+          new IntersectionObserver(([{ isIntersecting }]) => { isThere ||= isSeen && !isIntersecting; isSeen ||= isIntersecting; }).observe(picture);
+          row.append(picture);
+        }
+      });
+      await page.evaluate(`globalThis.tools = (${inside})(null, null)`);
+      // On this page, time goes by faster than here.
+      const hurry = setInterval(() => page.clock.fastForward(500).catch(() => {}), 30);
+      const times: number[] = [];
+      for (let y = 0; y < 3000; y += 250) times.push((await page.evaluate(`(async () => { const start = performance.now(); await tools.move(${y}); return performance.now() - start; })()`)) as number);
+      clearInterval(hurry);
+      expect(times[0]).toBeGreaterThan(11_000);
+      expect(times.at(-1)).toBeLessThan(6000);
+    });
+  });
+
+  it('waits only once for a picture that no browser asks for', async () => {
+    await withPage(async (page) => {
+      await page.goto(address('plain'));
+      await page.evaluate(() => {
+        const [picture, times] = [new Image(40, 40), [0]];
+        Object.defineProperty(picture, 'complete', { get: () => times.push(performance.now()) === 0 });
+        document.querySelector('.row')!.append(picture);
+        Object.assign(globalThis, { times });
+      });
+      await capturePage(page);
+      // Whoever waits for it looks at it again and again.
+      const times = (await page.evaluate('times')) as number[];
+      const waited = times.map((time, k) => time - (times[k - 1] ?? time)).filter((time) => time < 50);
+      expect(waited.reduce((a, b) => a + b)).toBeLessThan(4500);
     });
   });
 

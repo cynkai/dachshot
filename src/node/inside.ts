@@ -172,6 +172,8 @@ export function inside(selector: string | null, hide: string | null): Inside | n
       from.adoptedStyleSheets = from.adoptedStyleSheets.filter((own) => own !== sheet);
     });
   };
+  // For `insist`. A picture looks the same with it.
+  for (const from of everywhere()) addRule(from, ':where(img[decoding=sync]){object-view-box:inset(0)}');
   // What fits is gone, even if it only comes later.
   if (hide) for (const from of everywhere()) addRule(from, `${hide}{display:none!important}`);
 
@@ -301,37 +303,52 @@ export function inside(selector: string | null, hide: string | null): Inside | n
   const missing = new Set<HTMLImageElement>();
   /** Milliseconds until another picture has to come in, and until all of them have to be there. Whoever has waited in vain waits less the next time. */
   let [patience, longest] = [3000, 12_000];
-  const isSeen = (e: Element): boolean => {
-    const { left, right, top, bottom } = e.getBoundingClientRect();
-    const { innerWidth, innerHeight } = home.defaultView!;
-    // What waits beside the screen, as in a row of pictures that somebody can push along, never comes.
-    return right > Math.max(left, 0) && left < innerWidth && bottom > 0 && top < innerHeight;
-  };
+  /** How long somebody has waited for pictures on the whole page. */
+  let waited = 0;
   const hope = (): void => {
+    if (waited > 60_000) return;
     missing.clear();
     [patience, longest] = [3000, 12_000];
   };
-  /** Waits for all pictures that can be seen. On a slow connection, that goes on for as long as they come in one after the other. */
-  const pictures = async (): Promise<void> => {
-    const open = (): HTMLImageElement[] => [...home.images].filter((image) => !image.complete);
-    const late = open().filter((image) => !missing.has(image) && isSeen(image));
+  const isSeen = (e: Element): boolean => {
+    const { left, right, top, bottom } = onScreen(e, e.getBoundingClientRect());
+    // What waits beside the screen, as in a row of pictures that somebody can push along, never comes.
+    return right > Math.max(left, 0) && left < innerWidth && bottom > 0 && top < innerHeight;
+  };
+  /** Waits for all pictures that can be seen. On a slow connection, that goes on for as long as they come in. */
+  const arrive = async (all: HTMLImageElement[]): Promise<void> => {
+    // Some have come after all. So it is right to wait.
+    if ([...missing].some((image) => image.complete)) hope();
+    const open = all.filter((image) => !image.complete);
+    const late = open.filter((image) => !missing.has(image) && isSeen(image));
     const start = performance.now();
-    let [last, count] = [start, open().length];
+    let [last, count] = [start, open.length];
     while (late.some((image) => !image.complete)) {
-      const [now, left] = [performance.now(), open().length];
-      // Another one has come in, wherever it is.
-      if (left < count) last = now;
+      const [now, left] = [performance.now(), open.filter((image) => !image.complete).length];
+      // Another one has come in, wherever it is. Or the size of one is known, and so the rest of it is on its way.
+      if (left < count || late.some((image) => !image.complete && image.naturalWidth > 0)) last = now;
       count = left;
       const isInVain = now - last > patience;
       if (isInVain || now - start > longest) {
         for (const image of late) missing.add(image);
         if (isInVain) patience /= 2;
         else longest /= 2;
-        return;
+        break;
       }
       await pause(20);
     }
-    await Promise.race([Promise.all(late.map((image) => image.decode().catch(() => {}))), pause(patience)]);
+    waited += performance.now() - start;
+  };
+  /**
+   * Many pages allow the browser to show everything else before their pictures, and nobody knows when those follow.
+   * Here, it has to wait for them. Chrome only notices that if something else about a picture changes, too.
+   */
+  const insist = (image: HTMLImageElement): void => {
+    if (image.decoding !== 'async') return;
+    image.decoding = 'sync';
+    undo.push(() => {
+      image.decoding = 'async';
+    });
   };
   /** Everything at one place, from the front to the back. */
   const stack = (x: number, y: number, from: Document | ShadowRoot = home): Element[] =>
@@ -364,7 +381,9 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     const from = depth();
     page.scrollTo({ top: isBackwards ? y - hidden(page) : y, behavior: 'instant' });
     await drawn();
-    await pictures();
+    const pictures = elements(document).filter((e) => e.localName === 'img') as HTMLImageElement[];
+    pictures.forEach(insist);
+    await arrive(pictures);
     await drawn();
     const went = marks.filter(({ mark, text }) => mark.isConnected && said(mark) === text).map(({ mark, y }) => y - mark.getBoundingClientRect().top);
     const share = (moved: number): number => went.filter((own) => Math.abs(own - moved) <= 1).length / marks.length;
