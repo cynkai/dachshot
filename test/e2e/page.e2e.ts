@@ -306,7 +306,8 @@ describe.concurrent('a page of Playwright', () => {
     });
   });
 
-  it.each(['photos', 'album'])('has all pictures, also if they are large: %s', async (name) => {
+  // For some browsers, that is so much work that everything else beside it would take too long.
+  it.each(['photos', 'album'])('has all pictures, also if they are large: %s', { concurrent: false }, async (name) => {
     await withPage(async (page) => {
       await page.goto(address(name));
       // By now, the places of all of them have been drawn, but they are not decoded yet.
