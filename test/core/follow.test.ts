@@ -383,4 +383,19 @@ describe('joining what was watched', () => {
     expect(order.map((i) => rows[i])).toEqual([200, 500, 900, 1200, 1500, 1900]);
     expect(joins.every(({ confidence }) => confidence === 'exact')).toBe(true);
   });
+
+  it('closes a gap with what is captured later, also if one screen is there twice', () => {
+    // Three screens of the first watch are linked with each other in a ring. That is one link more than it takes, but
+    // it says nothing about the second watch. The app puts screens that it does not need behind all others.
+    const watches = [[200, 202, 500], [1500, 1900], [450, 890, 1330, 1550]];
+    const rows = [200, 500, 1500, 1900, 202, ...watches[2]];
+    const landmarks = rows.map((y) => {
+      const k = watches.findIndex((watch) => watch.includes(y));
+      return { stretch: 'abc'[k], y: y - watches[k][0] };
+    });
+    const { order, joins, duplicates } = new Aligner(rows.map((y) => toStrip(at(y))), undefined, false, landmarks).arrange();
+    expect(order.map((i) => rows[i])).toEqual([200, 450, 500, 890, 1330, 1500, 1550, 1900]);
+    expect(duplicates.map((i) => rows[i])).toEqual([202]);
+    expect(joins.every(({ confidence }) => confidence === 'exact')).toBe(true);
+  });
 });

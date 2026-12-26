@@ -341,7 +341,7 @@ export class Aligner {
       progress(done + ((i + 1) / n) * (0.4 - done));
     }
     const all = n <= COMPARE_ALL_UP_TO;
-    if (links.length < n - 1 || links.some((l) => l.confidence !== 'exact')) {
+    if (!holdTogether(n, links) || links.some((l) => l.confidence !== 'exact')) {
       for (let i = 0; i < n; i++) {
         for (let j = i + 2; j < n && (all || j - i <= WINDOW); j++) this.link(links, line[i], line[j]);
         progress(0.4 + ((i + 1) / n) * 0.3);
@@ -817,6 +817,16 @@ export function grade(result: PairResult, a: Prepared, b: Prepared, neighbours: 
   if (m.purity > even) return m.score > 60 ? 'check' : 'none';
   // A playing GIF can spoil most of the shared area. What is left still has to beat pure repetition.
   return m.evidence > 300 && m.purity > Math.max(0.35, repeats(a, b) + 0.15) ? 'check' : 'none';
+}
+
+/** Whether links hold all images together. Counting them is not enough, because three images can be linked in a ring. */
+function holdTogether(n: number, links: Link[]): boolean {
+  const reached = new Set([0]);
+  for (let before = 0; before < reached.size; ) {
+    before = reached.size;
+    for (const { a, b } of links) if (reached.has(a) || reached.has(b)) reached.add(a).add(b);
+  }
+  return reached.size === n;
 }
 
 /** Joins images along the most reliable links and sorts each connected group from top to bottom. `placeOf` says where an image probably is. */
