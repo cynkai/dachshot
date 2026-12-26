@@ -1,5 +1,5 @@
 const PAPER = [255, 255, 255];
-const GROUND = [206, 214, 223];
+export const GROUND = [206, 214, 223];
 const LINE = [139, 151, 166];
 
 /**
