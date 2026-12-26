@@ -1,6 +1,6 @@
 {
   "name": "dachshot",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "One long picture of anything that scrolls: web pages, Android apps, any window, or a pile of overlapping screenshots. And a diff that shows what has really changed on a page.",
   "homepage": "https://cynkai.github.io/dachshot/",
   "repository": "github:cynkai/dachshot",
