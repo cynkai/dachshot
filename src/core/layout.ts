@@ -879,7 +879,7 @@ function inOrder(sections: Place[][], placeOf: (image: number) => number): Place
   return sections
     .map((section) => {
       const places = section.map(({ image }) => placeOf(image));
-      return { section, from: Math.min(...places), to: Math.max(...places), given: section.reduce((sum, { image }) => sum + image, 0) / section.length };
+      return { section, from: Math.min(...places), to: Math.max(...places), given: Math.min(...section.map(({ image }) => image)) };
     })
     .sort((p, q) => p.from - q.from)
     .map((one) => {

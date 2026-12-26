@@ -384,6 +384,16 @@ describe('joining what was watched', () => {
     expect(joins.every(({ confidence }) => confidence === 'exact')).toBe(true);
   });
 
+  it('leaves the first part on top while a gap is open, however much is captured later', () => {
+    // The third watch goes on where the first one ended, but does not get as far as the second one.
+    const watches = [[200, 500], [4000, 4400], [450, 890, 1300, 1700]];
+    const landmarks = watches.flatMap((watch, k) => marks(watch, 'abc'[k]));
+    const rows = watches.flat();
+    const { order, joins } = new Aligner(rows.map((y) => toStrip(at(y))), undefined, false, landmarks).arrange();
+    expect(order.map((i) => rows[i])).toEqual([200, 450, 500, 890, 1300, 1700, 4000, 4400]);
+    expect(joins.map(({ confidence }) => confidence)).toEqual(['exact', 'exact', 'exact', 'exact', 'exact', 'none', 'exact']);
+  });
+
   it('closes a gap with what is captured later, also if one screen is there twice', () => {
     // Three screens of the first watch are linked with each other in a ring. That is one link more than it takes, but
     // it says nothing about the second watch. The app puts screens that it does not need behind all others.
