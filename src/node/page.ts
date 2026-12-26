@@ -1,6 +1,6 @@
 import type { CaptureOptions } from './capture.ts';
 import { Chrome, type Look } from './chrome.ts';
-import { type Inside, inside, type Place, type Settled, type Step } from './inside.ts';
+import { builtIn, type Inside, inside, type Place, type Settled, type Step } from './inside.ts';
 import { type LongImage, type Shot, stitchShots } from './stitch.ts';
 import { sleep, Traffic } from './traffic.ts';
 
@@ -105,7 +105,7 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
   const { most = 50, wait = 0, onScreenshot = () => {}, onProgress = () => {}, scroller = null, hide = null, signal, ...rest } = options;
   await sleep(wait);
   const begin = async (): Promise<void> => {
-    const isFound = await page.evaluate(`(${TOOLS} = (${inside})(${JSON.stringify(scroller)}, ${JSON.stringify(hide)})) !== null`);
+    const isFound = await page.evaluate(`(${TOOLS} = ((Map, Set) => (${inside})(${JSON.stringify(scroller)}, ${JSON.stringify(hide)}))(...(${builtIn})())) !== null`);
     if (!isFound) throw new Error(`Nothing on the page fits ${scroller}`);
   };
   const ask = (what: keyof Inside, ...values: (number | boolean)[]): Promise<any> => page.evaluate(`${TOOLS}.${what}(${values.join()})`);

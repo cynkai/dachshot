@@ -47,6 +47,19 @@ export interface Inside {
 }
 
 /**
+ * The `Map` and the `Set` of the browser. Many an older page has replaced one of them with something of its own that can do
+ * other things. Then, only an empty frame still has it. Runs inside of the page as well.
+ */
+export function builtIn(): [MapConstructor, SetConstructor] {
+  const isOriginal = (tool: unknown): boolean => typeof tool === 'function' && Function.prototype.toString.call(tool).includes('[native code]');
+  if (isOriginal(Map) && isOriginal(Set)) return [Map, Set];
+  const frame = document.documentElement.appendChild(document.createElement('iframe'));
+  const { Map: map, Set: set } = frame.contentWindow as unknown as typeof globalThis;
+  frame.remove();
+  return [map, set];
+}
+
+/**
  * Runs inside of the page that is photographed. It goes there as text, so it cannot use anything from around it.
  * After `restore`, the page is as it was. Without a selector, it looks for what scrolls by itself.
  */

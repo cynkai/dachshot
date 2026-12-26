@@ -210,6 +210,8 @@ fade();
   // A list of rooms beside the messages, a name in the lower corner, and a field to write in that lies over the end of the messages.
   rooms: rowsPage(ROWS, 64, (rows) => `<div class="left"><nav>${'<p>Room</p>'.repeat(40)}</nav><footer>Mina</footer></div><section><header>Room</header><main>${rows}<div style="height:90px"></div></main><div class="over"><form>Write</form></div></section>`, `body{display:flex;height:100vh}.left{width:220px;display:flex;flex-direction:column}nav{flex:1;overflow:hidden;background:rgb(200,220,240)}footer{height:50px;background:rgb(240,220,200)}
 section{flex:1;position:relative;display:flex;flex-direction:column}header{height:60px;background:rgb(1,2,3)}main{flex:1;overflow-y:auto}.over{position:absolute;inset:60px 0 0;pointer-events:none}form{position:absolute;inset:auto 0 0;height:80px;background:rgb(250,200,60)}`),
+  // An older app, with a `Map` and a `Set` of its own that can do other things than those of the browser.
+  replaced: rowsPage(ROWS, 64, (rows) => `${messenger(rows)}<script>function Map() { this.all = {}; } Map.prototype.put = function (name, value) { this.all[name] = value; }; var Set = { count: 0 };</script>`, MESSENGER),
   // An app that takes its time, although nothing is on its way to it any more.
   tardy: rowsPage(ROWS, 64, (rows) => `${messenger(rows)}<script>const app = [...document.body.children]; document.body.replaceChildren('Loading'); setTimeout(() => document.body.replaceChildren(...app), 700);</script>`, MESSENGER),
   // Asks something in front of the page, and nobody can scroll until there is an answer. What it says can be scrolled, and so can a menu.

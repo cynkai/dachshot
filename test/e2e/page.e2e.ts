@@ -62,6 +62,7 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     ['with a banner over an app', 'overlaid', {}],
     ['that is an app inside of a component', 'component', {}],
     ['that is an app and takes a while', 'tardy', {}],
+    ['with a Map and a Set of its own', 'replaced', {}],
     ['that is an app with a menu beside it', 'rooms', {}],
     ['that asks something first', 'asks', {}],
     ['that asks something in the middle of it', 'interrupts', {}],
