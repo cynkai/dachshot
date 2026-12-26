@@ -309,6 +309,8 @@ describe('hiding', () => {
     // What has changed is shown as soon as the button is let go.
     expect(await page.locator('.history button').first().isDisabled()).toBe(true);
     await page.keyboard.press('Escape');
+    // WebKit takes a moment to close it, and until then, the dialog gets whatever is pressed.
+    await page.waitForSelector('.save-dialog', { state: 'detached' });
     // Letting go somewhere else is no click, and does not keep the page from changing either.
     await page.mouse.down();
     await page.keyboard.press('Control+Shift+z');
