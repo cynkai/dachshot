@@ -15,7 +15,7 @@
 9. What the handle hides is taken from the track, or from the pixels beside it.
 10. Phones refuse very large canvases, so the long picture never exists as one. Small writers for PNG, JPEG and PDF put it into the file in bands of 256 rows.
 
-There are no dependencies at run time. `src/core` finds joins and identical things and knows nothing about browsers, `src/encode` writes files, `src/worker` runs both in the background, and `src/app` is the interface.
+There are no dependencies at run time. `src/core` finds joins and identical things and knows nothing about browsers, `src/compare` finds what has changed, `src/encode` writes files, `src/worker` runs both in the background, and `src/app` is the interface.
 
 ## Photographing a web page
 
@@ -25,6 +25,19 @@ There are no dependencies at run time. `src/core` finds joins and identical thin
 4. Headers, menus and banners that go along with the reader are let go: what is `sticky` stays at its own place on the page, and what is `fixed` is on the first screenshot only, or on the last one if it is at the bottom. The same goes for everything beside or over an app that scrolls inside of the page. Some things lie over the whole window only to show a banner in a corner. For these, the banner counts.
 5. More than a hundred points in the lower half of the screen are asked where they are before and after scrolling. They tell how far the page really went. That is not always what it says itself, for example if its header gets smaller. If they do not agree, all screenshots are taken once more. If that does not help either, the distance is found in the pictures, as with any screenshots. Where there is nothing to see on them, it is what the page says, and Dachshot asks you to look.
 6. A page that was handed over by Playwright or Puppeteer gets everything back that was changed on it.
+
+## Comparing two pictures of a page
+
+1. If one of the two is a picture that Dachshot has taken, the other page is opened in the same window: as wide, as high, as a phone, in dark mode. That is written into the picture. Whatever moves on the page is held at the same moment for each of them.
+2. First comes the largest part that is the same on both pictures, wherever it has gone. Then the largest one on each side of it, and so on, until nothing is left that anybody could be sure of. What is known grows from there, pixel by pixel, for as long as both pictures agree.
+3. Everything else is marked: on the first picture it is gone, on the second one it is new, and at the same place in between two things that are still there, it is different. If a word is longer now, others go on in the next line. They are looked for there.
+4. Many of these marks mean nothing. Lengths on a page are hardly ever whole pixels. If something new is 43.4 pixels high, some of what is below it is 43 pixels further down, and some 44. Letters get other edges, pictures get one row more, and a flat hill in a drawing looks as if it had gone to the side. So for every mark, Dachshot looks for a way in which it can have been drawn a part of a pixel further. If there is one, nobody can see a difference there, and it is only counted.
+5. But nothing moves by itself. Where nothing has changed yet, there is no such excuse: down to there, everything has to be the very same. And where things have only gone up or down, nothing can be further to the left or to the right.
+6. At last, it looks for what nobody would find in the marks: more room between two things, or something that stands somewhere else than the things around it.
+7. Marks that belong together become one change. The picture shows both pages beside each other, with the same things at the same height, and leaves out what has not changed.
+8. If a page is different, it is photographed once more. What is not the same on both of these changes by itself, and what is back by then was only late.
+
+If there is no change at all, but the two pictures are not the same to the last pixel, Dachshot says so. `src/compare` holds all of this. It knows nothing about browsers, and works with two pictures from anywhere, if they are about as wide as each other.
 
 ## Photographing an Android app
 

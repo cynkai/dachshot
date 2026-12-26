@@ -46,3 +46,24 @@ The real pages are public websites, about thirty of them as a phone shows them a
 Real chats will be a little messier. Every change is tested in Chromium, Firefox and WebKit, and captures tabs and windows with a real Chrome on Linux, at 100 and at 125 percent. Safari has been tried on a Mac and on simulated iPhones: with iOS 27, photos and a screen recording went from the photo library to one long picture and back into the library, and with iOS 26, the recording was joined as well. But Dachshot has not been tried on a wide range of phones yet, nor on Windows. If something goes wrong on yours, please [open an issue](https://github.com/cynkai/dachshot/issues/new/choose).
 
 On a laptop with an M4 chip, forty shuffled screenshots of 1179 × 2556 pixels are joined in about 7 seconds in Chromium. Hiding everybody in them takes 3 more, and saving them 2.
+
+## What a diff finds
+
+| | Chromium on a Mac | Chromium on Linux |
+|---|---|---|
+| Something was changed on the page, and it was found | 638 of 638 | 634 of 634 |
+| Nothing was changed, and that is what it said | 28 of 28 | 28 of 28 |
+| Nothing else was shown, not even a single pixel | 601 of 666 | 612 of 662 |
+| Shown as a person would put it: as one thing, and rightly as new, gone or changed | 600 of 666 | 599 of 662 |
+| Pixels that were shown by mistake | 0.003% | 0.002% |
+| Pixels that look different at the same place, although nobody has changed them | 3.2% | 3.1% |
+
+These pages are generated as well: landing pages, manuals, dashboards, shops, blogs, settings and feeds, light and dark, some of them in Korean, in windows of six sizes from a phone to a large screen. On each of them, one of 29 things was done, or nothing at all. That goes from a notice at the top, one more entry in a menu, other words in the middle of a paragraph and two cards that swap places down to a digit that becomes a similar one, a slightly different shade, and a faint line around a box. None of these pages played a part in the development. What is less than four pixels away from a change does not count as a mistake.
+
+On more than a third of the pages on which something else was shown as well, that was words that had gone on in the next line because of the change. Others were menus, in which a new entry moves all the others to the side, or lines and bars that were taken for others of the same color. On one in eight, it was fewer than a hundred pixels.
+
+Then 60 well-known websites that nobody had tried before were opened twice, and compared with themselves. One of them could not be opened, and one turned away the second visit. Of the other 58, 45 were said to be the same. Two showed mistakes in Dachshot, which are corrected now. On the last eleven, something really was different: sponsors in another order, other talks, an advertisement, a film behind the page, a dialog about cookies that comes only once, and on one of them a single pixel. What moves or changes while Dachshot looks at a page is left out without being asked. What a page picks anew for every visit is not. Leave that out with `--hide`.
+
+Some things nobody can tell. Below something new, a browser rounds every length anew. So a diff does not know whether one of the things there was also moved by a single pixel, or whether the end of a pale hairline is another one. At 125 or 150 percent, that can be two or three pixels. If there are such places, it says how many. The other way round, a browser does not always draw a curve or a seam in the same way. On 99 pages with flat waves, drawn on Linux, 10 had up to four small spots too many. At 150 percent it was 19 of 48, and on 16 of those, a seam of one pixel between two areas was shown as gone. At 200 percent it was 2 of 48, with six spots each.
+
+On the same laptop, comparing the two pages from the start of the README takes less than 5 seconds from the command to the picture, and most of that is the browser. The comparison alone takes about 1.5 seconds for two pictures of 1440 × 4600 pixels. It takes longer if everything on a very large page has moved and the ground has another shade as well: 13 seconds for 2000 × 9200 pixels.

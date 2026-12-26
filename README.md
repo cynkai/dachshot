@@ -4,7 +4,9 @@
 
 **One long picture of anything that scrolls.** A web page, even if only the chat inside of it scrolls. An Android app. A window on your computer. Or a pile of overlapping screenshots, in any order.
 
-**[Open it in your browser](https://cynkai.github.io/dachshot/)** · [Terminal](#in-your-terminal) · [AI agents](#for-your-ai-agent) · [Code](#in-your-code) · [한국어](README.ko.md)
+**And what has changed on it.** [`dachshot diff`](#what-has-changed-on-a-page) compares two of these pictures, and shows only what is really different.
+
+**[Open it in your browser](https://cynkai.github.io/dachshot/)** · [Terminal](#in-your-terminal) · [Diff](#what-has-changed-on-a-page) · [AI agents](#for-your-ai-agent) · [Code](#in-your-code) · [한국어](README.ko.md)
 
 It is free, has no dependencies, and never uploads anything.
 
@@ -24,6 +26,25 @@ dachshot ~/Desktop/shots -o chat.pdf               # overlapping screenshots, in
 Web pages are opened in the Chrome, Edge or Brave that you have, without a window. `dachshot android` scrolls through the app that is open on a phone or an emulator, and needs `adb`. `dachshot --help` shows the rest: JPEG, sheets of A4, cookies, leaving out a banner, and more.
 
 <sub>You need Node 22 or newer. npm 12 only installs from an address if you allow it. npm 11 may warn that it does not know `--allow-remote`, and installs it all the same.</sub>
+
+## What has changed on a page
+
+<a href="docs/en/changes.png"><img src="docs/en/changes.png" alt="The same two pages of a shop for dogs, compared in two ways. Pixel by pixel, everything is red, because one new line at the top has moved the rest. Dachshot marks four places: the new line, a collar that is gone, another price, and a new row in a table." width="900"></a>
+
+```sh
+dachshot diff https://cynkai.github.io/dachshot/demo/before/ https://cynkai.github.io/dachshot/demo/after/
+```
+
+These are the pages in the picture. With your own, it goes like this:
+
+```sh
+dachshot localhost:3000 -o before.png      # before you change anything
+dachshot diff before.png localhost:3000    # and afterwards. It is opened in the same window
+```
+
+One more line at the top moves everything below it, so pixel by pixel, all of that is different. Dachshot first finds out where everything has gone. What is left is new, gone, different, or somewhere else than the things around it. It looks at the whole page, down to its end. If it finds anything, it takes the page once more a moment later, and leaves out what changes by itself, such as a clock.
+
+It never says that two pages are the same if they are not: what nobody could see, such as a letter that is drawn a quarter of a pixel further, is counted all the same. In a script, `--strict` fails if anything has changed, and `--json` tells you where.
 
 ## What an ordinary full-page screenshot misses
 
@@ -53,14 +74,20 @@ npx skills add cynkai/dachshot
 
 This gives [the skill](skills/dachshot/SKILL.md) to Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and others. Now say: *Look at the whole page.* Your agent is also told whether anything is missing, and where.
 
+Or say: *See what your change has done to the page.* Then it photographs the page before and after, and gets a list of what is different and a picture of just these places. So it also notices what it did not mean to change.
+
 ## In your code
 
 ```js
-import { capturePage, stitch } from 'dachshot';
+import { capturePage, compare, stitch } from 'dachshot';
 
 // The page that is open in Playwright or Puppeteer, as it is now
 const long = await capturePage(page);
 await writeFile('page.png', await long.png());
+
+// What is different since the last time, and where
+const { changes } = await compare('last-time.png', long);
+console.log(changes); // [{ kind: 'added', before: null, after: { x: 0, y: 0, width: 1280, height: 44 } }]
 
 // Screenshots from anywhere
 const chat = await stitch(['2.png', '3.png', '1.png']);
@@ -91,6 +118,7 @@ A wrong join that looks right is worse than none. So a join is only called certa
 - Get past a check for robots. Some sites turn away every browser without a window, and then you are told so. Open the page yourself, and capture its window [in your browser](https://cynkai.github.io/dachshot/).
 - Scroll two parts of a page at once. It takes the largest one, or the one that you name with `--scroller`.
 - Scroll through an app on an iPhone from your terminal. Take screenshots or record the screen there, and join them in your browser.
+- Tell a pixel from a rounding. Below something new that is 43.4 pixels high, some things are 43 pixels further down, and some 44. So nobody can tell whether one of them was also moved by a single pixel, and a diff does not show it.
 - Promise that it works on your device. It is tested on Linux and macOS, in Chromium, Firefox and WebKit, and on an emulator with Android 15, but not on many real phones yet, nor on Windows. If something goes wrong, [please say so](https://github.com/cynkai/dachshot/issues/new/choose).
 
 ## Contributing

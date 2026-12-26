@@ -1,7 +1,7 @@
 {
   "name": "dachshot",
   "version": "1.0.1",
-  "description": "One long picture of anything that scrolls: web pages, Android apps, any window, or a pile of overlapping screenshots.",
+  "description": "One long picture of anything that scrolls: web pages, Android apps, any window, or a pile of overlapping screenshots. And a diff that shows what has really changed on a page.",
   "homepage": "https://cynkai.github.io/dachshot/",
   "repository": "github:cynkai/dachshot",
   "license": "MIT",
@@ -22,7 +22,7 @@
     "test:npm": "npm run build:npm && PACKAGE=1 vitest run --config vitest.e2e.config.ts",
     "test:android": "ANDROID=1 vitest run --config vitest.e2e.config.ts",
     "bench": "node bench/render.ts dev 1 10 && node bench/run.ts dev && node bench/run.ts dev '' shuffled",
-    "pictures": "node scripts/icons.ts && node scripts/pictures.ts && node scripts/hero.ts"
+    "pictures": "node scripts/icons.ts && node scripts/pictures.ts && node scripts/hero.ts && node scripts/changes.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

@@ -28,6 +28,7 @@ npm test && npm run build && npm run test:e2e
 | | |
 |---|---|
 | `src/core` | finds joins and identical things, and knows nothing about browsers |
+| `src/compare` | finds what is different between two pictures of a page, and draws it |
 | `src/encode` | writes PNG, JPEG and PDF |
 | `src/worker` | runs both in the background, for the web page and for Node |
 | `src/app`, `src/pages`, `src/offline` | the web page |
@@ -44,7 +45,7 @@ No browser without a window can look into other windows, so these tests only pre
 
 A few rules keep the project what it is:
 
-- **Never hide a doubt.** A join that might be wrong has to be shown as such. This matters more than finding a few joins more.
+- **Never hide a doubt.** A join that might be wrong has to be shown as such. This matters more than finding a few joins more. And two pages that are not the same are never called the same.
 - **Nothing leaves the device.** No request, no service, no statistics. The Content Security Policy in `vite.config.ts` stays as it is.
 - **No dependencies at run time.** What the page and the command need is in this repository.
 - **No large canvases.** Phones refuse them. Pictures are read and written in bands.
@@ -66,6 +67,8 @@ node bench/scrollbars.ts 1 1 docs,article     # what is left of scroll bars, in 
 node bench/order.ts 1 1     # shuffled screenshots with a scroll bar, some of them far apart. `node bench/order.ts 1 2 log,table windows -v` names every join that is wrong
 node bench/whole.ts         # what an ordinary full-page screenshot misses, and what we do
 ```
+
+If you change `src/compare`, there is a bench of its own: `node bench/changes.ts dev 1 1` draws seven made-up websites, changes each of them in thirty ways, and says how many changes were missed, and what was called a change although nothing has happened there. "Missed" has to stay at 0. `node bench/changes.ts dev 1 1 word,color blog` looks at some of them only.
 
 "Wrong without warning" has to stay at 0, and so does "astray", the distances that are wrong although the page was followed. Pages that look the same again and again are counted apart, as `repeating`. There, a wrong distance is often only noticed when the letters are compared, and where two parts of a page are the same to the last letter, nobody can tell. In seeds 1 to 8, that leaves 8 wrong joins of 915, and there should not be more. Please adjust thresholds on the `dev` sequences only. To see whether a change holds up elsewhere, draw others that you did not look at while working: `node bench/render.ts mine 501 510 && node bench/run.ts mine`.
 
