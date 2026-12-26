@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import about from '../../package.json' with { type: 'json' };
-import { PngWriter } from '../../src/encode/png.ts';
 import { readJpeg } from '../../src/node/jpeg.ts';
 import { readPng } from '../../src/node/png.ts';
-import { page, screen } from '../pictures.ts';
+import { fill, page, screen } from '../pictures.ts';
+import { pngOf } from '../png.ts';
 
 const [WIDTH, HEIGHT] = [390, 844];
 const content = page(5, WIDTH, 9000);
@@ -25,12 +25,7 @@ function dachshot(args: string[], env: Record<string, string> = {}): Promise<{ c
 beforeAll(async () => {
   mkdirSync(shots);
   // The way a shell sorts them, 10 and 11 come before 2.
-  for (const [name, y] of [['1', 0], ['2', 480], ['10', 1000], ['11', 2200]] as const) {
-    const { width, height, data } = screen(content, y, HEIGHT, { top: 80, bottom: 60 });
-    const writer = new PngWriter(width, height);
-    await writer.write(new Uint8ClampedArray(data));
-    writeFileSync(join(shots, `${name}.png`), new Uint8Array(await (await writer.finish()).arrayBuffer()));
-  }
+  for (const [name, y] of [['1', 0], ['2', 480], ['10', 1000], ['11', 2200]] as const) writeFileSync(join(shots, `${name}.png`), await pngOf(screen(content, y, HEIGHT, { top: 80, bottom: 60 })));
 });
 beforeEach(() => {
   rmSync(here, { recursive: true, force: true });
@@ -64,6 +59,8 @@ describe.concurrent('says what it can do', () => {
     [['https://a.example', '--width', 'wide'], '--width needs a number, not wide'],
     [['https://a.example', '--cookie', 'session'], '--cookie needs a name and a value'],
     [['--look', 'true'], '--look and --scroll belong together'],
+    [['diff'], 'A diff needs two pages, or pictures of them'],
+    [['diff', 'before.png', 'http://localhost:3000'], 'There is no before.png'],
   ])('%j is a mistake', async (args, message) => {
     const { code, out, error } = await dachshot(args);
     expect([code, out]).toEqual([1, '']);
@@ -98,6 +95,18 @@ test('tells programs what happened', async () => {
   expect(told.joins).toMatchObject([{ upper: shot('1'), lower: shot('2'), state: 'certain' }, { state: 'certain' }, { upper: shot('10'), lower: shot('11'), state: 'gap' }]);
   const heights = (told.files as string[]).map((file) => readJpeg(readFileSync(join(here, file))).height);
   expect(heights.reduce((sum, height) => sum + height)).toBe(told.height);
+});
+
+test('shows what has changed, and fails if it should', async () => {
+  const other = readPng(readFileSync(shot('1')));
+  fill(other, 0, 300, WIDTH, 40, [250, 200, 60]);
+  writeFileSync(join(here, 'other.png'), await pngOf(other));
+  const [found, strict, same] = [await dachshot(['diff', shot('1'), 'other.png']), await dachshot(['diff', shot('1'), 'other.png', '--strict']), await dachshot(['diff', shot('1'), shot('1'), '--strict'])];
+  expect(found).toEqual({ code: 0, out: expect.stringMatching(/^changes\.png {2}796 x \d+, 1 change\. Everything else is the same\n {2}1 {2}changed {2}390 x 40 at 0, 300, before \d+ x \d+ at \d+, 300\n$/), error: '' });
+  // Nothing is overwritten that nobody has named.
+  expect(strict).toEqual({ code: 2, out: found.out.replace('changes', 'changes-2'), error: '' });
+  expect(same).toEqual({ code: 0, out: 'Nothing has changed\n', error: '' });
+  expect(readdirSync(here).sort()).toEqual(['changes-2.png', 'changes.png', 'other.png']);
 });
 
 describe('photographs what is on a phone', () => {

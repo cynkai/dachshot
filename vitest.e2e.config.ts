@@ -11,8 +11,9 @@ export default defineConfig({
   test: {
     include: [`test/e2e/${special ?? '.'}/*.e2e.ts`],
     globalSetup: ANDROID || PACKAGE ? [] : 'test/e2e/server.ts',
-    // Mostly, a few seconds are enough. But with a dozen pages side by side on a busy machine, WebKit takes its time, also to close.
-    testTimeout: 60_000,
+    // Mostly, a few seconds are enough. But with a dozen pages side by side on a busy machine, WebKit takes its time, also to close,
+    // and long pictures are compared there while others are photographed.
+    testTimeout: 120_000,
     hookTimeout: 60_000,
   },
 });

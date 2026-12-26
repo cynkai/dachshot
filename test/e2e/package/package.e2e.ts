@@ -78,6 +78,12 @@ it.each(['photos', 'cards'])('the Chrome of this computer has all pictures, also
   expect(picturesIn(path, 'page.png')).toBe(ROWS);
 });
 
+it('the Chrome of this computer shows a page in the same way every time, whatever moves on it', async () => {
+  const { run } = somewhere('diff');
+  expect(await run(`${BUILT} diff ${address('lively')} ${address('lively')}`)).toBe('Nothing has changed\n');
+  expect(await run(`${BUILT} diff ${address('plain')} ${address('noticed')}`)).toMatch(/1 change\. Everything else is the same\n {2}1 {2}added {4}1,280 x 4\d at 0, 0\n$/);
+});
+
 describe.concurrent('what we say about installing it is true', () => {
   it.each(['README.md', 'README.ko.md'])('in %s', async (file) => {
     const { path, run } = somewhere(file);
@@ -91,13 +97,20 @@ describe.concurrent('what we say about installing it is true', () => {
     const { path, run } = somewhere('skill');
     const skill = readFileSync('skills/dachshot/SKILL.md', 'utf8');
     const dachshot = lineOf('skills/dachshot/SKILL.md', 'npx');
+    /** Does what it says in the first line that begins like this, but with one of our pages. */
+    const follow = (start: string, name: string, more = ''): Promise<string> => {
+      const line = skill.split('\n').find((text) => text.startsWith(start))!;
+      return run(`${line.replace('dachshot', dachshot).replace('http://localhost:3000', address(name)).replaceAll('/tmp/', '')} ${more}`);
+    };
     // The first thing that it tells an agent to do.
-    const [, options] = /^dachshot http:\/\/localhost:3000 (.*)$/m.exec(skill)!;
-    const { files, certain } = JSON.parse(await run(`${dachshot} ${address('virtual')} ${options.replace('/tmp/', '')} --phone`));
+    const { files, certain } = JSON.parse(await follow('dachshot http://localhost:3000', 'virtual', '--phone'));
     expect(certain).toBe(true);
     expect(files.length).toBeGreaterThan(1);
     // A row that is cut in two would be there twice.
     expect(rowsIn(path, files)).toEqual(all);
+    // And how it sees what it has changed.
+    await follow('dachshot http://localhost:3000 -o /tmp/before.png', 'plain');
+    expect(JSON.parse(await follow('dachshot diff', 'noticed'))).toMatchObject({ files: ['changes.png'], changed: true, certain: true, changes: [{ kind: 'added' }] });
   });
 
   // Puppeteer comes from the network, and it wants a real Chrome.
@@ -108,7 +121,7 @@ describe.concurrent('what we say about installing it is true', () => {
     await run(lineOf('skills/dachshot/SKILL.md', 'npm install'));
     writeFileSync(join(path, 'shot.mjs'), `
       import { writeFile } from 'node:fs/promises';
-      import { capturePage, stitch } from 'dachshot';
+      import { capturePage, compare, stitch } from 'dachshot';
       import puppeteer from 'puppeteer-core';
       const browser = await puppeteer.launch({ channel: 'chrome' });
       const page = await browser.newPage();
@@ -120,11 +133,13 @@ describe.concurrent('what we say about installing it is true', () => {
       const { files } = JSON.parse(process.argv[2]);
       for (const [k, piece] of (await long.pieces(3)).entries()) await writeFile(files[k], piece);
       const again = await stitch(files);
-      console.log(JSON.stringify([long.isCertain, again.isApart]));
+      await page.evaluate(() => [...document.querySelectorAll('.row')].slice(0, 2).forEach((row) => row.remove()));
+      const { changes } = await compare(long, await capturePage(page));
+      console.log(JSON.stringify([long.isCertain, again.isApart, changes.map(({ kind }) => kind)]));
       await browser.close();
     `);
     const files = ['1.png', '2.png', '3.png'];
-    expect(JSON.parse(await run(`node shot.mjs '${JSON.stringify({ files })}'`))).toEqual([true, true]);
+    expect(JSON.parse(await run(`node shot.mjs '${JSON.stringify({ files })}'`))).toEqual([true, true, ['removed']]);
     expect(picturesIn(path, 'photos.png')).toBe(ROWS);
     expect(rowsIn(path, ['feed.png'])).toEqual(all);
     expect(rowsIn(path, files)).toEqual(all);

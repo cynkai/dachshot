@@ -1,5 +1,8 @@
 import { ascii, concat, crc32, Deflater, type RowWriter } from './bytes.ts';
 
+/** What notes in a PNG are called. */
+export const NOTE = 'dachshot';
+
 /** Filters rows the way PNG does and compresses them. PDF files use the same data. */
 export class PngRows {
   private readonly width: number;
@@ -90,11 +93,13 @@ export class PngWriter implements RowWriter {
   private readonly rows: PngRows;
   private readonly header: Uint8Array<ArrayBuffer>;
   private readonly profile: Uint8Array | null;
+  private readonly note: string;
 
-  /** Without a colour profile, the colours are those that every screen knows. */
-  constructor(width: number, height: number, profile: Uint8Array | null = null) {
+  /** Without a colour profile, the colours are those that every screen knows. The note is for this program itself, in plain letters. */
+  constructor(width: number, height: number, profile: Uint8Array | null = null, note = '') {
     this.rows = new PngRows(width);
     this.profile = profile;
+    this.note = note;
     this.header = new Uint8Array(13);
     const view = new DataView(this.header.buffer);
     view.setUint32(0, width);
@@ -122,6 +127,7 @@ export class PngWriter implements RowWriter {
       await packed.write(new Uint8Array(this.profile));
       add('iCCP', concat([ascii('screen'), new Uint8Array(2), ...(await packed.finish())]));
     } else add('sRGB', new Uint8Array([0]));
+    if (this.note) add('tEXt', concat([ascii(NOTE), new Uint8Array(1), ascii(this.note)]));
     for (const chunk of await this.rows.finish()) add('IDAT', chunk);
     add('IEND', new Uint8Array(0));
     return new Blob(parts, { type: 'image/png' });

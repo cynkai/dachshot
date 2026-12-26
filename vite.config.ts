@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { sep } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { type Language, LANGUAGES } from './src/app/language.ts';
@@ -69,11 +70,12 @@ function offline(): Plugin {
           hash.update(name).update(item.type === 'chunk' ? item.code : item.source);
           if (name !== 'index.html') files.push(name.replace(/\/index\.html$/, '/'));
         }
-        for (const name of readdirSync('public').sort()) {
-          if (name.startsWith('social')) continue;
-          const isFolder = name === 'demo';
-          hash.update(name).update(readFileSync(`public/${name}${isFolder ? '/index.html' : ''}`));
-          files.push(isFolder ? `${name}/` : name);
+        // A page that the worker does not know is answered with the app, so the example pages have to be in there as well.
+        for (const path of readdirSync('public', { recursive: true, encoding: 'utf8' }).sort()) {
+          const name = path.replaceAll(sep, '/');
+          if (name.startsWith('social') || statSync(`public/${name}`).isDirectory()) continue;
+          hash.update(name).update(readFileSync(`public/${name}`));
+          files.push(name.replace(/\/index\.html$/, '/'));
         }
         const worker = bundle['sw.js'];
         if (worker?.type !== 'chunk' || worker.imports.length > 0) throw new Error('The service worker has to be one file of its own');
@@ -100,5 +102,7 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
+    // They are done much sooner, unless the computer has a lot of other things to do.
+    testTimeout: 30_000,
   },
 });

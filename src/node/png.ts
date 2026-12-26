@@ -1,10 +1,13 @@
 import { inflateSync } from 'node:zlib';
 import type { Pixels } from '../core/types.ts';
+import { NOTE } from '../encode/png.ts';
 
 /** What a file shows, and the colour profile that it names. Phones with better screens use one of their own. */
 export interface Decoded extends Pixels {
   data: Uint8ClampedArray;
   profile: Uint8Array | null;
+  /** What this program has written into the file about it. */
+  note?: string;
 }
 
 /** Samples per pixel for every kind of PNG. */
@@ -25,6 +28,7 @@ export function readPng(file: Uint8Array): Decoded {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   let [width, height, depth, color, isInterlaced] = [0, 0, 0, 0, false];
   let [palette, clear, profile]: (Uint8Array | null)[] = [null, null, null];
+  let note: string | undefined;
   const packed: Uint8Array[] = [];
   for (let at = 8; at + 12 <= file.length; ) {
     const length = view.getUint32(at);
@@ -37,6 +41,7 @@ export function readPng(file: Uint8Array): Decoded {
     } else if (type === 'PLTE') palette = body;
     else if (type === 'tRNS') clear = body;
     else if (type === 'iCCP') profile = new Uint8Array(inflateSync(body.subarray(body.indexOf(0) + 2)));
+    else if (type === 'tEXt' && String.fromCharCode(...body.subarray(0, NOTE.length + 1)) === `${NOTE}\0`) note = String.fromCharCode(...body.subarray(NOTE.length + 1, NOTE.length + 1001));
     else if (type === 'IDAT') packed.push(body);
     else if (type === 'IEND') break;
     at += length + 12;
@@ -63,7 +68,7 @@ export function readPng(file: Uint8Array): Decoded {
       at += stride + 1;
     }
   }
-  return { width, height, data, profile };
+  return { width, height, data, profile, ...(note && { note }) };
 }
 
 /** Undoes what was done to a row so that it could be packed better. `step` is how many bytes a pixel takes. */

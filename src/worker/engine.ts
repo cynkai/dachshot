@@ -321,7 +321,7 @@ export class Engine {
   }
 
   async save(task: Task, request: SaveRequest): Promise<Saved> {
-    const { plan, covers, format, paper, name, profile } = request;
+    const { plan, covers, format, paper, name, profile, note } = request;
     const costs = this.costs(plan);
     const { width, height } = plan;
     const files: SavedFile[] = [];
@@ -335,7 +335,7 @@ export class Engine {
       await this.render(task, plan, covers, (rgba) => writer.write(rgba));
       return { files: [{ name: `${name}.pdf`, blob: await writer.finish(), height }], archive: null, pages: layout.length };
     }
-    const make = (rows: number): RowWriter => (format === 'jpeg' ? new JpegWriter(width, rows, 92, profile) : new PngWriter(width, rows, profile));
+    const make = (rows: number): RowWriter => (format === 'jpeg' ? new JpegWriter(width, rows, 92, profile) : new PngWriter(width, rows, profile, note));
     let part = 0;
     let writer = make((starts[1] ?? height) - starts[0]);
     await this.render(task, plan, covers, async (rgba, y) => {
@@ -353,6 +353,21 @@ export class Engine {
       }
     });
     return { files, archive: files.length > 1 ? await zip(files) : null, pages: files.length };
+  }
+
+  /** Draws all of it at once. */
+  async draw(task: Task, plan: Plan): Promise<Pixels & { data: Uint8ClampedArray }> {
+    const [width, height] = plan.turned ? [plan.height, plan.width] : [plan.width, plan.height];
+    const data = new Uint8ClampedArray(width * height * 4);
+    let at = 0;
+    const write = async (rgba: Uint8ClampedArray): Promise<void> => {
+      data.set(rgba, at);
+      at += rgba.length;
+    };
+    this.keepOpen = KEEP_OPEN;
+    if (plan.turned) await this.renderTurned(task, plan, [], 0, plan.height, write, task.progress);
+    else await this.render(task, plan, [], write);
+    return { width, height, data };
   }
 
   /**

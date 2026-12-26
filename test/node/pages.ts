@@ -109,6 +109,9 @@ function photograph(size = 2000): Uint8Array {
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** Four seconds that get lighter twice a second. FFmpeg has made it out of nothing: color=black:16x16:r=2:d=4, geq=lum='16+N*25' */
+const VIDEO = `data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAANpEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggElTbuMU6uEHFO7a1OsggLT7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjIuMTIuMTAxV0GNTGF2ZjYyLjEyLjEwMUSJiECvQAAAAAAAFlSua8iuAQAAAAAAAD/XgQFzxYjdzvU6oEZxd5yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhB3NZQDgkLCBELqBEJqBAlWwhFW5gQESVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjIuMTIuMTAxc3PWY8CLY8WI3c71OqBGcXdnyKFFo4dFTkNPREVSRIeUTGF2YzYyLjI4LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QSfngQCjo4EAAIAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP7/q1CAo6OBAfSAEAIAnQEqEAAQAABHCIWFiIWEiAICAAwNYAD+/0zMAKOjgQPogBACAJ0BKhAAEAAARwiFhYiFhIgCAgAMDWAA/v6UNACjooEF3IAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP777pCjooEH0IAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP7vTECjooEJxIAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP7vygCjooELuIAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP78ISCjo4ENrIAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP7+nCAAHFO7a0CQu4+zgQC3iveBAfGCAabwgQO7kLOCAfS3iveBAfGCAabwgSi7kLOCA+i3iveBAfGCAabwgU27kLOCBdy3iveBAfGCAabwgXK7kLOCB9C3iveBAfGCAabwgZa7kLOCCcS3iveBAfGCAabwgbq7kLOCC7i3iveBAfGCAabwgd67kbOCDay3i/eBAfGCAabwggEC`;
+
 export const PAGES: Record<string, string> = {
   members: rowsPage(20),
   plain: rowsPage(ROWS),
@@ -226,6 +229,18 @@ section{flex:1;position:relative;display:flex;flex-direction:column}header{heigh
   list: `<!doctype html><title>List</title><style>p{margin:0;height:30px}body{margin:0;background:rgb(200,220,240)}</style>${'<p>Something</p>'.repeat(99)}`,
   // Nobody can look into it, as if it was from another site.
   foreign: '<!doctype html><title>Rows</title><style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:100%;height:100vh}</style><iframe sandbox src="/plain"></iframe>',
+  // Everything on it moves for as long as somebody looks, and somebody can write in a field.
+  lively: rowsPage(ROWS, 64, (rows) => `<header><b></b><input value="Write" autofocus><svg width="60" height="60"><circle cx="10" cy="30" r="8"><animate attributeName="cx" values="10;50;10" dur="3.1s" repeatCount="indefinite"/></circle></svg><video autoplay muted loop width="60" height="60" src="${VIDEO}"></video></header>${rows}`, 'header{display:flex;gap:20px;height:80px;align-items:center}@keyframes turn{to{rotate:360deg}}b{width:50px;height:50px;background:#c33;animation:turn 3.7s linear infinite}'),
+  // Throws dice all the time.
+  dice: rowsPage(ROWS, 64, (rows) => `<output></output>${rows}<script>const show = () => { document.querySelector('output').textContent = Math.random().toFixed(12); }; show(); setInterval(show, 30);</script>`, 'output{display:block;height:64px;font:24px/64px monospace}'),
+  // Every other row has another colour, so there have to be two new things above them.
+  noticed: rowsPage(ROWS, 64, (rows) => `<p>We are closed on Monday</p><i hidden></i>${rows}`, 'p{margin:0;padding:9.3px 20px;background:#fe8}'),
+  // Its header gets lower as soon as somebody scrolls, and higher again at the top. That is not an animation that a browser knows about.
+  returns: rowsPage(ROWS, 64, (rows) => `<header></header>${rows}<script>
+let high = 120;
+const step = () => { const goal = scrollY > 0 ? 40 : 120; high += Math.sign(goal - high) * 2; document.querySelector('header').style.height = high + 'px'; requestAnimationFrame(step); };
+step();
+</script>`, 'header{position:fixed;inset:0 0 auto;background:rgb(20,40,100)}body{padding-top:120px}'),
   short: rowsPage(3),
   gate: rowsPage(3),
   // Opens something that waits for somebody.

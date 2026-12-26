@@ -98,13 +98,24 @@ describe.runIf(BROWSER === 'chromium').concurrent('a whole web page', () => {
     expect(where(rooms, 190, [240, 220, 200])).toEqual([750, 50]);
     expect(where(rooms, 1000, [250, 200, 60])).toEqual([rooms.height - 80, 80]);
     expect(where(frames, 200, [200, 220, 240])).toEqual([0, 800]);
-    // In front of the page, and only at its end.
-    for (const name of ['banner', 'consent', 'closed', 'insists', 'layer', 'corner', 'button']) {
-      const banner = readPng(await (await capturePage(address(name))).png());
-      expect(banner.height).toBe(ROWS * 64);
-      const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => banner.data[(y * banner.width + 900) * 4 + c] === value);
-      expect([...Array(banner.height).keys()].filter(isBanner), name).toEqual([...Array(300).keys()].map((y) => banner.height - 320 + y));
-    }
+  });
+
+  it.each(['banner', 'consent', 'closed', 'insists', 'layer', 'corner', 'button'])('shows what is in front of it only at its end: %s', async (name) => {
+    const { width, height, data } = readPng(await (await capturePage(address(name))).png());
+    expect(height).toBe(ROWS * 64);
+    const isBanner = (y: number): boolean => [0xff, 0xdd, 0x88].every((value, c) => data[(y * width + 900) * 4 + c] === value);
+    expect([...Array(height).keys()].filter(isBanner)).toEqual([...Array(300).keys()].map((y) => height - 320 + y));
+  });
+
+  it('has come to rest', async () => {
+    const { width, height, data } = readPng(await (await capturePage(address('returns'))).png());
+    expect(height).toBe(120 + ROWS * 64);
+    expect([...Array(height).keys()].filter((y) => data[(y * width + 1000) * 4] === 20 && data[(y * width + 1000) * 4 + 2] === 100)).toEqual([...Array(120).keys()]);
+  });
+
+  it('is the same every time, although everything on it moves', async () => {
+    const [first, second] = [await capturePage(address('lively')), await capturePage(address('lively'))];
+    expect(difference(await first.pixels(), await second.pixels())).toBe('none');
   });
 
   it('ends with the newest message of a chat that goes back for years', async () => {
@@ -294,6 +305,29 @@ describe.concurrent('a page of Playwright', () => {
       expect(await contents()).toEqual(content);
       expect(difference(await look(page), picture)).toBe('none');
     }, { deviceScaleFactor: 2 });
+  });
+
+  it('goes on moving afterwards', async () => {
+    await withPage(async (page) => {
+      await page.goto(address('lively'));
+      await page.waitForFunction(() => document.querySelector('video')!.currentTime > 0);
+      /** What the box, the drawing and the video are doing, and how far they are. */
+      const state = (): Promise<{ times: number[]; isMoving: boolean[] }> => page.evaluate(() => {
+        const [[box], drawing, video] = [document.getAnimations(), document.querySelector('svg')!, document.querySelector('video')!];
+        return { times: [Number(box.currentTime) / 1000, drawing.getCurrentTime(), video.currentTime], isMoving: [box.playState === 'running', !drawing.animationsPaused(), !video.paused && video.playbackRate === 1] };
+      });
+      const pictures = [await capturePage(page), await capturePage(page)];
+      // WebKit does not always show the moment of the video that it has gone to.
+      expect(difference(await pictures[0].pixels(), await pictures[1].pixels())).toMatch(BROWSER === 'webkit' ? /^(none|3600 pixels, columns 382 to 441, .*)$/ : /^none$/);
+      const { times, isMoving } = await state();
+      expect(isMoving).toEqual([true, true, true]);
+      // On a busy machine, a video takes a while to go on from where it was.
+      for (const [k, name] of ['the box', 'the drawing', 'the video'].entries()) {
+        let time = times[k];
+        for (let tries = 0; tries < 100 && time === times[k]; tries++) time = (await page.waitForTimeout(100).then(state)).times[k];
+        expect(time, name).not.toBe(times[k]);
+      }
+    });
   });
 
   it('is waited for', async () => {

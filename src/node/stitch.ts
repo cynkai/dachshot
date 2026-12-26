@@ -4,7 +4,10 @@ import type { Landmark } from '../core/layout.ts';
 import type { Pixels } from '../core/types.ts';
 import { Engine, type Task } from '../worker/engine.ts';
 import type { Arranged, SaveRequest } from '../worker/protocol.ts';
+import type { Look } from './chrome.ts';
+import { noteOf } from './look.ts';
 import { Computer } from './platform.ts';
+import type { Decoded } from './png.ts';
 
 /** A screenshot: where the file is, what is in it, or pixels. */
 export type Screenshot = string | URL | Uint8Array | ArrayBuffer | Pixels;
@@ -111,6 +114,18 @@ async function blobOf(screenshot: Screenshot, computer: Computer): Promise<Blob>
   return computer.hold(screenshot);
 }
 
+/** What a screenshot or a long picture shows. `name` is what to call it if it cannot be read. */
+export async function pixelsOf(picture: Screenshot | Pick<LongImage, 'pixels'>, name: string): Promise<Decoded> {
+  if (picture instanceof LongImage) return LongImage.decoded(picture);
+  if (typeof picture === 'object' && 'pixels' in picture) return { ...(await picture.pixels()), profile: null };
+  const computer = new Computer();
+  try {
+    return await computer.decoded(await blobOf(picture, computer));
+  } catch (error) {
+    throw new Error(`${typeof picture === 'string' || picture instanceof URL ? picture : name}: ${(error as Error).message}`, { cause: error });
+  }
+}
+
 /**
  * What Claude sees of a picture: at most this many pixels along the longer side, and this many tiles of 28 x 28 pixels.
  * Larger ones are made smaller. https://platform.claude.com/docs/en/build-with-claude/vision
@@ -123,6 +138,9 @@ export function readable(across: number): number {
   const seen = Math.min(across, side);
   return Math.floor((Math.min(side, Math.floor(tiles / Math.ceil(seen / tile)) * tile) * across) / seen);
 }
+
+/** Nobody wants to know how far it is, and nobody stops it. */
+const NOTHING: Task = { signal: new AbortController().signal, progress: () => {} };
 
 /** What became of the screenshots. It is only drawn when somebody asks for a file. */
 export class LongImage {
@@ -144,6 +162,8 @@ export class LongImage {
   frame?: string;
   /** For something that was scrolled, whether there may be more of it than the screenshots show. */
   goesOn?: boolean;
+  /** For an address, the window in which the page was open. A PNG says so, too, and then another page can be opened in the same one. */
+  window?: Look;
   private readonly engine: Engine;
   private readonly doc: Doc;
   private readonly profile: Uint8Array | null;
@@ -168,6 +188,15 @@ export class LongImage {
   /** Whether no screenshot continues another one. */
   get isApart(): boolean {
     return isApart(this.doc);
+  }
+
+  /** Everything that a file of it would hold. */
+  static async decoded(long: LongImage): Promise<Decoded> {
+    return { ...(await long.pixels()), profile: long.profile, ...(long.window && { note: noteOf(long.window) }) };
+  }
+
+  pixels(): Promise<Pixels & { data: Uint8ClampedArray }> {
+    return this.engine.draw(NOTHING, planOf(this.doc));
   }
 
   async png(): Promise<Uint8Array> {
@@ -195,8 +224,7 @@ export class LongImage {
   }
 
   private async files(format: SaveRequest['format'], into: { parts?: number; most?: number } = {}, paper: SaveRequest['paper'] = 'long'): Promise<Uint8Array[]> {
-    const task: Task = { signal: new AbortController().signal, progress: () => {} };
-    const { files } = await this.engine.save(task, { plan: planOf(this.doc), covers: [], format, parts: 1, ...into, paper, name: 'dachshot', profile: this.profile });
+    const { files } = await this.engine.save(NOTHING, { plan: planOf(this.doc), covers: [], format, parts: 1, ...into, paper, name: 'dachshot', profile: this.profile, ...(this.window && { note: noteOf(this.window) }) });
     return Promise.all(files.map(async ({ blob }) => new Uint8Array(await blob.arrayBuffer())));
   }
 }

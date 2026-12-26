@@ -2,9 +2,9 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import type { Pixels } from '../../src/core/types.ts';
 import { ascii, concat } from '../../src/encode/bytes.ts';
-import { PngWriter } from '../../src/encode/png.ts';
 import { readPng } from '../../src/node/png.ts';
 import { fill, page, random } from '../pictures.ts';
+import { pngOf } from '../png.ts';
 
 const [WIDTH, HEIGHT] = [37, 29];
 const PASSES = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
@@ -92,9 +92,7 @@ test('reads what is written here, with its colour profile', async () => {
   const image: Pixels = page(2, 90, 70);
   fill(image, 10, 10, 20, 20, [200, 30, 90]);
   const profile = new Uint8Array(3000).map((_, k) => k & 255);
-  const writer = new PngWriter(90, 70, profile);
-  await writer.write(new Uint8ClampedArray(image.data));
-  const back = readPng(new Uint8Array(await (await writer.finish()).arrayBuffer()));
+  const back = readPng(await pngOf(image, profile));
   expect(Buffer.compare(Buffer.from(back.data), Buffer.from(image.data))).toBe(0);
   expect(back.profile).toEqual(profile);
 });

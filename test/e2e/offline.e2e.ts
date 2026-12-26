@@ -71,13 +71,17 @@ describe('without a connection', () => {
     expect(await page.textContent('.words h1')).toBe('스크린샷 5장을 이었습니다');
   });
 
-  it('keeps the example page apart from the app', async () => {
+  it('keeps the example pages apart from the app', async () => {
     const page = await open();
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
     // From now on, it is the service worker who answers.
     await page.goto(`${address}demo/`);
     expect(await page.title()).toContain('A very long dog');
     expect(await page.locator('main').evaluate((chat) => chat.scrollHeight > chat.clientHeight * 3)).toBe(true);
+    for (const [name, price] of [['before', '$54'], ['after', '$49']]) {
+      await page.goto(`${address}demo/${name}/`);
+      expect(await page.locator('body').textContent()).toContain(price);
+    }
   });
 });
 

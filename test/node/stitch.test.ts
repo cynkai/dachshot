@@ -5,12 +5,12 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
 import type { Pixels } from '../../src/core/types.ts';
 import { JpegWriter } from '../../src/encode/jpeg.ts';
-import { PngWriter } from '../../src/encode/png.ts';
 import { capture, stitch } from '../../src/node/index.ts';
 import { readJpeg } from '../../src/node/jpeg.ts';
 import { readPng } from '../../src/node/png.ts';
 import { readable, stitchShots } from '../../src/node/stitch.ts';
 import { blank, page, screen } from '../pictures.ts';
+import { pngOf } from '../png.ts';
 
 const [WIDTH, HEIGHT] = [390, 844];
 const BARS = { top: 80, bottom: 60 };
@@ -20,12 +20,6 @@ const shot = (y: number): Pixels => screen(content, y, HEIGHT, BARS);
 /** The page as one screen that is as long as it takes. */
 const whole = (end: number): Pixels => screen(content, 0, BARS.top + end + VISIBLE + BARS.bottom, BARS);
 
-async function png(image: Pixels, profile?: Uint8Array): Promise<Uint8Array> {
-  const writer = new PngWriter(image.width, image.height, profile);
-  await writer.write(new Uint8ClampedArray(image.data));
-  return new Uint8Array(await (await writer.finish()).arrayBuffer());
-}
-
 const folder = mkdtempSync(join(tmpdir(), 'dachshot-test-'));
 afterAll(() => rmSync(folder, { recursive: true }));
 
@@ -33,7 +27,7 @@ const same = (a: Pixels, b: Pixels): boolean => a.width === b.width && a.height 
 
 describe('stitch', () => {
   test('joins screenshots in any order, to the pixel', async () => {
-    const long = await stitch(await Promise.all([1480, 0, 1000, 480, 2050].map((y) => png(shot(y)))));
+    const long = await stitch(await Promise.all([1480, 0, 1000, 480, 2050].map((y) => pngOf(shot(y)))));
     expect(long).toMatchObject({ width: WIDTH, height: 2050 + HEIGHT, direction: 'down', order: [1, 3, 2, 0, 4], leftOut: [], isCertain: true, isApart: false });
     expect(long.joins.map(({ upper, lower, state }) => [upper, lower, state])).toEqual([[1, 3, 'certain'], [3, 2, 'certain'], [2, 0, 'certain'], [0, 4, 'certain']]);
     expect(same(readPng(await long.png()), whole(2050))).toBe(true);
@@ -41,8 +35,8 @@ describe('stitch', () => {
 
   test('takes names, addresses of files, bytes and pixels', async () => {
     const file = join(folder, 'first one.png');
-    writeFileSync(file, await png(shot(0)));
-    const second = await png(shot(480));
+    writeFileSync(file, await pngOf(shot(0)));
+    const second = await pngOf(shot(480));
     const long = await stitch([file, second.buffer as ArrayBuffer, shot(1000), pathToFileURL(file)]);
     expect(long).toMatchObject({ height: 1000 + HEIGHT, isCertain: true });
     // The last one is the first one again.
@@ -72,10 +66,10 @@ describe('stitch', () => {
 
   test('keeps the colours of a better screen, if all of them come from it', async () => {
     const profile = new Uint8Array(500).fill(3);
-    const long = await stitch([await png(shot(0), profile), await png(shot(480), profile)]);
+    const long = await stitch([await pngOf(shot(0), profile), await pngOf(shot(480), profile)]);
     expect(readPng(await long.png()).profile).toEqual(profile);
     expect(readJpeg(await long.jpeg()).profile).toEqual(profile);
-    const mixed = await stitch([await png(shot(0), profile), await png(shot(480))]);
+    const mixed = await stitch([await pngOf(shot(0), profile), await pngOf(shot(480))]);
     expect(readPng(await mixed.png()).profile).toBeNull();
   });
 
@@ -143,7 +137,7 @@ describe('capture', () => {
       look: () => {
         looks++;
         seen += Math.sign(y - seen) * Math.min(Math.abs(y - seen), 250);
-        return png(shot(seen));
+        return pngOf(shot(seen));
       },
       scroll: () => {
         y = Math.min(end, y + step);
@@ -179,7 +173,7 @@ describe('capture', () => {
 
   test('does not wait forever for something that always moves', async () => {
     let k = 0;
-    const long = await capture({ look: () => png(page(k++, WIDTH, HEIGHT)), scroll: () => {} }, { most: 2, patience: 50 });
+    const long = await capture({ look: () => pngOf(page(k++, WIDTH, HEIGHT)), scroll: () => {} }, { most: 2, patience: 50 });
     expect(long.joins).toHaveLength(1);
   });
 });

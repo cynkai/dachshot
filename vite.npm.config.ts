@@ -12,8 +12,8 @@ function rest(): Plugin {
       const own = {
         name,
         version,
-        description: 'One long picture of anything that scrolls: a pile of overlapping screenshots, a whole web page, or an Android app.',
-        keywords: ['screenshot', 'scrolling-screenshot', 'long-screenshot', 'full-page-screenshot', 'stitch', 'webpage-screenshot', 'android', 'adb', 'cli', 'ai-agents'],
+        description: 'One long picture of anything that scrolls: a pile of overlapping screenshots, a whole web page, or an Android app. And a diff that shows what has really changed on a page.',
+        keywords: ['screenshot', 'scrolling-screenshot', 'long-screenshot', 'full-page-screenshot', 'stitch', 'webpage-screenshot', 'visual-regression', 'visual-diff', 'image-diff', 'screenshot-diff', 'android', 'adb', 'cli', 'ai-agents'],
         homepage,
         repository: { type: 'git', url: 'git+https://github.com/cynkai/dachshot.git' },
         bugs: 'https://github.com/cynkai/dachshot/issues',

@@ -58,6 +58,10 @@ export interface LongImage {
   readonly frame?: string;
   /** For something that was scrolled: whether there may be more of it. A larger `most` gets more. */
   readonly goesOn?: boolean;
+  /** For an address: the window in which the page was open. A PNG says so, too, and nothing else. With that, `dachshot diff` can open another page in the same one. */
+  readonly window?: { width: number; height: number; scale: number; phone: boolean; dark: boolean };
+  /** Four numbers for each pixel. */
+  pixels(): Promise<{ width: number; height: number; data: Uint8ClampedArray }>;
   png(): Promise<Uint8Array>;
   /** Smaller than a PNG if there are photos in it. The format ends at 65,535 rows. */
   jpeg(): Promise<Uint8Array>;
@@ -164,3 +168,62 @@ export class Android implements Screen {
   scroll(): Promise<unknown>;
   back(): Promise<unknown>;
 }
+
+/** What a page looks like: a screenshot, or a long picture such as `capturePage` makes. */
+export type Picture = Screenshot | LongImage;
+
+export interface CompareOptions {
+  /** How many pixels of the pictures there are for one of the page. Those that `capturePage` makes know that by themselves. For all others, it is 1 unless you say otherwise. */
+  scale?: number;
+  /** The second page once more, a moment later. What is different there changes by itself, such as a clock, and is left out. */
+  again?: Picture;
+}
+
+/** A place on a picture, in pixels of it. */
+export interface Place {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Change {
+  /**
+   * What is `added` is only on the second picture, and what is `removed` only on the first one. What has `moved` looks
+   * the same as before, but is somewhere else than the things around it. At a `space`, there is only more or less room
+   * between two things.
+   */
+  kind: 'added' | 'removed' | 'changed' | 'moved' | 'space';
+  /** Where it is on the first picture. */
+  before: Place | null;
+  /** Where it is on the second picture. */
+  after: Place | null;
+}
+
+/** What is different between two pictures. */
+export interface Comparison {
+  /** From top to bottom. If there are none, nothing has changed. */
+  readonly changes: Change[];
+  /** How many places are a little different in a way that nobody can see: drawn a part of a pixel further, or in almost the same colour. If this is 0 and there are no changes, the pictures are the same. */
+  readonly slight: number;
+  /** Where the second page changes by itself. That is only known with `again`. What is different there is left out. */
+  readonly unsteady: Place[];
+  /**
+   * Both of them beside each other, with the same things at the same height. What has changed has a frame and the number of
+   * its place in `changes`. Where nothing has, a jagged line stands for all of it.
+   */
+  picture(): Promise<LongImage>;
+}
+
+/**
+ * Finds what is different between two pictures of a page. If something was added at the top, everything below it is
+ * somewhere else, but it is still the same. So it is not a change.
+ *
+ * ```ts
+ * const before = await capturePage('http://localhost:3000');
+ * // … change something …
+ * const found = await compare(before, await capturePage('http://localhost:3000'));
+ * if (found.changes.length > 0) await writeFile('changes.png', await (await found.picture()).png());
+ * ```
+ */
+export function compare(before: Picture, after: Picture, options?: CompareOptions): Promise<Comparison>;

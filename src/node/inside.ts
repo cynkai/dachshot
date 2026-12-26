@@ -36,7 +36,7 @@ export interface Inside {
   goOn(): Promise<Step>;
   /** Waits once more for pictures that somebody has waited for in vain. */
   hope(): void;
-  settle(isFirst: boolean, isEnough: boolean): Settled;
+  settle(isFirst: boolean, isEnough: boolean): Promise<Settled>;
   /** Whether what scrolls is still the same. An app may only be there after a while. */
   isCurrent(): boolean;
   /** Makes sure that the page can be scrolled if something in front of it keeps everybody from doing that. Says whether it has changed. */
@@ -150,6 +150,9 @@ export function inside(selector: string | null, hide: string | null): Inside | n
   const documents = [home];
   for (let frame = frameOf(page); frame; frame = frameOf(frame)) documents.push(frame.ownerDocument);
 
+  const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
+  const drawn = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+
   /** Everything that puts something back. */
   const undo: (() => void)[] = [];
   const change = (e: HTMLElement, styles: Record<string, string>): (() => void) => {
@@ -174,6 +177,8 @@ export function inside(selector: string | null, hide: string | null): Inside | n
   };
   // For `insist`. A picture looks the same with it.
   for (const from of everywhere()) addRule(from, ':where(img[decoding=sync]){object-view-box:inset(0)}');
+  // Where somebody can write, a line blinks.
+  for (const from of everywhere()) addRule(from, '*{caret-color:transparent!important}');
   // What fits is gone, even if it only comes later.
   if (hide) for (const from of everywhere()) addRule(from, `${hide}{display:none!important}`);
 
@@ -254,10 +259,56 @@ export function inside(selector: string | null, hide: string | null): Inside | n
     else if (!insisting.has(e) && getComputedStyle(e).opacity !== '0') insisting.set(e, change(e as HTMLElement, { opacity: '0', 'pointer-events': 'none' }));
   };
   /**
+   * Whatever moves by itself is shown as it is after so many milliseconds, so that a page always looks the same. By then, much
+   * that turns or blinks is where it has begun, and of pictures that take turns, there is the first one.
+   */
+  const MOMENT = 2000;
+  const hold = (animation: Animation): void => {
+    // Much only fades in when it is scrolled to.
+    if (animation.effect?.getComputedTiming().endTime !== Infinity) return animation.finish();
+    const { currentTime } = animation;
+    animation.pause();
+    animation.currentTime = MOMENT;
+    undo.push(() => {
+      animation.play();
+      animation.currentTime = currentTime;
+    });
+  };
+  const drawings = new Set<Element>();
+  /** The same for videos, and for what moves in a drawing. */
+  const freeze = async (e: HTMLElement): Promise<void> => {
+    if (e.localName === 'svg' && !drawings.has(e) && e.querySelector('animate,animateTransform,animateMotion,set')) {
+      const drawing = e as unknown as SVGSVGElement;
+      const time = drawing.getCurrentTime();
+      drawings.add(e);
+      drawing.pauseAnimations();
+      drawing.setCurrentTime(MOMENT / 1000);
+      undo.push(() => {
+        drawing.setCurrentTime(time);
+        drawing.unpauseAnimations();
+      });
+    }
+    if (e.localName !== 'video') return;
+    const video = e as HTMLVideoElement;
+    const { paused, ended, playbackRate, currentTime, duration, buffered } = video;
+    if (paused || ended || playbackRate === 0) return;
+    // If it was stopped, many a player would show that. This way, it plays, but does not get any further.
+    video.playbackRate = 0;
+    undo.push(() => {
+      video.playbackRate = playbackRate;
+      video.currentTime = currentTime;
+    });
+    const moment = Math.min(MOMENT / 1000, duration / 2);
+    if (!Array.from({ length: buffered.length }, (_, k) => k).some((k) => buffered.start(k) <= moment && moment <= buffered.end(k))) return;
+    video.currentTime = moment;
+    await Promise.race([new Promise((done) => video.addEventListener('seeked', done, { once: true })), pause(1000)]);
+    await drawn();
+  };
+  /**
    * What stays on the screen while somebody scrolls is there only once: at its own place on the page, or on the first
    * screenshot. If it is in the lower half of the screen, it is on the last one. That also goes for a menu beside an app.
    */
-  const settle = (isFirst: boolean, isEnough: boolean): Settled => {
+  const settle = async (isFirst: boolean, isEnough: boolean): Promise<Settled> => {
     const { top, bottom } = onScreen(page, areaOf(page));
     const isEnd = depth() >= hidden(page) - 1;
     const path = outer(page);
@@ -287,18 +338,15 @@ export function inside(selector: string | null, hide: string | null): Inside | n
       else if (position === 'fixed' && e.childElementCount === 0 && e.checkVisibility() && !(isFirst && isEnough)) closed.push(e);
     }
     for (const [e, box] of tryOut(closed)) place(e, box);
-    // Much only fades in when it is scrolled to. A document does not know what moves in those inside of it.
+    // A document does not know what moves in those inside of it.
     for (const from of everywhere(all)) {
       const { timeline } = from.ownerDocument ?? (from as Document);
-      for (const animation of from.getAnimations()) {
-        if (animation.timeline === timeline && animation.playState === 'running' && animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
-      }
+      for (const animation of from.getAnimations()) if (animation.timeline === timeline && animation.playState === 'running') hold(animation);
     }
+    await Promise.all(all.map(freeze));
     return { isLast: isEnd, below, share: Math.min(1, (depth() + page.clientHeight) / page.scrollHeight), pixels: devicePixelRatio * (visualViewport?.scale ?? 1) };
   };
 
-  const pause = (time: number): Promise<void> => new Promise((done) => setTimeout(done, time));
-  const drawn = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   /** Pictures that did not come although somebody has waited for them. */
   const missing = new Set<HTMLImageElement>();
   /** Milliseconds until another picture has to come in, and until all of them have to be there. Whoever has waited in vain waits less the next time. */

@@ -34,10 +34,10 @@ export class Computer implements Platform {
   }
 
   /** Takes pixels as they are. What is returned stands for them. */
-  hold({ width, height, data }: Pixels): Blob {
+  hold({ width, height, data, profile = null }: Pixels & { profile?: Uint8Array | null }): Blob {
     if (data.length !== width * height * 4) throw new Error(`${width} x ${height} pixels take ${width * height * 4} bytes, but there are ${data.length}`);
     const blob = new Blob();
-    this.held.set(blob, { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), profile: null });
+    this.held.set(blob, { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), profile });
     return blob;
   }
 

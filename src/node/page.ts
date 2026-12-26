@@ -1,5 +1,5 @@
 import type { CaptureOptions } from './capture.ts';
-import { Chrome } from './chrome.ts';
+import { Chrome, type Look } from './chrome.ts';
 import { type Inside, inside, type Place, type Settled, type Step } from './inside.ts';
 import { type LongImage, type Shot, stitchShots } from './stitch.ts';
 import { sleep, Traffic } from './traffic.ts';
@@ -39,6 +39,9 @@ const COMPUTER = { width: 1280, height: 800, scale: 1 };
 const PHONE = { width: 390, height: 844, scale: 3 };
 /** Milliseconds after which there may be more to a page that seemed to end on the first screen. */
 const LATE = 400;
+/** Milliseconds between two looks at a page to find out whether it has come to rest, and until it is not waited for any more. */
+const CALM = 250;
+const RESTLESS = 2000;
 /** How many pages in a row can go on to the next one by themselves. */
 const VISITS = 5;
 
@@ -57,16 +60,17 @@ export async function capturePage(page: string | URL | OpenPage, options: PageOp
     return watched(page, rest);
   }
   const usual = phone ? PHONE : COMPUTER;
+  const look: Look = { width: width ?? usual.width, height: height ?? usual.height, scale: scale ?? usual.scale, phone, dark };
   const chrome = new Chrome();
   try {
-    const tab = await chrome.open({ width: width ?? usual.width, height: height ?? usual.height, scale: scale ?? usual.scale, phone, dark });
+    const tab = await chrome.open(look);
     await tab.go(String(page), cookies);
     for (let k = 1; ; k++) {
       const { visits } = tab;
       try {
         await tab.arrive();
         const long = await photograph(tab, tab.traffic, rest);
-        [long.status, long.message] = [tab.status, tab.message];
+        [long.status, long.message, long.window] = [tab.status, tab.message, look];
         // Many a site that turns somebody away shows that in a frame. The page is not in there.
         if (tab.status !== undefined && tab.status >= 400) long.frame = undefined;
         return long;
@@ -142,6 +146,20 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
     if (traffic.hasPictures) await ask('hope');
     await rewind(200, true);
   };
+  /**
+   * Takes a screenshot. Many a page does something as soon as somebody gets back to its top: the menu marks another line, or the
+   * header gets higher. Most of that can only be seen on the first screenshot, so that one waits until it is over.
+   */
+  const look = async (isFirst: boolean, isEnough: boolean): Promise<Settled & { screenshot: Uint8Array }> => {
+    let seen = { ...(await settle(isFirst, isEnough)), screenshot: await page.screenshot() };
+    for (const end = Date.now() + RESTLESS; isFirst && Date.now() < end; ) {
+      await sleep(CALM);
+      const { screenshot } = seen;
+      seen = { ...(await ask('settle', isFirst, isEnough)), screenshot: await page.screenshot() };
+      if (Buffer.compare(screenshot, seen.screenshot) === 0) break;
+    }
+    return seen;
+  };
   /** Finds what scrolls, and goes through it once. If something keeps everybody from doing that, it is opened first. */
   const prepare = async (): Promise<void> => {
     await begin();
@@ -166,8 +184,8 @@ async function photograph(page: OpenPage, traffic: Traffic, options: OpenPageOpt
       signal?.throwIfAborted();
       await traffic.rest();
       if (shots.length === 0) goesBack = ((await ask('where')) as Place).y >= 2;
-      const { isLast, below, share, pixels } = await settle(shots.length === 0, shots.length === most - 1);
-      shots.push({ screenshot: await page.screenshot(), landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, below: below * pixels });
+      const { screenshot, isLast, below, share, pixels } = await look(shots.length === 0, shots.length === most - 1);
+      shots.push({ screenshot, landmark: { stretch: `page ${stretch}`, y: far * pixels, isSure: true }, below: below * pixels });
       onScreenshot(shots.length);
       onProgress(0.2 + 0.4 * Math.max(share, shots.length / most));
       const step: Step | null = isLast || shots.length >= most ? null : await ask('goOn');

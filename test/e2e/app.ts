@@ -3,7 +3,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playw
 import { afterAll, afterEach, beforeAll, inject } from 'vitest';
 import { launch } from '../../bench/browser.ts';
 import type { Pixels } from '../../src/core/types.ts';
-import { PngWriter } from '../../src/encode/png.ts';
+import { pngOf } from '../png.ts';
 
 export const address = inject('address');
 
@@ -47,9 +47,7 @@ export function useBrowser(): { open: (options?: BrowserContextOptions, path?: s
 }
 
 export async function png(image: Pixels, name: string): Promise<Upload> {
-  const writer = new PngWriter(image.width, image.height);
-  await writer.write(new Uint8ClampedArray(image.data));
-  return { name, mimeType: 'image/png', buffer: Buffer.from(await (await writer.finish()).arrayBuffer()) };
+  return { name, mimeType: 'image/png', buffer: await pngOf(image) };
 }
 
 export async function add(page: Page, files: Upload[]): Promise<void> {

@@ -38,6 +38,8 @@ export interface SaveRequest {
   name: string;
   /** The colour profile of the screenshots, if they were not converted when they were opened. */
   profile?: Uint8Array | null;
+  /** What a PNG says about itself. */
+  note?: string;
 }
 
 export interface SavedFile {
